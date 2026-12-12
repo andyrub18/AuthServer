@@ -1,0 +1,38 @@
+@page "{id}"
+@model EditModel
+@{
+    ViewData["Title"] = "Edit client";
+}
+
+<section class="card">
+    <h1>Edit client</h1>
+    <dl class="details">
+        <dt>Client id</dt>
+        <dd><code>@Model.ClientId</code></dd>
+        <dt>Type</dt>
+        <dd>@Model.Type</dd>
+    </dl>
+    <form method="post" class="stacked">
+        <div asp-validation-summary="ModelOnly" class="errors"></div>
+
+        <label asp-for="Input.DisplayName">Name</label>
+        <input asp-for="Input.DisplayName" />
+        <span asp-validation-for="Input.DisplayName" class="field-error"></span>
+
+        <label asp-for="Input.RedirectUris">Redirect URIs</label>
+        <textarea asp-for="Input.RedirectUris"></textarea>
+        <span class="hint">One per line.</span>
+        <span asp-validation-for="Input.RedirectUris" class="field-error"></span>
+
+        <label asp-for="Input.PostLogoutRedirectUris">Post-logout redirect URIs</label>
+        <textarea asp-for="Input.PostLogoutRedirectUris"></textarea>
+        <span class="hint">One per line. Optional.</span>
+
+        <partial name="_ScopeChoices" model="(Model.AvailableScopes, (IReadOnlyCollection<string>)Model.Input.Scopes)" />
+
+        <div class="actions">
+            <button type="submit">Save</button>
+            <a asp-page="./Index">Cancel</a>
+        </div>
+    </form>
+</section>

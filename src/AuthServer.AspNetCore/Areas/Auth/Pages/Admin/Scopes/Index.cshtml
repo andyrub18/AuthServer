@@ -1,0 +1,33 @@
+@page
+@model AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Scopes.IndexModel
+@{
+    ViewData["Title"] = "API scopes";
+}
+
+<div class="toolbar">
+    <h1>API scopes</h1>
+    <a class="button" asp-page="./Create">New scope</a>
+</div>
+
+@if (Model.Scopes.Count == 0)
+{
+    <p class="muted">No API scopes yet.</p>
+}
+else
+{
+    <table>
+        <thead>
+        <tr><th>Name</th><th>Display name</th><th>Description</th></tr>
+        </thead>
+        <tbody>
+        @foreach (var scope in Model.Scopes)
+        {
+            <tr>
+                <td><a asp-page="./Edit" asp-route-id="@scope.Id">@scope.Name</a></td>
+                <td>@scope.DisplayName</td>
+                <td>@scope.Description</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}

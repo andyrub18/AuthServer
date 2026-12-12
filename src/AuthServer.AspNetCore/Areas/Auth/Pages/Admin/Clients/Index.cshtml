@@ -1,0 +1,33 @@
+@page
+@model AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Clients.IndexModel
+@{
+    ViewData["Title"] = "Clients";
+}
+
+<div class="toolbar">
+    <h1>Clients</h1>
+    <a class="button" asp-page="./Create">New client</a>
+</div>
+
+@if (Model.Clients.Count == 0)
+{
+    <p class="muted">No clients yet.</p>
+}
+else
+{
+    <table>
+        <thead>
+        <tr><th>Client id</th><th>Name</th><th>Type</th></tr>
+        </thead>
+        <tbody>
+        @foreach (var client in Model.Clients)
+        {
+            <tr>
+                <td><a asp-page="./Edit" asp-route-id="@client.Id">@client.ClientId</a></td>
+                <td>@client.DisplayName</td>
+                <td>@client.Type</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}

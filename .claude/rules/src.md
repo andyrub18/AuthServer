@@ -1,0 +1,91 @@
+---
+paths:
+  - "src/**"
+---
+
+# Source conventions (.NET 10)
+
+## Projects and what may depend on what
+
+```text
+AuthServer.Core                  users, clients, API scopes, email. References Identity's stores and OpenIddict.Core, never ASP.NET Core
+AuthServer.EntityFrameworkCore   AuthServerDbContext (schema `auth`), migrations, AddAuthServerEntityFrameworkCore(...)
+AuthServer.AspNetCore            OpenIddict server, session cookie, endpoints, Razor pages (Area "Auth"), AddAuthServer(...) and MapAuthServer()
+AuthServer.Host                  the standalone server: configuration and Program.cs only. No logic of its own
+```
+
+- Core never references `Microsoft.AspNetCore.*` (except Identity's stores) or EF Core. Persistence goes through Identity's `UserManager`
+  and OpenIddict's managers, so the store can change without touching Core.
+- Anything the Host does, an app embedding AuthServer must be able to do with the same public calls. If the Host needs something new, add
+  it to the library and call it from the Host.
+- Public surface: the `Add…`/`Map…` extension methods, the options, `AuthServerDefaults`, and the Core services an embedding app or the
+  admin API calls. Everything else is `internal` (tests get `InternalsVisibleTo`). `sealed` by default.
+
+## Embedding: never take over the host app
+
+AuthServer can share a process, a DI container and a database with an app that has its own sign-in. So the library:
+
+- registers **named** schemes (`AuthServerDefaults.AuthenticationScheme`) and policies (`SignedInPolicy`, `AdministratorPolicy`),
+  each naming its scheme. Never `AddAuthentication("…")` with a default, never `AddIdentity` (it sets defaults), only `AddIdentityCore`.
+- never adds middleware itself: the host calls `UseAuthServerTenancy()`, `UseAuthentication()` and `UseAuthorization()`. Never a global MVC filter or
+  convention outside the Auth area. `UseAuthServerTenancy()` touches only `/t/…` and the server's own paths.
+- keeps its URLs under `/t/{slug}` (pages under `/Auth`, endpoints under `/connect`), its static files under `/_content/AuthServer.AspNetCore/`, and its tables in the `auth` schema.
+- registers replaceable services with `TryAdd…` (as `IEmailSender`), and reads its settings from the section given to `AddAuthServer`.
+- never configures app-wide services: Data Protection, forwarded headers, CORS, cookie policy, `AllowedHosts`. The host does, and the README says so.
+
+## C# style
+
+- File-scoped namespaces, primary constructors where they read well, records for DTOs.
+- Async all the way: `Async` suffix, `CancellationToken cancellationToken` last, passed down. Never `async void`, `.Result` or `.Wait()`.
+- Ids are `Guid.CreateVersion7()`. Instants are `DateTimeOffset` from the injected `TimeProvider`, never `DateTime.Now`/`UtcNow`.
+- Guards with the BCL's `ArgumentNullException.ThrowIfNull` and friends.
+- Expected failures return `AdminResult`/`AdminResult<T>` (or `IdentityResult` from Identity). Exceptions are for bugs and infrastructure faults.
+- Structured logging with message templates. **Never log** a password, token, code, client secret, cookie, security stamp or email address.
+  Log ids (user id, client id).
+
+## Protocol: OpenIddict does it, we don't
+
+- No hand-written protocol or crypto: no JWT built or parsed by hand, no own signing, hashing or token format. OpenIddict issues and validates
+  every token; Identity hashes passwords; client secrets are hashed by OpenIddict and shown once. Random values come from `RandomNumberGenerator`.
+- Never turn off an OpenIddict check (`EnableDegradedMode`, `DisableScopeValidation`, `DisableAudienceValidation`…) or PKCE.
+  `DisableAccessTokenEncryption` is deliberate: access tokens are signed JWTs that any stack validates through JWKS.
+- Every claim gets an explicit destination in `Protocol/ClaimDestinations.cs`. A claim with none stays out of every token.
+  Profile and email claims go into tokens only when their scope was granted. A new claim is personal data until shown otherwise:
+  give it the narrowest destination.
+- `sub` is the user's id: stable, never reused, never the email.
+- **Identity only.** No roles, permissions or groups in tokens for apps to authorize with. `User.IsAdministrator` (the session's
+  `authserver_admin` claim) is AuthServer's own administrator flag, and `authserver_tenant` ties a session to its tenant: neither leaves the server.
+- Redirects: clients' URIs match exactly (OpenIddict). Pages redirect only to local URLs (`LocalRedirect`, `Url.IsLocalUrl`).
+
+## Accounts and pages
+
+- Razor Pages in `Areas/Auth/Pages`, with the shared layout and `wwwroot/css/authserver.css`. No JavaScript framework, no inline script.
+- Every POST page keeps antiforgery (the Razor Pages default). Never `[IgnoreAntiforgeryToken]`.
+- No account enumeration: an unknown email, a wrong password, a locked or unconfirmed account get the same answer, and
+  "forgot password" always answers as if the account exists.
+- Sign-in goes through `AuthServerSignInManager`. A change of password or email updates the security stamp: the cookie's validation
+  then ends the user's sessions, and the token endpoint refuses their refresh tokens. Keep both checks.
+- UI text is English for now. Localization comes in one step for pages and emails (resx). Don't add another mechanism before it.
+
+## Persistence
+
+- One `AuthServerDbContext`, schema `auth`, snake_case names, migrations history in `auth.__ef_migrations_history`.
+- New migration: `dotnet ef migrations add <Name> --project src/AuthServer.EntityFrameworkCore --output-dir Migrations`.
+  Read the SQL first (`dotnet ef migrations script --project src/AuthServer.EntityFrameworkCore`). Never edit a migration once it's committed.
+- **Tenancy** ([ADR-0001](../../docs/adr/0001-tenancy-model.md)). A new table's entity implements `ITenantOwned`: `AuthServerDbContext` then adds the
+  foreign key to `tenants`, the query filter on the current tenant, and stamps `TenantId` on save. Its migration ends with
+  `migrationBuilder.EnableTenantRls("<table>")`, and `DatabaseIsolationTests` fails until it does. A unique index includes `tenant_id`.
+  Only `tenants` and `data_protection_keys` belong to no tenant.
+- The current tenant comes from `ITenantContext`, set by `UseAuthServerTenancy()` from the URL. Never take a tenant from a form, a query string,
+  a claim or a client id. Never `IgnoreQueryFilters()` on a tenant-owned entity.
+- Background work that touches tenant data sets the tenant on its own scope (`TenantContext.Use`) first; without one, queries return nothing.
+- A new top-level path served inside tenants (an admin API, say) goes into `TenantResolutionMiddleware.ServerPaths`, and its endpoints
+  get `TenantRequired.EndpointFilter`: outside a tenant they answer 404.
+- Reads: `AsNoTracking()` and project to DTOs. No lazy loading.
+
+## Dependencies
+
+- Versions live in `Directory.Packages.props` (central package management, transitive pinning). No `Version` on a `PackageReference`.
+- A new package needs a reason: what it saves us that a short helper wouldn't. Check its license first. No Duende packages.
+- The build treats warnings as errors. Vulnerability warnings (NU1901–NU1904) stay visible without failing the build: fix them by
+  pinning a patched version, as `Microsoft.Bcl.Cryptography` is.

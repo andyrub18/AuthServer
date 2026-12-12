@@ -1,0 +1,11 @@
+@page
+@model ErrorModel
+@{
+    ViewData["Title"] = "Error";
+}
+
+<section class="card narrow">
+    <h1>Something went wrong</h1>
+    <p>The request could not be completed. Try again, or contact your administrator with this reference:</p>
+    <p><code>@Model.RequestId</code></p>
+</section>

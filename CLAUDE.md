@@ -1,0 +1,82 @@
+# AuthServer
+
+An identity provider for business software on .NET 10: OpenID Connect from OpenIddict 7, accounts from ASP.NET Core Identity,
+PostgreSQL through EF Core. Products send their users here to sign in and get standard tokens. It runs as its own server or as a
+library inside an app. Meant to be reused by several products, so **nothing in it belongs to one product**. "AuthServer" is a placeholder name.
+
+**Status:** roadmap step 2 (tenancy, ADR-0001) is done. Next: step 3, the admin API and invitations.
+See `docs/vision.md`, section 8.
+
+## Read before working
+
+- `docs/vision.md`: what AuthServer offers, its glossary, the domain model and the roadmap. It's a **draft**: sections marked
+  *Proposed* aren't decided. Don't build a Proposed item without asking.
+- `docs/adr/`: **accepted ADRs are binding.** If a task seems to need a deviation, stop and propose a new ADR (`/adr`) instead of coding around it.
+- `README.md`: running, connecting an app, configuration, embedding. Keep it true when the code changes.
+
+## Layout
+
+```text
+AuthServer.slnx                    the solution. Directory.Build.props (net10.0, nullable, warnings as errors), Directory.Packages.props (versions)
+src/AuthServer.Core                tenants, users, clients, API scopes, signing keys, email. No ASP.NET Core, no EF Core
+src/AuthServer.EntityFrameworkCore AuthServerDbContext (schema `auth`, tenant filters, row-level security), Migrations/
+src/AuthServer.AspNetCore          OpenIddict server, tenant resolution (/t/{slug}) and per-tenant keys, session cookie, endpoints (/connect),
+                                   Razor pages (Area "Auth", /Auth), AddAuthServer/UseAuthServerTenancy/MapAuthServer
+src/AuthServer.Host                the standalone server: Program.cs and configuration only
+tests/AuthServer.Tests             unit tests
+tests/AuthServer.IntegrationTests  the real Host on a PostgreSQL container (Testcontainers)
+docs/                              vision.md, adr/
+compose.yaml                       PostgreSQL for local runs; deploy/postgres/init creates the server's role (not a superuser)
+```
+
+## Commands
+
+- Once per clone: `dotnet tool restore` (pinned `dotnet-ef`).
+- Local database: `docker compose up -d`. The Host's bootstrap password: `dotnet user-secrets set "AuthServer:Bootstrap:Password" "<pwd>" --project src/AuthServer.Host`.
+- Run: `dotnet run --project src/AuthServer.Host` (https://localhost:7028; migrates and creates `admin@localhost` in Development).
+- `dotnet build` from the repository root (warnings are errors).
+- `dotnet test` runs both test projects on Microsoft Testing Platform. The integration tests need Docker.
+  One project: `dotnet test --project tests/AuthServer.Tests`.
+- `dotnet format --verify-no-changes` (the format hook only fixes whitespace; this also checks style and naming).
+- New migration: `dotnet ef migrations add <Name> --project src/AuthServer.EntityFrameworkCore --output-dir Migrations`.
+  Its SQL: `dotnet ef migrations script --project src/AuthServer.EntityFrameworkCore`.
+
+## Non-negotiables
+
+1. **Generic.** No product's names or concepts (SGC or any other) in code, configuration or the README. A product's need becomes a
+   generic feature, or stays in the product. Products are named only in the vision's "First consumers".
+2. **No protocol or crypto code of our own.** OpenIddict issues and validates tokens, Identity hashes passwords. Never turn off an
+   OpenIddict check or PKCE. Every claim goes through `ClaimDestinations`, with the narrowest destination.
+3. **Identity only.** No roles, permissions or groups for apps to authorize with. AuthServer's own administrator flag never leaves the server.
+4. **Embeddable.** Named schemes and policies only, never the host app's defaults: no `AddIdentity`, no default scheme, no app-wide
+   middleware, filters, Data Protection, CORS or cookie policy. URLs under `/t/{slug}` (pages `/Auth`, endpoints `/connect`), tables in `auth`.
+5. **Tenant-scoped** (ADR-0001). Every table but `tenants` and `data_protection_keys` implements `ITenantOwned`, gets the query filter, and
+   gets `EnableTenantRls` in its migration. The tenant comes only from the URL (`/t/{slug}`), never from a form, a claim or a client id.
+   Uniqueness is per tenant. The server's database role is never a superuser or `BYPASSRLS`.
+6. **Account security.** The same answer for every sign-in failure and for "forgot password". Local redirects only. Antiforgery on every POST.
+   A password or email change updates the security stamp, which ends sessions and refuses refresh tokens.
+7. **Nothing secret or personal in logs.** No password, token, code, client secret, cookie, security stamp or email address in logs,
+   exceptions, error responses or URLs. Log ids.
+8. **Few dependencies.** A package must earn its place (what does it save over a short helper?), with its license checked. Versions only in
+   `Directory.Packages.props`. No Duende packages.
+9. **Secrets:** never read, print or commit user-secrets, `.env*`, `appsettings.*.local.json`, certificates or keys (`.pfx`, `.pem`, `.key`).
+
+## How to work
+
+- **Plan first** for anything beyond a couple of files: the files to touch, the tests, the migration, the ADRs involved. Keep changes to the task.
+- **Tests are part of the task:** unit tests for rules; integration tests through real flows (`TestBrowser` for pages, `Oidc` for the protocol)
+  for anything touching persistence, sign-in, tokens or authorization. Each security behavior gets a regression test.
+- **Before saying "done":** `dotnet build`, `dotnet test` and `dotnet format --verify-no-changes` pass; README and `docs/vision.md` updated.
+  Report what you ran and the results honestly, including failures.
+- **Git:** short-lived branches from `main` (`feat/…`, `fix/…`, `docs/…`), Conventional Commits (`feat(admin-api): …`).
+  Don't commit or push unless asked.
+- **When unsure** about behavior, check the vision, the ADRs, then how Keycloak or the OpenID specs handle it, then ask. Don't invent rules.
+
+## Agent tooling in this repo
+
+- **Path-scoped rules** in `.claude/rules/`: `src.md` (`src/**`), `tests.md` (`tests/**`), `docs.md` (`docs/**`, `README.md`).
+- **Format hook** (`.claude/settings.json`, `.claude/hooks/format-edited-file.mjs`): after each Edit or Write of a `.cs` file under `src/` or `tests/`,
+  `dotnet format whitespace` formats it with `.editorconfig`.
+- **Skills:** `/adr` drafts an ADR; `/add-feature` implements one roadmap item end to end.
+- **Subagent:** `security-reviewer` reviews a diff for an identity provider's risks and these principles. Run it before a pull request
+  that touches sign-in, tokens, accounts, the admin surface or persistence.

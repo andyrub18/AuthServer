@@ -1,0 +1,31 @@
+@page "{id}"
+@model EditModel
+@{
+    ViewData["Title"] = "Edit API scope";
+}
+
+<section class="card">
+    <h1>Edit API scope</h1>
+    <dl class="details">
+        <dt>Name</dt>
+        <dd><code>@Model.Name</code></dd>
+    </dl>
+    <form method="post" class="stacked">
+        <div asp-validation-summary="ModelOnly" class="errors"></div>
+
+        <label asp-for="Input.DisplayName">Display name</label>
+        <input asp-for="Input.DisplayName" />
+
+        <label asp-for="Input.Description">Description</label>
+        <input asp-for="Input.Description" />
+
+        <label asp-for="Input.Resources">Resources (audiences)</label>
+        <textarea asp-for="Input.Resources"></textarea>
+        <span class="hint">One per line. Left empty, the scope name is used.</span>
+
+        <div class="actions">
+            <button type="submit">Save</button>
+            <a asp-page="./Index">Cancel</a>
+        </div>
+    </form>
+</section>

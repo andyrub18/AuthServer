@@ -1,0 +1,65 @@
+using System.ComponentModel.DataAnnotations;
+using AuthServer.Core.ApiScopes;
+using AuthServer.Core.Clients;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+
+namespace AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Clients;
+
+public sealed class CreateModel(ClientService clients, ScopeService scopes) : PageModel
+{
+    [BindProperty]
+    public InputModel Input { get; set; } = new();
+
+    public IReadOnlyList<ScopeSummary> AvailableScopes { get; private set; } = [];
+
+    public CreatedClient? Created { get; private set; }
+
+    public async Task OnGetAsync(CancellationToken cancellationToken) =>
+        AvailableScopes = await scopes.ListAsync(cancellationToken);
+
+    public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
+    {
+        AvailableScopes = await scopes.ListAsync(cancellationToken);
+        if (!ModelState.IsValid)
+            return Page();
+
+        var result = await clients.CreateAsync(
+            new ClientInput(
+                Input.ClientId,
+                Input.DisplayName,
+                Input.Type,
+                TextLines.Split(Input.RedirectUris),
+                TextLines.Split(Input.PostLogoutRedirectUris),
+                Input.Scopes),
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            foreach (var error in result.Errors)
+                ModelState.AddModelError(string.Empty, error);
+            return Page();
+        }
+
+        Created = result.Value;
+        return Page();
+    }
+
+    public sealed class InputModel
+    {
+        [Required]
+        public string ClientId { get; set; } = string.Empty;
+
+        [Required]
+        public string DisplayName { get; set; } = string.Empty;
+
+        public ClientType Type { get; set; } = ClientType.Public;
+
+        [Required]
+        public string RedirectUris { get; set; } = string.Empty;
+
+        public string? PostLogoutRedirectUris { get; set; }
+
+        public List<string> Scopes { get; set; } = [];
+    }
+}

@@ -1,0 +1,157 @@
+using System.Linq.Expressions;
+using System.Reflection;
+using AuthServer.Core.Keys;
+using AuthServer.Core.Tenancy;
+using AuthServer.Core.Users;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+
+namespace AuthServer.EntityFrameworkCore;
+
+/// <summary>
+/// Tenants, users (ASP.NET Core Identity, without roles), OpenID Connect data (OpenIddict) and signing keys, in their own schema
+/// so the server can share a database with the app that hosts it.
+/// </summary>
+/// <remarks>
+/// Every row but the tenants' belongs to a tenant (<see cref="ITenantOwned"/>). Queries see only the current tenant's rows,
+/// and saving stamps or checks the current tenant. Row-level security enforces the same rules in PostgreSQL (ADR-0001).
+/// </remarks>
+public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> options, ITenantContext tenantContext)
+    : IdentityUserContext<User, Guid, UserClaim, UserLogin, UserToken>(options), IDataProtectionKeyContext
+{
+    public const string Schema = "auth";
+
+    public const string MigrationsHistoryTable = "__ef_migrations_history";
+
+    private static readonly PropertyInfo CurrentTenantIdProperty =
+        typeof(AuthServerDbContext).GetProperty(nameof(CurrentTenantId), BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+    public DbSet<Tenant> Tenants => Set<Tenant>();
+
+    public DbSet<SigningKey> SigningKeys => Set<SigningKey>();
+
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
+
+    /// <summary>The tenant the query filters and the connection's row-level security setting use. None matches no row.</summary>
+    internal Guid? CurrentTenantId => tenantContext.Current?.Id;
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        optionsBuilder.UseSnakeCaseNamingConvention();
+
+        // Every tenant-owned entity is filtered, so a required parent being "filtered out" is the point, not a mistake.
+        optionsBuilder.ConfigureWarnings(warnings => warnings.Ignore(CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning));
+    }
+
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        base.OnModelCreating(builder);
+        builder.UseOpenIddict<AuthServerApplication, AuthServerAuthorization, AuthServerScope, AuthServerToken, Guid>();
+
+        builder.HasDefaultSchema(Schema);
+
+        builder.Entity<Tenant>(tenant =>
+        {
+            tenant.ToTable("tenants");
+            tenant.Property(t => t.Slug).HasMaxLength(63);
+            tenant.HasIndex(t => t.Slug).IsUnique();
+            tenant.Property(t => t.DisplayName).HasMaxLength(TenantService.MaxDisplayNameLength);
+            tenant.Property(t => t.Status).HasConversion<string>().HasMaxLength(20);
+            tenant.Property(t => t.SignUp).HasConversion<string>().HasMaxLength(20);
+        });
+
+        builder.Entity<User>(user =>
+        {
+            user.ToTable("users");
+            user.Property(u => u.FirstName).HasMaxLength(100);
+            user.Property(u => u.LastName).HasMaxLength(100);
+
+            // Identity makes user names unique across the whole database; here they're unique within a tenant.
+            ReplaceUniqueIndex(user.Metadata, nameof(User.NormalizedUserName));
+            user.HasIndex(u => new { u.TenantId, u.NormalizedUserName }).IsUnique();
+            ReplaceUniqueIndex(user.Metadata, nameof(User.NormalizedEmail));
+            user.HasIndex(u => new { u.TenantId, u.NormalizedEmail }).IsUnique();
+        });
+        builder.Entity<UserClaim>().ToTable("user_claims");
+        builder.Entity<UserLogin>().ToTable("user_logins");
+        builder.Entity<UserToken>().ToTable("user_tokens");
+
+        builder.Entity<AuthServerApplication>(application =>
+        {
+            application.ToTable("openiddict_applications");
+            ReplaceUniqueIndex(application.Metadata, nameof(AuthServerApplication.ClientId));
+            application.HasIndex(a => new { a.TenantId, a.ClientId }).IsUnique();
+        });
+        builder.Entity<AuthServerAuthorization>().ToTable("openiddict_authorizations");
+        builder.Entity<AuthServerScope>(scope =>
+        {
+            scope.ToTable("openiddict_scopes");
+            ReplaceUniqueIndex(scope.Metadata, nameof(AuthServerScope.Name));
+            scope.HasIndex(s => new { s.TenantId, s.Name }).IsUnique();
+        });
+        builder.Entity<AuthServerToken>().ToTable("openiddict_tokens");
+
+        builder.Entity<SigningKey>(key =>
+        {
+            key.ToTable("signing_keys");
+            key.Property(k => k.Algorithm).HasMaxLength(20);
+        });
+
+        builder.Entity<DataProtectionKey>().ToTable("data_protection_keys");
+
+        foreach (var entityType in builder.Model.GetEntityTypes().Where(type => typeof(ITenantOwned).IsAssignableFrom(type.ClrType)).ToList())
+        {
+            var entity = builder.Entity(entityType.ClrType);
+            entity.HasOne(typeof(Tenant)).WithMany().HasForeignKey(nameof(ITenantOwned.TenantId)).OnDelete(DeleteBehavior.Restrict);
+            entity.HasQueryFilter(TenantFilter(entityType.ClrType));
+        }
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        StampTenant();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        StampTenant();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    /// <summary>New rows get the current tenant; changed and deleted rows must already be the current tenant's.</summary>
+    private void StampTenant()
+    {
+        foreach (var entry in ChangeTracker.Entries<ITenantOwned>())
+        {
+            if (entry.State is EntityState.Unchanged or EntityState.Detached)
+                continue;
+
+            var current = CurrentTenantId ?? throw new InvalidOperationException(
+                $"Cannot save a {entry.Metadata.ClrType.Name} without a current tenant.");
+            var tenantId = entry.Property(nameof(ITenantOwned.TenantId));
+
+            if (entry.State == EntityState.Added && (Guid)tenantId.CurrentValue! == Guid.Empty)
+                tenantId.CurrentValue = current;
+            else if ((Guid)tenantId.CurrentValue! != current || (entry.State != EntityState.Added && (Guid)tenantId.OriginalValue! != current))
+                throw new InvalidOperationException($"Cannot save a {entry.Metadata.ClrType.Name} of another tenant.");
+        }
+    }
+
+    /// <summary><c>row => (Guid?)row.TenantId == this.CurrentTenantId</c>, which EF Core evaluates for each query.</summary>
+    private LambdaExpression TenantFilter(Type type)
+    {
+        var row = Expression.Parameter(type, "row");
+        var rowTenant = Expression.Convert(Expression.Property(row, nameof(ITenantOwned.TenantId)), typeof(Guid?));
+        var currentTenant = Expression.Property(Expression.Constant(this), CurrentTenantIdProperty);
+        return Expression.Lambda(Expression.Equal(rowTenant, currentTenant), row);
+    }
+
+    private static void ReplaceUniqueIndex(Microsoft.EntityFrameworkCore.Metadata.IMutableEntityType entity, string propertyName)
+    {
+        var index = entity.GetIndexes().Single(index => index.Properties is [var property] && property.Name == propertyName);
+        entity.RemoveIndex(index);
+    }
+}

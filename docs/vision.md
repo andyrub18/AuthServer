@@ -1,0 +1,246 @@
+# AuthServer: vision and offering
+
+- **Status:** Draft, under discussion with the project owner. Sections marked **Proposed** aren't decided; section 9 lists what is.
+- **Last reviewed:** 2026-12-12
+- **Name:** "AuthServer" is a placeholder.
+
+## 1. What it is
+
+An identity provider for business software, written in .NET. Products send their users to it to sign in, and get back
+standard OpenID Connect tokens. Each product's customers are tenants, with their own users, sign-in rules, branding and,
+later, their own corporate sign-in (Entra ID, Google Workspace, SAML, LDAP).
+
+It aims at what teams use Keycloak for, with less to run: one .NET process and one PostgreSQL schema, or a library mounted
+inside the product itself. Protocols come from [OpenIddict](https://documentation.openiddict.com/), accounts from
+ASP.NET Core Identity.
+
+## 2. Principles
+
+These are decided. `CLAUDE.md` turns them into rules for the code.
+
+1. **A standard boundary.** Apps talk to AuthServer through OpenID Connect and an admin API, nothing else. Neither knows
+   anything about a particular product. A product's need becomes a generic feature, or stays in the product.
+2. **One library, two hosts.** The same code runs as a standalone server or inside an app's process, and never takes over that app's
+   authentication defaults.
+3. **Multi-tenant from the start.** A tenant is a row, not a deployment, with its own issuer, signing keys, branding, email texts,
+   password policy and upstream identity providers. On-premise is the same code with one tenant.
+4. **Identity only.** AuthServer says who the user is. What they may do (roles, permissions) belongs to each app.
+5. **No protocol or crypto code of our own.** OpenIddict issues and validates tokens. Identity hashes passwords.
+   Libraries handle SAML and LDAP when they come.
+6. **On-premise isn't second class.** PostgreSQL and an SMTP relay are all it needs. No cloud service is required.
+7. **Accepted by standards.** The OpenID Foundation's conformance suite and each first consumer's contract tests decide whether
+   a feature works. An outside security review comes before the first production use.
+
+## 3. Who it serves
+
+| Person | What they do |
+| --- | --- |
+| App developer | Registers a client, sends users to sign in, validates tokens through JWKS, calls the admin API from the app's backend |
+| Operator | Runs the server: creates and suspends tenants, sets the SMTP relay, keys and backups |
+| Tenant administrator | A customer's IT, in AuthServer's own console: manages users, clients, the corporate sign-in connection, branding, email templates and sign-in rules for one tenant |
+| End user | Accepts an invitation, signs in, recovers the account, sets up MFA, sees their sessions |
+| Service | A machine client: gets tokens with client credentials, for an API or for the admin API |
+
+## 4. First consumers
+
+AuthServer is built for several products. Their needs are requirements, met in a generic way.
+
+**SGC** (document control for regulated organizations; SaaS and on-premise). Its accepted decisions use Keycloak today.
+What it needs from an identity provider, and the generic feature that meets each need:
+
+| SGC needs | AuthServer feature | Step |
+| --- | --- | --- |
+| Code flow with PKCE for a confidential server-side client (a BFF) | Done | 1 |
+| Sign-out with an `id_token_hint` that may have expired, without asking the user to confirm | End-session endpoint, with an acceptance test for the expired hint | 2 |
+| A user's `sub` known when the user is created, never the email | The user's id is `sub`, returned by the create call | 3 |
+| Invitation-only access: no self-registration | A per-tenant sign-up setting, off by default | 2 |
+| An admin port: create a user or find them by email, send the set-up email, enable or disable, end their sessions | Admin API v1 | 3 |
+| One set-up email that verifies the address and sets the password, valid for days, single use, refused once the user is disabled | Invitations, from stored action tokens | 3 |
+| A service account that can manage users and nothing else | Service clients with admin API scopes, one tenant each | 3 |
+| Fixed user ids for development data | Create a user with a given id (imports and seeding only) | 3 |
+| The invitation and the pages in French, Haitian Creole and English, in the user's language | Localization of pages and emails, with those three shipped | 4 |
+| **SaaS:** each tenant's invitation and sign-in pages in its own branding (Keycloak's shared realm can't do this) | Per-tenant branding | 4 |
+| MFA, brute-force protection, password policy | MFA step, lockout (done), per-tenant password policy | 5 |
+| Per-customer SSO (Entra ID, Google Workspace), then SAML and LDAP/AD | Upstream identity providers per tenant | 6–9 |
+| SCIM provisioning, and directory groups the app maps to its own roles | SCIM, with groups as identity data | 7 |
+| Machine access for its public API | Client credentials, per tenant | 3 |
+
+## 5. Domain model (Proposed)
+
+### Glossary
+
+| Term | Meaning |
+| --- | --- |
+| **Tenant** | A customer organization of a product, and the boundary for everything below it. Users, clients and settings belong to exactly one tenant |
+| **System tenant** | The reserved tenant whose users are the operators, and whose service clients may manage tenants (Keycloak's `master` realm, as a row) |
+| **User** | A person in one tenant. Their id is the `sub` of their tokens. The same email in two tenants is two users |
+| **Credential** | Something a user proves: a password, a TOTP app, a passkey, recovery codes |
+| **External login** | A link from a user to an account at an upstream identity provider (issuer and subject) |
+| **Session** | A user's signed-in state on one browser, kept on the server so it can be listed and ended |
+| **Action token** | A single-use link sent by email: an invitation, an email check, a password reset |
+| **Client** | An app registered in a tenant: web (confidential), SPA or native (public), or service (machine) |
+| **API scope** | Access to an API, requested by clients, carried in access tokens with the API as audience |
+| **Identity provider connection** | A tenant's link to an upstream identity provider: OpenID Connect, SAML or LDAP |
+| **Audit event** | A record of a security or administration action, in its tenant |
+| **Email template** | A tenant's own subject and body for one of AuthServer's emails, in one language. Every email goes through the server's one SMTP relay |
+
+### Entities
+
+| Entity | Holds | Stored in | Step |
+| --- | --- | --- | --- |
+| Tenant | slug, display name, status (active, suspended), languages (default, enabled), branding, sign-in settings (sign-up mode, password policy, MFA policy, session and token lifetimes) | own table, global | 2 |
+| Signing key | the tenant's token signing keys (RSA, RS256), current and previous | own table, with `tenant_id`; the private key encrypted with Data Protection ([ADR-0001](adr/0001-tenancy-model.md)) | 2 |
+| User | email (unique in its tenant), email verified, names, language, status (invited, active, disabled), password hash, security stamp, lockout, created and last sign-in times, administrator flag | Identity's `users`, with `tenant_id` | 1 → 2 |
+| Credential | TOTP key and recovery codes; passkeys | Identity's `user_tokens`; Identity 10's passkey table (to verify at step 5) | 5 |
+| External login | provider connection, upstream subject | Identity's `user_logins` | 6 |
+| Session | user, created, last seen, expiry, how they authenticated (`amr`), `auth_time`; its id is the `sid` claim | own table | 3 |
+| Action token | user, purpose, the actions it performs, the client to return to, a hash of the token, expiry, used time | own table | 3 |
+| Client | client id (unique in its tenant), kind, secret hash, redirect and sign-out URIs, home URL, allowed scopes and grants, lifetime overrides | OpenIddict's `applications`, with `tenant_id` | 1 → 2 |
+| API scope | name, resources (audiences), description | OpenIddict's `scopes`, with `tenant_id` | 1 → 2 |
+| Authorization and token | OpenIddict's own records (refresh tokens, codes, grants) | OpenIddict's tables, with `tenant_id` | 1 → 2 |
+| Identity provider connection | kind, settings, email domains it serves, how accounts are linked or created | own table | 6 |
+| Audit event | time, actor (user or client), action, subject, outcome, IP address | own table, append-only | 3 |
+| Email template | message (invitation, email check, password reset…), language, subject, HTML and text bodies | own table | 4 |
+
+```mermaid
+erDiagram
+  TENANT ||--o{ USER : has
+  TENANT ||--o{ CLIENT : registers
+  TENANT ||--o{ API_SCOPE : defines
+  TENANT ||--o{ IDP_CONNECTION : trusts
+  TENANT ||--o{ AUDIT_EVENT : records
+  TENANT ||--o{ EMAIL_TEMPLATE : writes
+  USER ||--o{ CREDENTIAL : proves
+  USER ||--o{ EXTERNAL_LOGIN : links
+  USER ||--o{ SESSION : opens
+  USER ||--o{ ACTION_TOKEN : receives
+  IDP_CONNECTION ||--o{ EXTERNAL_LOGIN : vouches
+  CLIENT ||--o{ AUTHORIZATION : granted
+  USER ||--o{ AUTHORIZATION : grants
+  AUTHORIZATION ||--o{ TOKEN : issues
+```
+
+### Choices inside the model
+
+M1–M3 were decided on 2026-12-12. Step 2's spike confirmed them against OpenIddict 7 (issuer and signing keys chosen per request),
+and [ADR-0001](adr/0001-tenancy-model.md) records how. M4–M7 are recommendations.
+
+| # | Question | Recommendation | Why | The other option |
+| --- | --- | --- | --- | --- |
+| M1 | What is a tenant? | **Decided:** a full boundary: users, clients, scopes, connections, settings | Each customer gets its own rules (MFA, SSO, lifetimes) without conflicts. Isolation can be enforced in the database (a tenant column, EF Core filters and PostgreSQL row-level security, as SGC does) | Users shared by every tenant, with memberships (Keycloak Organizations, Auth0 Organizations). A user in two tenants keeps one account, but whose MFA and SSO rules apply? And users can't be isolated by row |
+| M2 | One issuer, or one per tenant? | **Decided:** one per tenant, from the URL: `https://<server>/t/<tenant>` by default, a host name per tenant as an option | The tenant comes from the URL the client was configured with, never from what the user types. A token from tenant A fails validation at an app configured for tenant B, without app code. It's how Keycloak realms and Entra ID work | One issuer with a tenant claim. Simpler for an app that serves every tenant (one configuration), but each app must check the claim, and the server must find the tenant from the client id or a parameter |
+| M3 | Where do operators live? | **Decided:** users of the reserved system tenant | No special tables or code paths: an operator signs in like any user, and a service client of the system tenant gets the tenant-management scopes | A separate operators table, with its own sign-in |
+| M4 | Server-side sessions? | Yes, from step 3 | Ending a user's sessions at once, listing them, the `sid` claim, and back-channel logout later. Today a security stamp change ends a cookie only at its next validation | Cookie-only sessions, ended through the security stamp |
+| M5 | Stored action tokens, or Identity's stateless ones? | Stored: a hash, one use, a lifetime per link, revocable | A new invitation voids the earlier links (Keycloak can't), disabling a user voids them at once, and each use is audited | Identity's Data Protection tokens: no table, but one lifetime for all, no single use, and revocation only by changing the security stamp |
+| M6 | One client per tenant, or clients shared across tenants? | One per tenant at first. A product creates its client in each new tenant through the admin API | Follows from M1 and M2. Each tenant's redirect URIs and secrets stay separate | A client defined once for every tenant: less provisioning, but it crosses the boundary. Revisit if provisioning hurts |
+| M7 | Groups? | Not stored for authorization. Later, groups from SCIM or an upstream provider pass through as identity data that apps map to their roles | Keeps "identity only" while letting apps map directory groups | Manage groups in AuthServer: drifts toward authorization |
+
+## 6. What it offers
+
+Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (not scheduled), **Out** (not planned).
+
+| Area | Feature | Status |
+| --- | --- | --- |
+| Protocol | Discovery, JWKS, authorization code with PKCE (required), refresh tokens, userinfo, end session | Done |
+| Protocol | Signed JWT access tokens (not encrypted), audience from API scopes | Done |
+| Protocol | `prompt=none`, `prompt=login`, `max_age` with `auth_time` | Done |
+| Protocol | Client credentials, token revocation (RFC 7009), introspection (RFC 7662) | Step 3 |
+| Protocol | Issuer per tenant, at `/t/<tenant>` | Done |
+| Protocol | Device authorization grant, back-channel logout, pushed authorization requests, token exchange | Later, where OpenIddict supports it |
+| Accounts | Password sign-in, lockout, email confirmation, the same answer for every failure | Done |
+| Accounts | Sign-up as a tenant setting: closed (the default) or open | Done |
+| Accounts | Sign-up limited to email domains | Later |
+| Accounts | Invitations: one link verifies the email and sets the password | Step 3 |
+| Accounts | Forgot password, change password, change email | Step 3 |
+| Accounts | Account page: profile, password, MFA, sessions with "sign out everywhere" | Steps 3–5 |
+| Accounts | MFA: TOTP with recovery codes, passkeys; required per tenant or per user | Step 5 |
+| Tenants | Tenants as rows, a system tenant, isolation in the database (query filters and row-level security) | Done |
+| Tenants | Per-tenant settings: languages, password and MFA policy, session and token lifetimes | Steps 3–5 |
+| Branding | Per tenant: name, logo, colors, email sender name | Step 4 |
+| Email | One SMTP relay for the whole server. Each tenant may write its own template for each email and language; the server's defaults apply otherwise | Step 4 |
+| Branding | Deeper changes: an embedding app overrides any page (a Razor Class Library rule) | Done, to document |
+| Localization | Pages and emails in the user's language (`ui_locales`, then the user's setting, then the tenant's default). French, Haitian Creole and English shipped | Step 4 |
+| Admin | Admin API v1 (section 7) | Step 3 |
+| Admin | Admin console: operators manage tenants; tenant administrators manage their own tenant's clients, scopes and users | Done (basic), grows with each step |
+| Federation | Upstream OpenID Connect per tenant (Entra ID, Google, any OIDC), chosen by email domain | Step 6 |
+| Federation | SAML 2.0 to customers' identity providers | Step 8 |
+| Federation | LDAP and Active Directory | Step 9 |
+| Provisioning | SCIM 2.0 server, per tenant | Step 7 |
+| Security | Audit events for sign-ins, failures, account and admin changes | Step 3 |
+| Security | Rate limiting on sign-in, reset and token endpoints | Step 5 |
+| Security | Signing keys per tenant | Done |
+| Security | Automatic key rotation | Later |
+| Operations | Data Protection keys in PostgreSQL (standalone server) | Done |
+| Operations | Health endpoints, OpenTelemetry, a container image | Step 3 and later |
+| Out | Roles, permissions, policies, fine-grained authorization | Out (principle 4) |
+| Out | Business profile data about users | Out: apps keep their own user records, keyed by `sub` |
+| Out | Being a SAML identity provider for apps, an LDAP server, a billing or SaaS control plane | Out for now |
+
+## 7. Admin API v1 (Proposed)
+
+- **What it's for:** products' backends and automation. People use the console, which calls the same Core services.
+- **Who calls it:** a service client of the tenant, with client credentials. The tenant is the caller's: a token never acts on another tenant.
+  Service clients of the system tenant also reach `/tenants`.
+- **Scopes:** `admin.users.read`, `admin.users.manage`, `admin.clients.manage`, `admin.tenant.manage`; `admin.tenants.manage` in the system tenant only.
+- **Shape:** JSON under `/api/admin/v1`. Errors are RFC 9457 problem details with stable codes (`user.email_taken`). Lists use keyset paging.
+
+| Method and path | Does | Scope |
+| --- | --- | --- |
+| `POST /users` | Create a user: email, names, language, optional id (imports). If the email exists: 409 with the existing user's id | `admin.users.manage` |
+| `GET /users/{id}`, `GET /users?email=`, `GET /users?search=&cursor=` | Read, find by email, list | `admin.users.read` |
+| `PATCH /users/{id}` | Names, language, email (a new email is unverified, and ends sessions) | `admin.users.manage` |
+| `POST /users/{id}/disable`, `/enable` | Disable: ends sessions, revokes tokens, voids pending links. Enable undoes the status only | `admin.users.manage` |
+| `DELETE /users/{id}` | Erase the user | `admin.users.manage` |
+| `POST /users/{id}/action-email` | Send a link: `verify_email`, `set_password` (an invitation is both), with the client to return to and a lifetime. Voids earlier links for the same actions | `admin.users.manage` |
+| `GET /users/{id}/sessions`, `POST /users/{id}/sessions/end` | List and end sessions, revoking refresh tokens | `admin.users.read`, `admin.users.manage` |
+| `GET/POST/PATCH/DELETE /clients…`, `POST /clients/{id}/secret` | Manage clients, rotate a secret (shown once) | `admin.clients.manage` |
+| `GET/POST/PATCH/DELETE /scopes…` | Manage API scopes | `admin.clients.manage` |
+| `GET/PATCH /tenant` | The caller's tenant: settings, branding, languages | `admin.tenant.manage` |
+| `GET/PUT/DELETE /tenant/email-templates/{message}/{language}` | The tenant's own email templates | `admin.tenant.manage` |
+| `GET/POST/PATCH /tenants…` | Create (with its first administrator, who gets an invitation), suspend, read | `admin.tenants.manage` |
+
+SGC's port maps onto it without anything SGC-specific: create or find (`POST /users`, then `GET /users?email=`), send the set-up email (`action-email`
+with both actions), enable or disable, end sessions.
+
+A **contract test suite** for this API ships with AuthServer, so a consumer's adapter can run it against a real server, as SGC does with Keycloak.
+
+## 8. Roadmap
+
+The order, agreed on 2026-12-12: skeleton, tenancy, admin API, localization and branding, MFA, upstream OIDC, SCIM, SAML, LDAP.
+
+| Step | Content | Exit test |
+| --- | --- | --- |
+| 1 | **Skeleton** on .NET 10 and OpenIddict 7: the four projects, code flow, sessions, admin pages, tests | Done: 33 tests pass |
+| 2 | **Tenancy:** a spike on M1–M3, then an ADR, then tenants, the system tenant, the issuer and signing keys per tenant, `tenant_id` and row-level security on every table, uniqueness per tenant, sign-up setting. The Initial migration is rebuilt (no production data yet) | Done ([ADR-0001](adr/0001-tenancy-model.md), accepted 2026-12-12): 114 tests pass, including two tenants' users, clients, codes, refresh tokens and sessions refused across the boundary, and row-level security checked in SQL |
+| 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators | SGC's port contract passes against AuthServer |
+| 4 | **Localization and branding:** resources for pages and emails in fr, ht, en; tenant languages; per-tenant branding; tenants' own email templates (an ADR first: the template engine must be sandboxed, since tenants write the text) | An invitation in Creole, in the tenant's look |
+| 5 | **MFA and hardening:** TOTP, recovery codes, passkeys, MFA policy, password policy, rate limiting | A tenant that requires MFA can't be entered without it |
+| 6 | **Upstream OpenID Connect** per tenant: Entra ID, Google, generic; routing by email domain; linking rules | A tenant's users sign in with their Entra ID accounts |
+| 7 | **SCIM 2.0** (before SAML: enterprise buyers ask for SSO with SCIM) | Entra ID provisions and deprovisions users |
+| 8 | **SAML 2.0** to customers' identity providers | Sign-in through a SAML identity provider |
+| 9 | **LDAP / Active Directory** | Sign-in with a directory account |
+
+Across all steps: the OpenID Foundation's conformance suite (Basic OP, Config OP, RP-Initiated Logout) runs from step 2 on,
+and an outside security review comes before the first production use.
+
+## 9. Decisions and open questions
+
+Decided with the project owner on 2026-12-12:
+
+- **Tenancy:** a tenant is a full boundary, with its own issuer at `https://<server>/t/<tenant>`. Operators are users of the system tenant (M1–M3).
+- **License:** Apache-2.0 (`LICENSE`), so that any product, open or closed, can embed AuthServer. Its patent grant suits enterprise buyers.
+- **Order:** localization and branding before MFA, and SCIM before SAML (section 8).
+- **Tenant administrators** work in AuthServer's own console.
+- **Email:** one SMTP relay for the whole server. Tenants may write their own templates.
+
+Still open:
+
+1. **M4–M7:** server-side sessions, stored action tokens, a client per tenant, groups as pass-through identity data.
+2. **The name.**
+
+## Follow-ups
+
+- The OpenID Foundation's conformance suite was planned from step 2 on and isn't set up yet. It needs a reachable test deployment.
+- A new tenant's first administrator: step 2 has no way to make one; it comes with invitations in step 3 (ADR-0001's follow-ups).
+- ADR-0001's other follow-ups: key rotation, a host name per tenant, Identity's `user_logins` key made per tenant before step 6,
+  and optionally a separate migrations role.

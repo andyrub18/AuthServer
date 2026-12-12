@@ -1,0 +1,16 @@
+# Local development database. Matches ConnectionStrings:AuthServer in src/AuthServer.Host/appsettings.Development.json.
+# The `postgres` superuser is for you; the server connects as `authserver`, an ordinary role (deploy/postgres/init).
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
+
+volumes:
+  postgres-data:

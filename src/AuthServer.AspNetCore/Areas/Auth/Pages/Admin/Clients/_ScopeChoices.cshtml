@@ -1,0 +1,15 @@
+@using AuthServer.Core.ApiScopes
+@model (IReadOnlyList<ScopeSummary> Available, IReadOnlyCollection<string> Selected)
+
+<label>API scopes</label>
+@if (Model.Available.Count == 0)
+{
+    <span class="hint">No API scopes defined yet. Every client can already ask for openid, email, profile and offline_access.</span>
+}
+@foreach (var scope in Model.Available)
+{
+    <label class="checkbox">
+        <input type="checkbox" name="Input.Scopes" value="@scope.Name" checked="@Model.Selected.Contains(scope.Name)" />
+        @scope.Name <span class="muted">@scope.DisplayName</span>
+    </label>
+}

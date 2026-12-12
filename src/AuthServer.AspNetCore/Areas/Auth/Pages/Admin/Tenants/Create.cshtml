@@ -1,0 +1,28 @@
+@page
+@model CreateModel
+@{
+    ViewData["Title"] = "New tenant";
+}
+
+<section class="card">
+    <h1>New tenant</h1>
+    <form method="post" class="stacked">
+        <div asp-validation-summary="ModelOnly" class="errors"></div>
+
+        <label asp-for="Input.Slug">Slug</label>
+        <input asp-for="Input.Slug" autocomplete="off" />
+        <span class="hint">Lowercase letters, digits and hyphens. It's part of the tenant's URL and issuer, and can't change later.</span>
+
+        <label asp-for="Input.DisplayName">Display name</label>
+        <input asp-for="Input.DisplayName" />
+
+        <label asp-for="Input.SignUp">Sign-up</label>
+        <select asp-for="Input.SignUp" asp-items="Html.GetEnumSelectList<SignUpMode>()"></select>
+        <span class="hint">Closed: accounts come from administrators. Open: anyone can create an account after confirming their email.</span>
+
+        <div class="actions">
+            <button type="submit">Create</button>
+            <a asp-page="./Index">Cancel</a>
+        </div>
+    </form>
+</section>

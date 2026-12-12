@@ -1,0 +1,28 @@
+@page
+@model AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Tenants.IndexModel
+@{
+    ViewData["Title"] = "Tenants";
+}
+
+<div class="toolbar">
+    <h1>Tenants</h1>
+    <a class="button" asp-page="./Create">New tenant</a>
+</div>
+
+<table>
+    <thead>
+    <tr><th>Slug</th><th>Name</th><th>Status</th><th>Sign-up</th><th>Issuer</th></tr>
+    </thead>
+    <tbody>
+    @foreach (var tenant in Model.Tenants)
+    {
+        <tr>
+            <td><a asp-page="./Edit" asp-route-id="@tenant.Id">@tenant.Slug</a></td>
+            <td>@tenant.DisplayName</td>
+            <td>@tenant.Status</td>
+            <td>@tenant.SignUp</td>
+            <td><code>@TenantPaths.Issuer(Request, tenant.Slug)</code></td>
+        </tr>
+    }
+    </tbody>
+</table>
