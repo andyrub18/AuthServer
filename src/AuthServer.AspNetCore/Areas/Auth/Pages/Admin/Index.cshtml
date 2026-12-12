@@ -1,13 +1,22 @@
 @page
+@inject ITenantContext TenantContext
 @{
     ViewData["Title"] = "Administration";
 }
 
 <section class="card">
     <h1>Administration</h1>
+    @if (TenantContext.Current is { } tenant)
+    {
+        <p>Issuer: <code>@TenantPaths.Issuer(Request, tenant.Slug)</code> <span class="muted">— the authority this tenant's apps are configured with</span></p>
+    }
     <ul class="links">
         <li><a asp-page="/Admin/Clients/Index">Clients</a> <span class="muted">— applications that sign users in through this server</span></li>
         <li><a asp-page="/Admin/Scopes/Index">API scopes</a> <span class="muted">— what access tokens let clients do, and for which API</span></li>
         <li><a asp-page="/Admin/Users/Index">Users</a></li>
+        @if (TenantContext.Current?.IsSystem == true)
+        {
+            <li><a asp-page="/Admin/Tenants/Index">Tenants</a> <span class="muted">— the organizations this server serves</span></li>
+        }
     </ul>
 </section>

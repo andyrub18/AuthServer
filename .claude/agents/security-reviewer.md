@@ -19,14 +19,14 @@ Your job is to find **real weaknesses and real breaks of the project's principle
 | Area | Check |
 | --- | --- |
 | Protocol | No hand-made JWTs, signatures, hashes or token formats. No OpenIddict check turned off (degraded mode, scope or audience validation, PKCE). Endpoint passthroughs return OpenIddict's results, with errors through `OpenIddictResults` |
-| Tokens and claims | Every new claim has a destination in `ClaimDestinations`, the narrowest that works. Nothing internal (security stamp, `admin`) reaches a token. `sub` stays the user id. Lifetimes come from options |
+| Tokens and claims | Every new claim has a destination in `ClaimDestinations`, the narrowest that works. Nothing internal (security stamp, `authserver_admin`, `authserver_tenant`) reaches a token. `sub` stays the user id. Lifetimes come from options |
 | Sessions | Prompt and `max_age` rules hold. A security stamp change still ends sessions and refuses refresh tokens. Sign-out ends the server session and only redirects to registered URIs |
 | Accounts | Same answer for unknown users, wrong passwords, locked and unconfirmed accounts. Lockout stays on. Tokens in emailed links are single-purpose and expire. Confirmation, reset and invitation flows can't be replayed after the password or email changed |
 | Redirects | Pages redirect only to local URLs. Client redirect URIs are absolute and matched exactly. No `returnUrl` reflected into a page without encoding |
 | Web | Antiforgery on every POST. No inline script added. Cookies stay `HttpOnly`, `Secure`, `SameSite=Lax`. Admin pages and endpoints require `AdministratorPolicy` |
 | Secrets and personal data | No password, token, code, secret, cookie or email address in logs, exceptions, error responses or URLs. Client secrets stored hashed and shown once. No secret in committed config |
 | Embedding | Nothing sets the host app's defaults: no default scheme, no `AddIdentity`, no app-wide middleware, filters, Data Protection, CORS or cookie policy. Names stay under `/Auth`, `/connect` and the `auth` schema |
-| Tenancy | (once the tenancy ADR is accepted) Every new table and query is scoped to its tenant as the ADR says. No tenant taken from input the ADR doesn't allow |
+| Tenancy | ADR-0001: every new table implements `ITenantOwned` and enables row-level security in its migration; unique indexes include `tenant_id`. The tenant comes only from `/t/{slug}`, never from a form, claim or client id. No `IgnoreQueryFilters()` on tenant data. Operator-only pages use `OperatorPolicy`. Signing keys stay per tenant and protected. The database role check stays |
 | Identity only | No roles, permissions or authorization data added for client apps |
 | Generic | No consumer's names or concepts (SGC or any other) in code, configuration or the README |
 | Dependencies | New packages are justified, centrally versioned, license-checked, not Duende |

@@ -3,15 +3,19 @@ using System.Security.Cryptography.X509Certificates;
 using AuthServer.AspNetCore;
 using AuthServer.AspNetCore.Identity;
 using AuthServer.AspNetCore.Protocol;
+using AuthServer.AspNetCore.Tenancy;
 using AuthServer.Core.ApiScopes;
 using AuthServer.Core.Clients;
 using AuthServer.Core.Email;
+using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using OpenIddict.Server;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace Microsoft.Extensions.DependencyInjection;
@@ -19,8 +23,8 @@ namespace Microsoft.Extensions.DependencyInjection;
 public static class AuthServerServiceCollectionExtensions
 {
     /// <summary>
-    /// Adds the OpenID Connect server, its sign-in pages and its admin pages. Call
-    /// <c>AddAuthServerEntityFrameworkCore</c> as well for storage.
+    /// Adds the OpenID Connect server, its sign-in pages and its admin pages, for every tenant. Call
+    /// <c>AddAuthServerEntityFrameworkCore</c> as well for storage, and <c>UseAuthServerTenancy()</c> before <c>UseRouting()</c>.
     /// </summary>
     /// <remarks>
     /// Nothing app-wide is changed: no default authentication scheme, no global route or filter. Everything the
@@ -32,6 +36,8 @@ public static class AuthServerServiceCollectionExtensions
         services.Configure<AuthServerOptions>(configuration);
         services.Configure<SmtpOptions>(configuration.GetSection(nameof(AuthServerOptions.Smtp)));
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddScoped<TenantContext>();
+        services.TryAddScoped<ITenantContext>(provider => provider.GetRequiredService<TenantContext>());
 
         AddIdentity(services);
         AddSessionCookie(services, options);
@@ -44,16 +50,31 @@ public static class AuthServerServiceCollectionExtensions
             .AddPolicy(AuthServerDefaults.AdministratorPolicy, policy => policy
                 .AddAuthenticationSchemes(AuthServerDefaults.AuthenticationScheme)
                 .RequireAuthenticatedUser()
-                .RequireClaim(AdminClaims.Type, AdminClaims.Global));
+                .RequireClaim(AuthServerClaims.Administrator, "true"))
+            .AddPolicy(AuthServerDefaults.OperatorPolicy, policy => policy
+                .AddAuthenticationSchemes(AuthServerDefaults.AuthenticationScheme)
+                .RequireAuthenticatedUser()
+                .RequireClaim(AuthServerClaims.Administrator, "true")
+                .RequireAssertion(context => context.Resource is HttpContext http
+                    && http.RequestServices.GetRequiredService<ITenantContext>().Current?.IsSystem == true));
 
         services.AddRazorPages(pages =>
         {
             pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Index", AuthServerDefaults.SignedInPolicy);
             pages.Conventions.AuthorizeAreaFolder(AuthServerDefaults.Area, "/Admin", AuthServerDefaults.AdministratorPolicy);
+            pages.Conventions.AuthorizeAreaFolder(AuthServerDefaults.Area, "/Admin/Tenants", AuthServerDefaults.OperatorPolicy);
+
+            // Every page of the area needs a tenant, except the error page.
+            pages.Conventions.AddAreaFolderApplicationModelConvention(AuthServerDefaults.Area, "/", page =>
+            {
+                if (page.ViewEnginePath != "/Error")
+                    page.Filters.Add(new TenantRequired.PageFilter());
+            });
         });
 
         services.TryAddScoped<ClientService>();
         services.TryAddScoped<ScopeService>();
+        services.TryAddScoped<TenantService>();
 
         if (string.IsNullOrWhiteSpace(options.Smtp.Host))
             services.TryAddSingleton<IEmailSender, LogEmailSender>();
@@ -77,6 +98,7 @@ public static class AuthServerServiceCollectionExtensions
                 identity.Password.RequireNonAlphanumeric = false;
             })
             .AddSignInManager<AuthServerSignInManager>()
+            .AddClaimsPrincipalFactory<AuthServerUserClaimsPrincipalFactory>()
             .AddDefaultTokenProviders();
 
         services.TryAddScoped<ISecurityStampValidator, SecurityStampValidator<User>>();
@@ -117,8 +139,23 @@ public static class AuthServerServiceCollectionExtensions
                 cookie.SlidingExpiration = true;
                 cookie.Events = new CookieAuthenticationEvents
                 {
-                    // Ends sessions when the password changes or the account is locked.
-                    OnValidatePrincipal = SecurityStampValidator.ValidatePrincipalAsync,
+                    OnValidatePrincipal = async context =>
+                    {
+                        // A session belongs to the tenant it was opened in (ADR-0001). Its cookie's path already keeps
+                        // browsers from sending it elsewhere; this refuses it if it arrives anyway.
+                        var tenant = context.HttpContext.RequestServices.GetRequiredService<ITenantContext>().Current;
+                        if (tenant is null || context.Principal?.FindFirst(AuthServerClaims.TenantId)?.Value != tenant.Id.ToString())
+                        {
+                            context.RejectPrincipal();
+                            return;
+                        }
+
+                        // Ends sessions when the password changes or the account is locked.
+                        await SecurityStampValidator.ValidatePrincipalAsync(context);
+                    },
+                    // Outside a tenant there is no sign-in page to send anyone to: the protected page is simply not there.
+                    OnRedirectToLogin = RedirectInsideTenant,
+                    OnRedirectToAccessDenied = RedirectInsideTenant,
                     OnSigningIn = context =>
                     {
                         if (context.Principal?.Identity is ClaimsIdentity identity && !identity.HasClaim(c => c.Type == Claims.AuthenticationTime))
@@ -131,6 +168,15 @@ public static class AuthServerServiceCollectionExtensions
                     },
                 };
             });
+    }
+
+    private static Task RedirectInsideTenant(RedirectContext<CookieAuthenticationOptions> context)
+    {
+        if (TenantRequired.HasTenant(context.HttpContext))
+            context.Response.Redirect(context.RedirectUri);
+        else
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return Task.CompletedTask;
     }
 
     private static void AddOpenIddictServer(IServiceCollection services, AuthServerOptions options)
@@ -164,6 +210,12 @@ public static class AuthServerServiceCollectionExtensions
                     .EnableEndSessionEndpointPassthrough()
                     .EnableUserInfoEndpointPassthrough();
             });
+
+        // No issuer is set: OpenIddict takes it from the request, whose PathBase holds the tenant's /t/{slug}.
+        // The factory gives each tenant's requests options holding that tenant's signing keys (ADR-0001).
+        services.TryAddSingleton<TenantServerOptions>();
+        services.TryAddScoped<TenantSigningKeys>();
+        services.Replace(ServiceDescriptor.Scoped<IOpenIddictServerFactory, TenantServerFactory>());
     }
 
     private static void AddCredentials(OpenIddictServerBuilder server, CredentialsOptions credentials)
@@ -171,25 +223,28 @@ public static class AuthServerServiceCollectionExtensions
         switch (credentials.Mode)
         {
             case CredentialsMode.Development:
-                server.AddDevelopmentEncryptionCertificate().AddDevelopmentSigningCertificate();
+                server.AddDevelopmentEncryptionCertificate();
                 break;
 
             case CredentialsMode.Ephemeral:
-                server.AddEphemeralEncryptionKey().AddEphemeralSigningKey();
+                server.AddEphemeralEncryptionKey();
                 break;
 
             default:
-                server.AddSigningCertificate(LoadCertificate(credentials.Signing, nameof(CredentialsOptions.Signing)))
-                    .AddEncryptionCertificate(LoadCertificate(credentials.Encryption, nameof(CredentialsOptions.Encryption)));
+                server.AddEncryptionCertificate(LoadCertificate(credentials.Encryption));
                 break;
         }
+
+        // Tenants sign with their own keys. OpenIddict still wants a default signing key: this one is never published,
+        // and nothing is signed without a tenant.
+        server.AddEphemeralSigningKey();
     }
 
-    private static X509Certificate2 LoadCertificate(CertificateOptions? certificate, string name)
+    private static X509Certificate2 LoadCertificate(CertificateOptions? certificate)
     {
         if (string.IsNullOrWhiteSpace(certificate?.Path))
             throw new InvalidOperationException(
-                $"AuthServer:Credentials:{name}:Path is not configured. Provide signing and encryption certificates, " +
+                "AuthServer:Credentials:Encryption:Path is not configured. Provide an encryption certificate, " +
                 "or set AuthServer:Credentials:Mode to Development on a developer machine.");
 
         return X509CertificateLoader.LoadPkcs12FromFile(certificate.Path, certificate.Password);

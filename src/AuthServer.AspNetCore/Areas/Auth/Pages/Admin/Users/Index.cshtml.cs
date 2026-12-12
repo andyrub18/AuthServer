@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -13,10 +12,6 @@ public sealed class IndexModel(UserManager<User> userManager, TimeProvider timeP
 
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
-        var administrators = (await userManager.GetUsersForClaimAsync(new Claim(AdminClaims.Type, AdminClaims.Global)))
-            .Select(user => user.Id)
-            .ToHashSet();
-
         var query = userManager.Users.OrderBy(user => user.Email).Take(PageSize);
         // The EF Core store's queries are async-enumerable; this keeps the page off a blocking database call.
         var users = query is IAsyncEnumerable<User> asyncQuery ? await asyncQuery.ToListAsync(cancellationToken) : [.. query];
@@ -29,7 +24,7 @@ public sealed class IndexModel(UserManager<User> userManager, TimeProvider timeP
                 user.FullName,
                 user.EmailConfirmed,
                 user.LockoutEnd > now,
-                administrators.Contains(user.Id))),
+                user.IsAdministrator)),
         ];
     }
 

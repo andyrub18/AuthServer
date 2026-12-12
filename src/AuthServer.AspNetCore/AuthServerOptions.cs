@@ -21,19 +21,20 @@ public sealed class AuthServerOptions
     public SmtpOptions Smtp { get; set; } = new();
 }
 
-/// <summary>The keys that sign and encrypt tokens.</summary>
+/// <summary>
+/// The key that encrypts what only the server reads (authorization codes, refresh tokens). Each tenant signs its tokens
+/// with its own keys, kept in the database and protected with ASP.NET Core Data Protection (ADR-0001).
+/// </summary>
 public sealed class CredentialsOptions
 {
     public CredentialsMode Mode { get; set; } = CredentialsMode.Certificates;
-
-    public CertificateOptions? Signing { get; set; }
 
     public CertificateOptions? Encryption { get; set; }
 }
 
 public enum CredentialsMode
 {
-    /// <summary>PFX files from <see cref="CredentialsOptions.Signing"/> and <see cref="CredentialsOptions.Encryption"/>. Required in production.</summary>
+    /// <summary>A PFX file from <see cref="CredentialsOptions.Encryption"/>. Required in production.</summary>
     Certificates,
 
     /// <summary>Self-signed certificates kept in the current user's certificate store. Local development only.</summary>
@@ -51,8 +52,8 @@ public sealed class CertificateOptions
 }
 
 /// <summary>
-/// The first administrator, created at startup when the server has none (like Keycloak's bootstrap admin).
-/// Remove it from configuration once a real administrator exists.
+/// The first operator: an administrator of the system tenant, created at startup when it has none (like Keycloak's
+/// bootstrap admin). Remove it from configuration once a real operator exists.
 /// </summary>
 public sealed class BootstrapAdminOptions
 {

@@ -1,0 +1,39 @@
+@page "{id:guid}"
+@model EditModel
+@{
+    ViewData["Title"] = "Edit tenant";
+}
+
+<section class="card">
+    <h1>Edit tenant</h1>
+    <dl class="details">
+        <dt>Slug</dt>
+        <dd><code>@Model.Slug</code></dd>
+    </dl>
+    <form method="post" class="stacked">
+        <div asp-validation-summary="ModelOnly" class="errors"></div>
+
+        <label asp-for="Input.DisplayName">Display name</label>
+        <input asp-for="Input.DisplayName" />
+
+        @if (!Model.IsSystem)
+        {
+            <label asp-for="Input.SignUp">Sign-up</label>
+            <select asp-for="Input.SignUp" asp-items="Html.GetEnumSelectList<SignUpMode>()"></select>
+
+            <label asp-for="Input.Status">Status</label>
+            <select asp-for="Input.Status" asp-items="Html.GetEnumSelectList<TenantStatus>()"></select>
+            <span class="hint">A suspended tenant's URLs answer 404: nobody can sign in, and its tokens can't be refreshed.</span>
+        }
+        else
+        {
+            <input type="hidden" asp-for="Input.SignUp" />
+            <input type="hidden" asp-for="Input.Status" />
+        }
+
+        <div class="actions">
+            <button type="submit">Save</button>
+            <a asp-page="./Index">Cancel</a>
+        </div>
+    </form>
+</section>

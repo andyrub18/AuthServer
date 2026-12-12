@@ -13,6 +13,9 @@ public static class AuthServerDefaults
 
     public const string AdministratorPolicy = "AuthServer.Administrator";
 
+    /// <summary>An administrator of the system tenant: manages the other tenants.</summary>
+    public const string OperatorPolicy = "AuthServer.Operator";
+
     /// <summary>The Razor Pages area holding the server's pages, and the first segment of their URLs.</summary>
     public const string Area = "Auth";
 
@@ -20,4 +23,5 @@ public static class AuthServerDefaults
     internal const string LoginPath = "/Auth/Account/Login";
     internal const string LogoutPath = "/Auth/Account/Logout";
     internal const string AccessDeniedPath = "/Auth/Account/AccessDenied";
+    internal const string ErrorPath = "/Auth/Error";
 }

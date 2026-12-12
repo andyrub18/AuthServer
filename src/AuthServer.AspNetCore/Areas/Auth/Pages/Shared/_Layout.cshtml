@@ -1,3 +1,4 @@
+@inject ITenantContext TenantContext
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -8,11 +9,11 @@
 </head>
 <body>
     <header class="topbar">
-        <a class="brand" asp-area="@AuthServerDefaults.Area" asp-page="/Index">AuthServer</a>
+        <a class="brand" asp-area="@AuthServerDefaults.Area" asp-page="/Index">@(TenantContext.Current?.DisplayName ?? "AuthServer")</a>
         @if (User.Identity?.IsAuthenticated == true)
         {
             <nav>
-                @if (User.HasClaim(AdminClaims.Type, AdminClaims.Global))
+                @if (User.IsAuthServerAdministrator())
                 {
                     <a asp-area="@AuthServerDefaults.Area" asp-page="/Admin/Index">Administration</a>
                 }

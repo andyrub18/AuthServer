@@ -1,3 +1,4 @@
+using AuthServer.AspNetCore.Identity;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -21,7 +22,7 @@ public sealed class IndexModel(UserManager<User> userManager) : PageModel
 
         FullName = user.FullName;
         Email = user.Email;
-        IsAdministrator = User.HasClaim(AdminClaims.Type, AdminClaims.Global);
+        IsAdministrator = User.IsAuthServerAdministrator();
         return Page();
     }
 }

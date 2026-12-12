@@ -1,17 +1,30 @@
+using AuthServer.Core.Keys;
+using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
 using AuthServer.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
 public static class AuthServerEntityFrameworkCoreExtensions
 {
-    /// <summary>Stores users and OpenID Connect data in PostgreSQL.</summary>
+    /// <summary>Stores tenants, users, OpenID Connect data and signing keys in PostgreSQL.</summary>
+    /// <remarks>
+    /// The connection's role must not be a superuser or have BYPASSRLS: the server checks it at startup, since row-level
+    /// security, half of tenant isolation, wouldn't apply.
+    /// </remarks>
     public static IServiceCollection AddAuthServerEntityFrameworkCore(this IServiceCollection services, string connectionString)
     {
-        services.AddDbContext<AuthServerDbContext>(options => AuthServerDatabase.UseNpgsql(options, connectionString));
+        services.TryAddScoped<TenantContext>();
+        services.TryAddScoped<ITenantContext>(provider => provider.GetRequiredService<TenantContext>());
+        services.TryAddSingleton<TenantConnectionInterceptor>();
+
+        services.AddDbContext<AuthServerDbContext>((provider, options) => AuthServerDatabase
+            .UseNpgsql(options, connectionString)
+            .AddInterceptors(provider.GetRequiredService<TenantConnectionInterceptor>()));
 
         new IdentityBuilder(typeof(User), services).AddEntityFrameworkStores<AuthServerDbContext>();
 
@@ -19,7 +32,11 @@ public static class AuthServerEntityFrameworkCoreExtensions
             .AddCore(options => options
                 .UseEntityFrameworkCore()
                 .UseDbContext<AuthServerDbContext>()
-                .ReplaceDefaultEntities<Guid>());
+                .ReplaceDefaultEntities<AuthServerApplication, AuthServerAuthorization, AuthServerScope, AuthServerToken, Guid>());
+
+        services.TryAddScoped<ITenantStore, TenantStore>();
+        services.TryAddScoped<ISigningKeyStore, SigningKeyStore>();
+        services.AddHostedService<DatabaseRoleCheck>();
 
         return services;
     }
@@ -46,6 +63,6 @@ internal sealed class AuthServerDbContextFactory : IDesignTimeDbContextFactory<A
     {
         var options = new DbContextOptionsBuilder<AuthServerDbContext>();
         AuthServerDatabase.UseNpgsql(options, "Host=localhost;Database=authserver");
-        return new AuthServerDbContext(options.Options);
+        return new AuthServerDbContext(options.Options, new TenantContext());
     }
 }

@@ -24,7 +24,7 @@ public sealed class SessionTests(AuthServerFactory factory)
         var (browser, client) = await SignInThroughClientAsync();
         using var _ = browser;
 
-        var signOut = await browser.SubmitFormAsync("/Auth/Account/Logout");
+        var signOut = await browser.SubmitFormAsync(factory.Tenant.Url("Auth/Account/Logout"));
         Assert.Equal(HttpStatusCode.Redirect, signOut.StatusCode);
 
         await AssertSignedOutAsync(browser, client);
@@ -36,7 +36,7 @@ public sealed class SessionTests(AuthServerFactory factory)
         var (browser, client) = await SignInThroughClientAsync();
         using var _ = browser;
 
-        var url = QueryHelpers.AddQueryString("/connect/logout", new Dictionary<string, string?>
+        var url = QueryHelpers.AddQueryString(client.Tenant.Url("connect/logout"), new Dictionary<string, string?>
         {
             ["client_id"] = client.ClientId,
             ["post_logout_redirect_uri"] = client.PostLogoutRedirectUri,
@@ -50,8 +50,8 @@ public sealed class SessionTests(AuthServerFactory factory)
 
     private async Task<(TestBrowser Browser, TestClient Client)> SignInThroughClientAsync()
     {
-        var client = await factory.CreateClientAsync(ClientType.Public);
-        var user = await factory.CreateUserAsync();
+        var client = await factory.CreateClientAsync(factory.Tenant, ClientType.Public);
+        var user = await factory.CreateUserAsync(factory.Tenant);
         var browser = factory.CreateBrowser();
 
         await Oidc.SignInAndGetCodeAsync(browser, client, "openid", Pkce.Create(), user.Email!, TestData.Password);

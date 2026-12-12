@@ -27,15 +27,16 @@ AuthServer can share a process, a DI container and a database with an app that h
 
 - registers **named** schemes (`AuthServerDefaults.AuthenticationScheme`) and policies (`SignedInPolicy`, `AdministratorPolicy`),
   each naming its scheme. Never `AddAuthentication("…")` with a default, never `AddIdentity` (it sets defaults), only `AddIdentityCore`.
-- never adds middleware itself: the host calls `UseAuthentication()`/`UseAuthorization()`. Never a global MVC filter or convention outside the Auth area.
-- keeps its pages under `/Auth`, its endpoints under `/connect`, its static files under `/_content/AuthServer.AspNetCore/`, and its tables in the `auth` schema.
+- never adds middleware itself: the host calls `UseAuthServerTenancy()`, `UseAuthentication()` and `UseAuthorization()`. Never a global MVC filter or
+  convention outside the Auth area. `UseAuthServerTenancy()` touches only `/t/…` and the server's own paths.
+- keeps its URLs under `/t/{slug}` (pages under `/Auth`, endpoints under `/connect`), its static files under `/_content/AuthServer.AspNetCore/`, and its tables in the `auth` schema.
 - registers replaceable services with `TryAdd…` (as `IEmailSender`), and reads its settings from the section given to `AddAuthServer`.
 - never configures app-wide services: Data Protection, forwarded headers, CORS, cookie policy, `AllowedHosts`. The host does, and the README says so.
 
 ## C# style
 
 - File-scoped namespaces, primary constructors where they read well, records for DTOs.
-- Async all the way: `Async` suffix, `CancellationToken ct` last, passed down. Never `async void`, `.Result` or `.Wait()`.
+- Async all the way: `Async` suffix, `CancellationToken cancellationToken` last, passed down. Never `async void`, `.Result` or `.Wait()`.
 - Ids are `Guid.CreateVersion7()`. Instants are `DateTimeOffset` from the injected `TimeProvider`, never `DateTime.Now`/`UtcNow`.
 - Guards with the BCL's `ArgumentNullException.ThrowIfNull` and friends.
 - Expected failures return `AdminResult`/`AdminResult<T>` (or `IdentityResult` from Identity). Exceptions are for bugs and infrastructure faults.
@@ -52,8 +53,8 @@ AuthServer can share a process, a DI container and a database with an app that h
   Profile and email claims go into tokens only when their scope was granted. A new claim is personal data until shown otherwise:
   give it the narrowest destination.
 - `sub` is the user's id: stable, never reused, never the email.
-- **Identity only.** No roles, permissions or groups in tokens for apps to authorize with. The `admin` user claim is AuthServer's own
-  administrator flag and never leaves the server.
+- **Identity only.** No roles, permissions or groups in tokens for apps to authorize with. `User.IsAdministrator` (the session's
+  `authserver_admin` claim) is AuthServer's own administrator flag, and `authserver_tenant` ties a session to its tenant: neither leaves the server.
 - Redirects: clients' URIs match exactly (OpenIddict). Pages redirect only to local URLs (`LocalRedirect`, `Url.IsLocalUrl`).
 
 ## Accounts and pages
@@ -71,7 +72,15 @@ AuthServer can share a process, a DI container and a database with an app that h
 - One `AuthServerDbContext`, schema `auth`, snake_case names, migrations history in `auth.__ef_migrations_history`.
 - New migration: `dotnet ef migrations add <Name> --project src/AuthServer.EntityFrameworkCore --output-dir Migrations`.
   Read the SQL first (`dotnet ef migrations script --project src/AuthServer.EntityFrameworkCore`). Never edit a migration once it's committed.
-- **Tenancy is coming** (step 2 of the roadmap in `docs/vision.md`). Until its ADR lands, don't add a table without saying which tenant owns its rows.
+- **Tenancy** ([ADR-0001](../../docs/adr/0001-tenancy-model.md)). A new table's entity implements `ITenantOwned`: `AuthServerDbContext` then adds the
+  foreign key to `tenants`, the query filter on the current tenant, and stamps `TenantId` on save. Its migration ends with
+  `migrationBuilder.EnableTenantRls("<table>")`, and `DatabaseIsolationTests` fails until it does. A unique index includes `tenant_id`.
+  Only `tenants` and `data_protection_keys` belong to no tenant.
+- The current tenant comes from `ITenantContext`, set by `UseAuthServerTenancy()` from the URL. Never take a tenant from a form, a query string,
+  a claim or a client id. Never `IgnoreQueryFilters()` on a tenant-owned entity.
+- Background work that touches tenant data sets the tenant on its own scope (`TenantContext.Use`) first; without one, queries return nothing.
+- A new top-level path served inside tenants (an admin API, say) goes into `TenantResolutionMiddleware.ServerPaths`, and its endpoints
+  get `TenantRequired.EndpointFilter`: outside a tenant they answer 404.
 - Reads: `AsNoTracking()` and project to DTOs. No lazy loading.
 
 ## Dependencies

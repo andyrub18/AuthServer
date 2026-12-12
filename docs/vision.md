@@ -89,7 +89,7 @@ What it needs from an identity provider, and the generic feature that meets each
 | Entity | Holds | Stored in | Step |
 | --- | --- | --- | --- |
 | Tenant | slug, display name, status (active, suspended), languages (default, enabled), branding, sign-in settings (sign-up mode, password policy, MFA policy, session and token lifetimes) | own table, global | 2 |
-| Signing key | the tenant's token signing keys, current and previous | how they're stored and protected is a question for step 2's ADR | 2 |
+| Signing key | the tenant's token signing keys (RSA, RS256), current and previous | own table, with `tenant_id`; the private key encrypted with Data Protection ([ADR-0001](adr/0001-tenancy-model.md)) | 2 |
 | User | email (unique in its tenant), email verified, names, language, status (invited, active, disabled), password hash, security stamp, lockout, created and last sign-in times, administrator flag | Identity's `users`, with `tenant_id` | 1 → 2 |
 | Credential | TOTP key and recovery codes; passkeys | Identity's `user_tokens`; Identity 10's passkey table (to verify at step 5) | 5 |
 | External login | provider connection, upstream subject | Identity's `user_logins` | 6 |
@@ -122,8 +122,8 @@ erDiagram
 
 ### Choices inside the model
 
-M1–M3 were decided on 2026-12-12. Step 2's spike checks them against OpenIddict (issuer and signing keys chosen per request),
-and its ADR records how. M4–M7 are recommendations.
+M1–M3 were decided on 2026-12-12. Step 2's spike confirmed them against OpenIddict 7 (issuer and signing keys chosen per request),
+and [ADR-0001](adr/0001-tenancy-model.md) records how. M4–M7 are recommendations.
 
 | # | Question | Recommendation | Why | The other option |
 | --- | --- | --- | --- | --- |
@@ -145,31 +145,33 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Protocol | Signed JWT access tokens (not encrypted), audience from API scopes | Done |
 | Protocol | `prompt=none`, `prompt=login`, `max_age` with `auth_time` | Done |
 | Protocol | Client credentials, token revocation (RFC 7009), introspection (RFC 7662) | Step 3 |
-| Protocol | Issuer per tenant | Step 2 |
+| Protocol | Issuer per tenant, at `/t/<tenant>` | Done |
 | Protocol | Device authorization grant, back-channel logout, pushed authorization requests, token exchange | Later, where OpenIddict supports it |
 | Accounts | Password sign-in, lockout, email confirmation, the same answer for every failure | Done |
-| Accounts | Sign-up as a tenant setting: off (invitation only, the default), open, or limited to email domains | Step 2 |
+| Accounts | Sign-up as a tenant setting: closed (the default) or open | Done |
+| Accounts | Sign-up limited to email domains | Later |
 | Accounts | Invitations: one link verifies the email and sets the password | Step 3 |
 | Accounts | Forgot password, change password, change email | Step 3 |
 | Accounts | Account page: profile, password, MFA, sessions with "sign out everywhere" | Steps 3–5 |
 | Accounts | MFA: TOTP with recovery codes, passkeys; required per tenant or per user | Step 5 |
-| Tenants | Tenants as rows, a system tenant, isolation in the database | Step 2 |
-| Tenants | Per-tenant settings: languages, sign-up, password and MFA policy, session and token lifetimes | Steps 2–5 |
+| Tenants | Tenants as rows, a system tenant, isolation in the database (query filters and row-level security) | Done |
+| Tenants | Per-tenant settings: languages, password and MFA policy, session and token lifetimes | Steps 3–5 |
 | Branding | Per tenant: name, logo, colors, email sender name | Step 4 |
 | Email | One SMTP relay for the whole server. Each tenant may write its own template for each email and language; the server's defaults apply otherwise | Step 4 |
 | Branding | Deeper changes: an embedding app overrides any page (a Razor Class Library rule) | Done, to document |
 | Localization | Pages and emails in the user's language (`ui_locales`, then the user's setting, then the tenant's default). French, Haitian Creole and English shipped | Step 4 |
 | Admin | Admin API v1 (section 7) | Step 3 |
-| Admin | Admin console: operators manage tenants; tenant administrators manage their own tenant | Done (basic, operators only), grows with each step |
+| Admin | Admin console: operators manage tenants; tenant administrators manage their own tenant's clients, scopes and users | Done (basic), grows with each step |
 | Federation | Upstream OpenID Connect per tenant (Entra ID, Google, any OIDC), chosen by email domain | Step 6 |
 | Federation | SAML 2.0 to customers' identity providers | Step 8 |
 | Federation | LDAP and Active Directory | Step 9 |
 | Provisioning | SCIM 2.0 server, per tenant | Step 7 |
 | Security | Audit events for sign-ins, failures, account and admin changes | Step 3 |
 | Security | Rate limiting on sign-in, reset and token endpoints | Step 5 |
-| Security | Signing keys per tenant | Step 2 |
+| Security | Signing keys per tenant | Done |
 | Security | Automatic key rotation | Later |
-| Operations | Data Protection keys in PostgreSQL, health endpoints, OpenTelemetry, a container image | Step 3 and later |
+| Operations | Data Protection keys in PostgreSQL (standalone server) | Done |
+| Operations | Health endpoints, OpenTelemetry, a container image | Step 3 and later |
 | Out | Roles, permissions, policies, fine-grained authorization | Out (principle 4) |
 | Out | Business profile data about users | Out: apps keep their own user records, keyed by `sub` |
 | Out | Being a SAML identity provider for apps, an LDAP server, a billing or SaaS control plane | Out for now |
@@ -209,7 +211,7 @@ The order, agreed on 2026-12-12: skeleton, tenancy, admin API, localization and 
 | Step | Content | Exit test |
 | --- | --- | --- |
 | 1 | **Skeleton** on .NET 10 and OpenIddict 7: the four projects, code flow, sessions, admin pages, tests | Done: 33 tests pass |
-| 2 | **Tenancy:** a spike on M1–M3, then an ADR, then tenants, the system tenant, the issuer and signing keys per tenant, `tenant_id` and row-level security on every table, uniqueness per tenant, sign-up setting. The Initial migration is rebuilt (no production data yet) | Two tenants on one server: a user, client or token of one is unusable in the other, through the protocol and in SQL |
+| 2 | **Tenancy:** a spike on M1–M3, then an ADR, then tenants, the system tenant, the issuer and signing keys per tenant, `tenant_id` and row-level security on every table, uniqueness per tenant, sign-up setting. The Initial migration is rebuilt (no production data yet) | Done ([ADR-0001](adr/0001-tenancy-model.md), accepted 2026-12-12): 114 tests pass, including two tenants' users, clients, codes, refresh tokens and sessions refused across the boundary, and row-level security checked in SQL |
 | 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators | SGC's port contract passes against AuthServer |
 | 4 | **Localization and branding:** resources for pages and emails in fr, ht, en; tenant languages; per-tenant branding; tenants' own email templates (an ADR first: the template engine must be sandboxed, since tenants write the text) | An invitation in Creole, in the tenant's look |
 | 5 | **MFA and hardening:** TOTP, recovery codes, passkeys, MFA policy, password policy, rate limiting | A tenant that requires MFA can't be entered without it |
@@ -238,5 +240,7 @@ Still open:
 
 ## Follow-ups
 
-- The Register page is open today. Step 2's sign-up setting turns it off by default.
-- The `admin=global` user claim becomes the administrator flag of the model (step 2).
+- The OpenID Foundation's conformance suite was planned from step 2 on and isn't set up yet. It needs a reachable test deployment.
+- A new tenant's first administrator: step 2 has no way to make one; it comes with invitations in step 3 (ADR-0001's follow-ups).
+- ADR-0001's other follow-ups: key rotation, a host name per tenant, Identity's `user_logins` key made per tenant before step 6,
+  and optionally a separate migrations role.

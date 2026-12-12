@@ -12,7 +12,7 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace AuthServer.IntegrationTests.Infrastructure;
 
-public sealed record TestClient(string ClientId, string RedirectUri, string PostLogoutRedirectUri, string? Secret);
+public sealed record TestClient(TestTenant Tenant, string ClientId, string RedirectUri, string PostLogoutRedirectUri, string? Secret);
 
 public sealed record TokenSet(string AccessToken, string? IdentityToken, string? RefreshToken);
 
@@ -25,7 +25,7 @@ public sealed record Pkce(string Verifier, string Challenge)
     }
 }
 
-/// <summary>What a relying party does: send users to /connect/authorize, redeem codes, validate tokens.</summary>
+/// <summary>What a relying party does: send users to the tenant's /connect/authorize, redeem codes, validate tokens.</summary>
 public static class Oidc
 {
     public const string Nonce = "nonce-123";
@@ -48,7 +48,7 @@ public static class Oidc
         if (prompt is not null)
             parameters["prompt"] = prompt;
 
-        return QueryHelpers.AddQueryString("/connect/authorize", parameters);
+        return QueryHelpers.AddQueryString(client.Tenant.Url("connect/authorize"), parameters);
     }
 
     /// <summary>Starts the flow, signs in on the login page it leads to, and returns the code sent to the client.</summary>
@@ -57,7 +57,7 @@ public static class Oidc
         var response = await browser.GetAsync(AuthorizeUrl(client, scope, pkce));
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         var loginUrl = PathOf(response.Headers.Location!);
-        Assert.StartsWith("/Auth/Account/Login", loginUrl);
+        Assert.StartsWith(client.Tenant.Url("Auth/Account/Login"), loginUrl);
 
         response = await browser.SubmitFormAsync(loginUrl, ("Input.Email", email), ("Input.Password", password));
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
@@ -88,7 +88,7 @@ public static class Oidc
         if (client.Secret is not null)
             form = form.Append((Name: "client_secret", Value: client.Secret));
 
-        return http.PostAsync("/connect/token", new FormUrlEncodedContent(form.Select(field => KeyValuePair.Create(field.Name, field.Value))), Cancellation);
+        return http.PostAsync(client.Tenant.Url("connect/token"), new FormUrlEncodedContent(form.Select(field => KeyValuePair.Create(field.Name, field.Value))), Cancellation);
     }
 
     public static async Task<TokenSet> RedeemCodeAsync(HttpClient http, TestClient client, string code, Pkce pkce) =>
@@ -98,22 +98,29 @@ public static class Oidc
     public static async Task<TokenSet> RefreshAsync(HttpClient http, TestClient client, string refreshToken) =>
         await ReadTokensAsync(await PostTokenRequestAsync(http, client, ("grant_type", "refresh_token"), ("refresh_token", refreshToken)));
 
-    /// <summary>Validates a token the way any app would: issuer, audience and signature from the published discovery document.</summary>
-    public static async Task<JsonWebToken> ValidateAsync(HttpClient http, string token, string audience)
+    /// <summary>Validates a token the way an app configured for <paramref name="tenant"/> would: issuer, audience and signature from its discovery document.</summary>
+    public static async Task<JsonWebToken> ValidateAsync(HttpClient http, TestTenant tenant, string token, string audience)
     {
-        var configuration = await OpenIdConnectConfigurationRetriever.GetAsync(
-            "https://localhost/.well-known/openid-configuration", new HttpDocumentRetriever(http), Cancellation);
+        var result = await TryValidateAsync(http, tenant, token, audience);
+        Assert.True(result.IsValid, $"Token validation failed: {result.Exception?.Message}");
+        return (JsonWebToken)result.SecurityToken;
+    }
 
-        var result = await new JsonWebTokenHandler().ValidateTokenAsync(token, new TokenValidationParameters
+    public static async Task<TokenValidationResult> TryValidateAsync(HttpClient http, TestTenant tenant, string token, string audience)
+    {
+        var configuration = await DiscoverAsync(http, tenant);
+
+        return await new JsonWebTokenHandler().ValidateTokenAsync(token, new TokenValidationParameters
         {
             ValidIssuer = configuration.Issuer,
             ValidAudience = audience,
             IssuerSigningKeys = configuration.SigningKeys,
         });
-
-        Assert.True(result.IsValid, $"Token validation failed: {result.Exception?.Message}");
-        return (JsonWebToken)result.SecurityToken;
     }
+
+    public static Task<OpenIdConnectConfiguration> DiscoverAsync(HttpClient http, TestTenant tenant) =>
+        OpenIdConnectConfigurationRetriever.GetAsync(
+            $"https://localhost{tenant.Url(".well-known/openid-configuration")}", new HttpDocumentRetriever(http), Cancellation);
 
     public static string PathOf(Uri location) => location.IsAbsoluteUri ? location.PathAndQuery : location.OriginalString;
 

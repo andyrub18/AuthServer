@@ -4,7 +4,8 @@ An identity provider for business software on .NET 10: OpenID Connect from OpenI
 PostgreSQL through EF Core. Products send their users here to sign in and get standard tokens. It runs as its own server or as a
 library inside an app. Meant to be reused by several products, so **nothing in it belongs to one product**. "AuthServer" is a placeholder name.
 
-**Status:** roadmap step 1 (skeleton) is done. Next: step 2, tenancy (a spike, then the first ADR). See `docs/vision.md`, section 8.
+**Status:** roadmap step 2 (tenancy, ADR-0001) is done. Next: step 3, the admin API and invitations.
+See `docs/vision.md`, section 8.
 
 ## Read before working
 
@@ -17,14 +18,15 @@ library inside an app. Meant to be reused by several products, so **nothing in i
 
 ```text
 AuthServer.slnx                    the solution. Directory.Build.props (net10.0, nullable, warnings as errors), Directory.Packages.props (versions)
-src/AuthServer.Core                users, clients, API scopes, email. No ASP.NET Core, no EF Core
-src/AuthServer.EntityFrameworkCore AuthServerDbContext (schema `auth`), Migrations/
-src/AuthServer.AspNetCore          OpenIddict server, session cookie, endpoints (/connect), Razor pages (Area "Auth", /Auth), AddAuthServer/MapAuthServer
+src/AuthServer.Core                tenants, users, clients, API scopes, signing keys, email. No ASP.NET Core, no EF Core
+src/AuthServer.EntityFrameworkCore AuthServerDbContext (schema `auth`, tenant filters, row-level security), Migrations/
+src/AuthServer.AspNetCore          OpenIddict server, tenant resolution (/t/{slug}) and per-tenant keys, session cookie, endpoints (/connect),
+                                   Razor pages (Area "Auth", /Auth), AddAuthServer/UseAuthServerTenancy/MapAuthServer
 src/AuthServer.Host                the standalone server: Program.cs and configuration only
 tests/AuthServer.Tests             unit tests
 tests/AuthServer.IntegrationTests  the real Host on a PostgreSQL container (Testcontainers)
 docs/                              vision.md, adr/
-compose.yaml                       PostgreSQL for local runs
+compose.yaml                       PostgreSQL for local runs; deploy/postgres/init creates the server's role (not a superuser)
 ```
 
 ## Commands
@@ -47,8 +49,10 @@ compose.yaml                       PostgreSQL for local runs
    OpenIddict check or PKCE. Every claim goes through `ClaimDestinations`, with the narrowest destination.
 3. **Identity only.** No roles, permissions or groups for apps to authorize with. AuthServer's own administrator flag never leaves the server.
 4. **Embeddable.** Named schemes and policies only, never the host app's defaults: no `AddIdentity`, no default scheme, no app-wide
-   middleware, filters, Data Protection, CORS or cookie policy. Pages under `/Auth`, endpoints under `/connect`, tables in `auth`.
-5. **Tenant-scoped.** Tenancy lands in step 2. Until its ADR is accepted, a new table needs a stated owner tenant; afterwards, the ADR's rules.
+   middleware, filters, Data Protection, CORS or cookie policy. URLs under `/t/{slug}` (pages `/Auth`, endpoints `/connect`), tables in `auth`.
+5. **Tenant-scoped** (ADR-0001). Every table but `tenants` and `data_protection_keys` implements `ITenantOwned`, gets the query filter, and
+   gets `EnableTenantRls` in its migration. The tenant comes only from the URL (`/t/{slug}`), never from a form, a claim or a client id.
+   Uniqueness is per tenant. The server's database role is never a superuser or `BYPASSRLS`.
 6. **Account security.** The same answer for every sign-in failure and for "forgot password". Local redirects only. Antiforgery on every POST.
    A password or email change updates the security stamp, which ends sessions and refuses refresh tokens.
 7. **Nothing secret or personal in logs.** No password, token, code, client secret, cookie, security stamp or email address in logs,

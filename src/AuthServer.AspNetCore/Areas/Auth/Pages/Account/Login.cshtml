@@ -1,5 +1,6 @@
 @page
 @model LoginModel
+@inject ITenantContext TenantContext
 @{
     ViewData["Title"] = "Sign in";
 }
@@ -24,5 +25,8 @@
             <button type="submit">Sign in</button>
         </div>
     </form>
-    <p class="muted">No account? <a asp-page="./Register">Create one</a></p>
+    @if (TenantContext.Current?.SignUp == SignUpMode.Open)
+    {
+        <p class="muted">No account? <a asp-page="./Register">Create one</a></p>
+    }
 </section>

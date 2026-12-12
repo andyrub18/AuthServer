@@ -1,0 +1,213 @@
+using AuthServer.AspNetCore.Tenancy;
+using AuthServer.Core.Tenancy;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Http;
+
+namespace AuthServer.Tests;
+
+public sealed class TenantTests
+{
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData("acme")]
+    [InlineData("a1")]
+    [InlineData("acme-europe")]
+    [InlineData("0123456789012345678901234567890123456789012345678901234567890ab")]
+    public void Lowercase_slugs_of_2_to_63_characters_are_valid(string slug) =>
+        Assert.Empty(TenantService.Validate(slug, "Acme"));
+
+    [Theory]
+    [InlineData("a")]
+    [InlineData("Acme")]
+    [InlineData("-acme")]
+    [InlineData("acme-")]
+    [InlineData("ac me")]
+    [InlineData("acme.eu")]
+    [InlineData("acmé")]
+    [InlineData("0123456789012345678901234567890123456789012345678901234567890abc")]
+    public void Other_slugs_are_refused(string slug) =>
+        Assert.Equal(["A slug has 2 to 63 characters: lowercase letters, digits, and hyphens inside."], TenantService.Validate(slug, "Acme"));
+
+    [Fact]
+    public void The_system_slug_is_reserved() =>
+        Assert.Equal(["'system' is reserved for the operators' tenant."], TenantService.Validate(Tenant.SystemSlug, "Operators"));
+
+    [Fact]
+    public void A_tenant_needs_a_display_name_of_at_most_200_characters()
+    {
+        Assert.Equal(["A display name is required."], TenantService.Validate("acme", "  "));
+        Assert.Equal(["A display name has at most 200 characters."], TenantService.Validate("acme", new string('a', 201)));
+    }
+
+    [Fact]
+    public async Task Two_tenants_cannot_share_a_slug()
+    {
+        var service = new TenantService(new FakeTenantStore(), TimeProvider.System);
+        await service.CreateAsync(new TenantInput("acme", "Acme", SignUpMode.Closed), Cancellation);
+
+        var duplicate = await service.CreateAsync(new TenantInput("acme", "Another Acme", SignUpMode.Closed), Cancellation);
+
+        Assert.Equal(["A tenant with the slug 'acme' already exists."], duplicate.Errors);
+    }
+
+    [Theory]
+    [InlineData(TenantStatus.Suspended, SignUpMode.Closed)]
+    [InlineData(TenantStatus.Active, SignUpMode.Open)]
+    public async Task The_system_tenant_cannot_be_suspended_or_opened_to_sign_up(TenantStatus status, SignUpMode signUp)
+    {
+        var service = new TenantService(new FakeTenantStore(), TimeProvider.System);
+        var system = await service.EnsureSystemTenantAsync(Cancellation);
+
+        var result = await service.UpdateAsync(system.Id, new TenantUpdate("Operators", signUp, status), Cancellation);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(TenantStatus.Active, system.Status);
+        Assert.Equal(SignUpMode.Closed, system.SignUp);
+    }
+
+    [Fact]
+    public async Task The_system_tenant_is_created_once()
+    {
+        var service = new TenantService(new FakeTenantStore(), TimeProvider.System);
+
+        var first = await service.EnsureSystemTenantAsync(Cancellation);
+        var second = await service.EnsureSystemTenantAsync(Cancellation);
+
+        Assert.Equal(first.Id, second.Id);
+        Assert.True(first.IsSystem);
+    }
+
+    [Theory]
+    [InlineData("/acme/connect/token", "acme", "/connect/token")]
+    [InlineData("/acme/", "acme", "/")]
+    [InlineData("/acme", "acme", "")]
+    public void The_first_segment_is_the_slug_and_the_rest_the_path(string path, string slug, string remainder)
+    {
+        Assert.Equal(slug, TenantResolutionMiddleware.FirstSegment(new PathString(path), out var rest));
+        Assert.Equal(remainder, rest.Value ?? string.Empty);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("/")]
+    public void A_path_without_a_segment_has_no_slug(string path) =>
+        Assert.Null(TenantResolutionMiddleware.FirstSegment(new PathString(path), out _));
+
+    [Fact]
+    public async Task Undefined_sign_up_modes_and_statuses_are_refused()
+    {
+        var service = new TenantService(new FakeTenantStore(), TimeProvider.System);
+        var created = await service.CreateAsync(new TenantInput("acme", "Acme", (SignUpMode)7), Cancellation);
+        Assert.Equal(["Unknown sign-up mode."], created.Errors);
+
+        var tenant = (await service.CreateAsync(new TenantInput("acme", "Acme", SignUpMode.Closed), Cancellation)).Value!;
+        var updated = await service.UpdateAsync(tenant.Id, new TenantUpdate("Acme", SignUpMode.Closed, (TenantStatus)7), Cancellation);
+        Assert.Equal(["Unknown status."], updated.Errors);
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/auth/callback")]
+    [InlineData("/connect/github")]
+    [InlineData("/.well-known/openid-configuration")]
+    [InlineData("/T/acme/connect/token")]
+    [InlineData("/tenants/acme")]
+    public async Task Requests_outside_t_pass_through_untouched(string path)
+    {
+        var (context, tenantContext) = CreateRequest(path);
+        var reached = false;
+
+        await new TenantResolutionMiddleware(_ => { reached = true; return Task.CompletedTask; })
+            .InvokeAsync(context, AcmeStore(), tenantContext);
+
+        Assert.True(reached);
+        Assert.Null(tenantContext.Current);
+        Assert.Equal(path, context.Request.Path.Value);
+    }
+
+    [Fact]
+    public async Task A_tenant_s_path_moves_into_the_path_base_for_the_rest_of_the_request()
+    {
+        var (context, tenantContext) = CreateRequest("/t/acme/connect/token", pathBase: "/idp");
+        (string? PathBase, string? Path, string? Issuer) seen = default;
+
+        await new TenantResolutionMiddleware(http =>
+        {
+            seen = (http.Request.PathBase.Value, http.Request.Path.Value, TenantPaths.Issuer(http.Request, "other"));
+            return Task.CompletedTask;
+        }).InvokeAsync(context, AcmeStore(), tenantContext);
+
+        Assert.Equal(("/idp/t/acme", "/connect/token", "https://localhost/idp/t/other"), seen);
+        Assert.Equal("acme", tenantContext.Current?.Slug);
+        Assert.Equal(("/idp", "/t/acme/connect/token"), (context.Request.PathBase.Value, context.Request.Path.Value));
+    }
+
+    [Theory]
+    [InlineData("/t/acme")]
+    [InlineData("/t/acme/")]
+    [InlineData("/t/acme/api/orders")]
+    [InlineData("/t/unknown/connect/token")]
+    [InlineData("/t/suspended/connect/token")]
+    public async Task Other_paths_under_t_are_not_found(string path)
+    {
+        var (context, tenantContext) = CreateRequest(path);
+        var reached = false;
+
+        await new TenantResolutionMiddleware(_ => { reached = true; return Task.CompletedTask; })
+            .InvokeAsync(context, AcmeStore(), tenantContext);
+
+        Assert.False(reached);
+        Assert.Equal(StatusCodes.Status404NotFound, context.Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_middleware_refuses_to_run_after_authentication()
+    {
+        var (context, tenantContext) = CreateRequest("/t/acme/connect/token");
+        context.Features.Set<IAuthenticationFeature>(new AuthenticationFeature());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new TenantResolutionMiddleware(_ => Task.CompletedTask).InvokeAsync(context, AcmeStore(), tenantContext));
+    }
+
+    private static (DefaultHttpContext Context, TenantContext TenantContext) CreateRequest(string path, string pathBase = "")
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Scheme = "https";
+        context.Request.Host = new HostString("localhost");
+        context.Request.PathBase = new PathString(pathBase);
+        context.Request.Path = new PathString(path);
+        return (context, new TenantContext());
+    }
+
+    private static FakeTenantStore AcmeStore()
+    {
+        var store = new FakeTenantStore();
+        store.AddAsync(new Tenant { Slug = "acme", DisplayName = "Acme" }).GetAwaiter().GetResult();
+        store.AddAsync(new Tenant { Slug = "suspended", DisplayName = "Suspended", Status = TenantStatus.Suspended }).GetAwaiter().GetResult();
+        return store;
+    }
+
+    private sealed class FakeTenantStore : ITenantStore
+    {
+        private readonly List<Tenant> _tenants = [];
+
+        public Task<Tenant?> FindBySlugAsync(string slug, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_tenants.SingleOrDefault(tenant => tenant.Slug == slug));
+
+        public Task<Tenant?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_tenants.SingleOrDefault(tenant => tenant.Id == id));
+
+        public Task<IReadOnlyList<Tenant>> ListAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Tenant>>(_tenants);
+
+        public Task AddAsync(Tenant tenant, CancellationToken cancellationToken = default)
+        {
+            _tenants.Add(tenant);
+            return Task.CompletedTask;
+        }
+
+        public Task UpdateAsync(Tenant tenant, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+}

@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using AuthServer.Core.Email;
+using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -7,19 +8,24 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace AuthServer.AspNetCore.Areas.Auth.Pages.Account;
 
-public sealed class RegisterModel(UserManager<User> userManager, IEmailSender emailSender, TimeProvider timeProvider) : PageModel
+public sealed class RegisterModel(
+    UserManager<User> userManager, IEmailSender emailSender, ITenantContext tenantContext, TimeProvider timeProvider) : PageModel
 {
     [BindProperty]
     public InputModel Input { get; set; } = new();
 
     public bool Registered { get; private set; }
 
-    public void OnGet()
-    {
-    }
+    // Only tenants that opened sign-up have this page.
+    private bool SignUpOpen => tenantContext.Current?.SignUp == SignUpMode.Open;
+
+    public IActionResult OnGet() => SignUpOpen ? Page() : NotFound();
 
     public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
     {
+        if (!SignUpOpen)
+            return NotFound();
+
         if (!ModelState.IsValid)
             return Page();
 

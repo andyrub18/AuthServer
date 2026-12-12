@@ -11,9 +11,10 @@ ADR that supersedes the old one, and set the old one's status to `Superseded by 
 
 The decisions taken before this folder existed (OpenIddict, ASP.NET Core Identity without its defaults, PostgreSQL with EF Core,
 embeddable library, identity only, signed JWT access tokens) are the principles in [CLAUDE.md](../../CLAUDE.md) and
-[the vision](../vision.md#2-principles). The first ADR will be the tenancy model (roadmap step 2).
+[the vision](../vision.md#2-principles).
 
 ## Index
 
 | # | Decision | Status |
 | --- | --- | --- |
+| [0001](0001-tenancy-model.md) | Tenancy: tenants as rows at `/t/<slug>`, an issuer and signing key per tenant, query filters and row-level security | Accepted |

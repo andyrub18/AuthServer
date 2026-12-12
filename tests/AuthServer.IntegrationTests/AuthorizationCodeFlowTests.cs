@@ -13,9 +13,9 @@ public sealed class AuthorizationCodeFlowTests(AuthServerFactory factory)
     [Fact]
     public async Task Code_flow_issues_tokens_any_app_can_validate()
     {
-        var api = await factory.CreateApiScopeAsync();
-        var client = await factory.CreateClientAsync(ClientType.Public, api);
-        var user = await factory.CreateUserAsync();
+        var api = await factory.CreateApiScopeAsync(factory.Tenant);
+        var client = await factory.CreateClientAsync(factory.Tenant, ClientType.Public, api);
+        var user = await factory.CreateUserAsync(factory.Tenant);
         using var browser = factory.CreateBrowser();
         var pkce = Pkce.Create();
 
@@ -23,7 +23,7 @@ public sealed class AuthorizationCodeFlowTests(AuthServerFactory factory)
         var tokens = await Oidc.RedeemCodeAsync(browser.Http, client, code, pkce);
 
         // A plain signed JWT for the API, checked with nothing but the published discovery document.
-        var accessToken = await Oidc.ValidateAsync(browser.Http, tokens.AccessToken, audience: api);
+        var accessToken = await Oidc.ValidateAsync(browser.Http, factory.Tenant, tokens.AccessToken, audience: api);
         Assert.False(accessToken.IsEncrypted);
         Assert.Equal(user.Id.ToString(), accessToken.Subject);
         Assert.Contains(api, ScopesOf(accessToken));
@@ -31,7 +31,7 @@ public sealed class AuthorizationCodeFlowTests(AuthServerFactory factory)
         Assert.DoesNotContain(accessToken.Claims, claim => claim.Type.Contains("security_stamp"));
 
         Assert.NotNull(tokens.IdentityToken);
-        var identityToken = await Oidc.ValidateAsync(browser.Http, tokens.IdentityToken, audience: client.ClientId);
+        var identityToken = await Oidc.ValidateAsync(browser.Http, factory.Tenant, tokens.IdentityToken, audience: client.ClientId);
         Assert.Equal(user.Id.ToString(), identityToken.Subject);
         Assert.Equal(Oidc.Nonce, identityToken.GetClaim("nonce").Value);
         Assert.Equal("Ada Lovelace", identityToken.GetClaim("name").Value);
@@ -48,7 +48,7 @@ public sealed class AuthorizationCodeFlowTests(AuthServerFactory factory)
 
         var refreshed = await Oidc.RefreshAsync(browser.Http, client, tokens.RefreshToken!);
 
-        var accessToken = await Oidc.ValidateAsync(browser.Http, refreshed.AccessToken, audience: api);
+        var accessToken = await Oidc.ValidateAsync(browser.Http, factory.Tenant, refreshed.AccessToken, audience: api);
         Assert.Contains(api, ScopesOf(accessToken));
         Assert.NotNull(refreshed.RefreshToken);
     }
@@ -59,7 +59,7 @@ public sealed class AuthorizationCodeFlowTests(AuthServerFactory factory)
         var (browser, _, _, tokens) = await SignInAsync("openid email");
         using var __ = browser;
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/connect/userinfo");
+        using var request = new HttpRequestMessage(HttpMethod.Get, factory.Tenant.Url("connect/userinfo"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
         var response = await browser.Http.SendAsync(request, TestContext.Current.CancellationToken);
 
@@ -77,8 +77,8 @@ public sealed class AuthorizationCodeFlowTests(AuthServerFactory factory)
         using var _ = browser;
 
         // What a password change or "sign out everywhere" does.
-        var userId = (await Oidc.ValidateAsync(browser.Http, tokens.IdentityToken!, client.ClientId)).Subject;
-        await factory.UseAsync<UserManager<User>, IdentityResult>(async users =>
+        var userId = (await Oidc.ValidateAsync(browser.Http, factory.Tenant, tokens.IdentityToken!, client.ClientId)).Subject;
+        await factory.UseAsync<UserManager<User>, IdentityResult>(factory.Tenant, async users =>
             await users.UpdateSecurityStampAsync((await users.FindByIdAsync(userId))!));
 
         var response = await Oidc.PostTokenRequestAsync(browser.Http, client, ("grant_type", "refresh_token"), ("refresh_token", tokens.RefreshToken!));
@@ -87,11 +87,30 @@ public sealed class AuthorizationCodeFlowTests(AuthServerFactory factory)
         Assert.Contains("invalid_grant", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
-    private async Task<(TestBrowser Browser, TestClient Client, string Api, TokenSet Tokens)> SignInAsync(string scopes)
+    [Fact]
+    public async Task The_server_s_own_claims_never_reach_tokens_or_userinfo()
     {
-        var api = await factory.CreateApiScopeAsync();
-        var client = await factory.CreateClientAsync(ClientType.Public, api);
-        var user = await factory.CreateUserAsync();
+        // An administrator's session carries both: the tenant it belongs to, and the administrator flag.
+        var (browser, client, api, tokens) = await SignInAsync("openid email profile offline_access", isAdministrator: true);
+        using var _ = browser;
+
+        var accessToken = await Oidc.ValidateAsync(browser.Http, factory.Tenant, tokens.AccessToken, audience: api);
+        var identityToken = await Oidc.ValidateAsync(browser.Http, factory.Tenant, tokens.IdentityToken!, audience: client.ClientId);
+        using var request = new HttpRequestMessage(HttpMethod.Get, factory.Tenant.Url("connect/userinfo"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+        var userinfo = await (await browser.Http.SendAsync(request, TestContext.Current.CancellationToken)).Content
+            .ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain(accessToken.Claims, claim => claim.Type.StartsWith("authserver_", StringComparison.Ordinal));
+        Assert.DoesNotContain(identityToken.Claims, claim => claim.Type.StartsWith("authserver_", StringComparison.Ordinal));
+        Assert.DoesNotContain("authserver_", userinfo);
+    }
+
+    private async Task<(TestBrowser Browser, TestClient Client, string Api, TokenSet Tokens)> SignInAsync(string scopes, bool isAdministrator = false)
+    {
+        var api = await factory.CreateApiScopeAsync(factory.Tenant);
+        var client = await factory.CreateClientAsync(factory.Tenant, ClientType.Public, api);
+        var user = await factory.CreateUserAsync(factory.Tenant, isAdministrator: isAdministrator);
         var browser = factory.CreateBrowser();
         var pkce = Pkce.Create();
 
