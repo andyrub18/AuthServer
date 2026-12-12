@@ -226,16 +226,15 @@ and an outside security review comes before the first production use.
 Decided with the project owner on 2026-12-12:
 
 - **Tenancy:** a tenant is a full boundary, with its own issuer at `https://<server>/t/<tenant>`. Operators are users of the system tenant (M1–M3).
-- **License:** permissive, MIT or Apache-2.0, so that any product, open or closed, can embed AuthServer.
+- **License:** Apache-2.0 (`LICENSE`), so that any product, open or closed, can embed AuthServer. Its patent grant suits enterprise buyers.
 - **Order:** localization and branding before MFA, and SCIM before SAML (section 8).
 - **Tenant administrators** work in AuthServer's own console.
 - **Email:** one SMTP relay for the whole server. Tenants may write their own templates.
 
 Still open:
 
-1. **License:** MIT or Apache-2.0. The repository has no `LICENSE` file yet.
-2. **M4–M7:** server-side sessions, stored action tokens, a client per tenant, groups as pass-through identity data.
-3. **The name.**
+1. **M4–M7:** server-side sessions, stored action tokens, a client per tenant, groups as pass-through identity data.
+2. **The name.**
 
 ## Follow-ups
 
