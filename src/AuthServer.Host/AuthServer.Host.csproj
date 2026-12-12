@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <!-- Same id as the original project, so existing user-secrets carry over. -->
+    <UserSecretsId>aspnet-AuthServer-c7ffb99d-9493-4b09-a71e-06145deb1726</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AuthServer.AspNetCore\AuthServer.AspNetCore.csproj" />
+    <ProjectReference Include="..\AuthServer.EntityFrameworkCore\AuthServer.EntityFrameworkCore.csproj" />
+  </ItemGroup>
+
+</Project>

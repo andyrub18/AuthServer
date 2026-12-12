@@ -1,0 +1,13 @@
+@page
+@{
+    ViewData["Title"] = "Administration";
+}
+
+<section class="card">
+    <h1>Administration</h1>
+    <ul class="links">
+        <li><a asp-page="/Admin/Clients/Index">Clients</a> <span class="muted">— applications that sign users in through this server</span></li>
+        <li><a asp-page="/Admin/Scopes/Index">API scopes</a> <span class="muted">— what access tokens let clients do, and for which API</span></li>
+        <li><a asp-page="/Admin/Users/Index">Users</a></li>
+    </ul>
+</section>

@@ -1,0 +1,19 @@
+@page
+@model ConfirmEmailModel
+@{
+    ViewData["Title"] = "Confirm your email";
+}
+
+<section class="card narrow">
+    @if (Model.Confirmed)
+    {
+        <h1>Email confirmed</h1>
+        <p class="notice">Your email address is confirmed. You can now sign in.</p>
+    }
+    else
+    {
+        <h1>Link not valid</h1>
+        <p>This confirmation link is invalid or has expired.</p>
+    }
+    <p><a asp-page="./Login">Go to sign in</a></p>
+</section>

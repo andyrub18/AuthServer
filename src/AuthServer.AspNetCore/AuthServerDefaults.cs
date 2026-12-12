@@ -1,0 +1,23 @@
+namespace AuthServer.AspNetCore;
+
+/// <summary>
+/// Names the server registers. They are all prefixed and explicit: the server never relies on, or changes,
+/// the host app's default authentication scheme, so it can run inside another app.
+/// </summary>
+public static class AuthServerDefaults
+{
+    /// <summary>The cookie scheme for a user's sign-in session with the server.</summary>
+    public const string AuthenticationScheme = "AuthServer.Session";
+
+    public const string SignedInPolicy = "AuthServer.SignedIn";
+
+    public const string AdministratorPolicy = "AuthServer.Administrator";
+
+    /// <summary>The Razor Pages area holding the server's pages, and the first segment of their URLs.</summary>
+    public const string Area = "Auth";
+
+    internal const string HomePath = "/Auth";
+    internal const string LoginPath = "/Auth/Account/Login";
+    internal const string LogoutPath = "/Auth/Account/Logout";
+    internal const string AccessDeniedPath = "/Auth/Account/AccessDenied";
+}

@@ -1,0 +1,32 @@
+@page
+@model CreateModel
+@{
+    ViewData["Title"] = "New API scope";
+}
+
+<section class="card">
+    <h1>New API scope</h1>
+    <form method="post" class="stacked">
+        <div asp-validation-summary="ModelOnly" class="errors"></div>
+
+        <label asp-for="Input.Name">Name</label>
+        <input asp-for="Input.Name" placeholder="orders.read" autofocus />
+        <span class="hint">What clients put in the scope parameter. Can't be changed later.</span>
+        <span asp-validation-for="Input.Name" class="field-error"></span>
+
+        <label asp-for="Input.DisplayName">Display name</label>
+        <input asp-for="Input.DisplayName" />
+
+        <label asp-for="Input.Description">Description</label>
+        <input asp-for="Input.Description" />
+
+        <label asp-for="Input.Resources">Resources (audiences)</label>
+        <textarea asp-for="Input.Resources"></textarea>
+        <span class="hint">The APIs that accept tokens with this scope, one per line. Left empty, the scope name is used.</span>
+
+        <div class="actions">
+            <button type="submit">Create scope</button>
+            <a asp-page="./Index">Cancel</a>
+        </div>
+    </form>
+</section>

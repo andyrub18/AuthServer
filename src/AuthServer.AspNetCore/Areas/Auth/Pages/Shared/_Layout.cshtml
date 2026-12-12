@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] · AuthServer</title>
+    <link rel="stylesheet" href="~/_content/AuthServer.AspNetCore/css/authserver.css" />
+</head>
+<body>
+    <header class="topbar">
+        <a class="brand" asp-area="@AuthServerDefaults.Area" asp-page="/Index">AuthServer</a>
+        @if (User.Identity?.IsAuthenticated == true)
+        {
+            <nav>
+                @if (User.HasClaim(AdminClaims.Type, AdminClaims.Global))
+                {
+                    <a asp-area="@AuthServerDefaults.Area" asp-page="/Admin/Index">Administration</a>
+                }
+                <form method="post" asp-area="@AuthServerDefaults.Area" asp-page="/Account/Logout">
+                    <button type="submit" class="link">Sign out</button>
+                </form>
+            </nav>
+        }
+    </header>
+    <main>
+        @RenderBody()
+    </main>
+</body>
+</html>
