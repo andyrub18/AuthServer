@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using AuthServer.AspNetCore.Identity;
 using OpenIddict.Abstractions;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -18,7 +19,8 @@ internal static class ClaimDestinations
                 yield return Destinations.IdentityToken;
                 yield break;
 
-            case Claims.AuthenticationTime:
+            // The server-side session (ADR-0002), for logout later: in ID tokens only.
+            case Claims.AuthenticationTime or ServerSessions.SessionIdClaim:
                 yield return Destinations.IdentityToken;
                 yield break;
 

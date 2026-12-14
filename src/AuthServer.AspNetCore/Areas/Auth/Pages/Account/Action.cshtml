@@ -1,0 +1,33 @@
+@page
+@model ActionModel
+@using AuthServer.Core.ActionTokens
+@{
+    ViewData["Title"] = "Confirm your email";
+}
+
+<section class="card narrow">
+    @if (Model.Done)
+    {
+        <h1>Email confirmed</h1>
+        <p class="notice">Your email address is confirmed. You can now sign in.</p>
+        <p><a asp-page="./Login">Go to sign in</a></p>
+    }
+    else if (Model.Error is not null)
+    {
+        <h1>Link not valid</h1>
+        <p>@Model.Error</p>
+        <p><a asp-page="./Login">Go to sign in</a></p>
+    }
+    else if (Model.Pending?.Token.Purpose == ActionPurpose.EmailVerification)
+    {
+        <h1>Confirm your email</h1>
+        @* Posts to the bare page: the secret travels in the body, not in a second URL. *@
+        <form method="post" asp-page="./Action" class="stacked">
+            <input type="hidden" asp-for="Token" />
+            <p>Confirm that <strong>@Model.Pending.User.Email</strong> is your email address.</p>
+            <div class="actions">
+                <button type="submit">Confirm</button>
+            </div>
+        </form>
+    }
+</section>

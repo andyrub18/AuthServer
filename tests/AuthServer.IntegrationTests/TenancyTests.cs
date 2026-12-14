@@ -309,11 +309,14 @@ public sealed class TenancyTests(AuthServerFactory factory)
         await browser.SubmitFormAsync(factory.Tenant.Url("Auth/Account/Register"),
             ("Input.FirstName", "Grace"), ("Input.LastName", "Hopper"), ("Input.Email", email), ("Input.Password", TestData.Password));
         var link = Oidc.PathOf(new Uri(factory.Emails.LastSentTo(email)!.TextBody.Split(Environment.NewLine)[^1]));
-        Assert.StartsWith(factory.Tenant.Url("Auth/Account/ConfirmEmail"), link);
+        Assert.StartsWith(factory.Tenant.Url("Auth/Account/Action?token="), link);
+        var replayedLink = TenantRoot(other) + link[TenantRoot(factory.Tenant).Length..];
 
-        var replayed = await browser.GetAsync(TenantRoot(other) + link[TenantRoot(factory.Tenant).Length..]);
+        var opened = await browser.GetAsync(replayedLink);
+        var used = await browser.PostWithTokenFromAsync(other.Url("Auth/Account/Login"), replayedLink);
 
-        Assert.DoesNotContain("Email confirmed", await replayed.Content.ReadAsStringAsync(Cancellation));
+        Assert.Contains("This link is invalid or has expired.", await opened.Content.ReadAsStringAsync(Cancellation));
+        Assert.Contains("This link is invalid or has expired.", await used.Content.ReadAsStringAsync(Cancellation));
         var signIn = await browser.SubmitFormAsync(factory.Tenant.Url("Auth/Account/Login"), ("Input.Email", email), ("Input.Password", TestData.Password));
         Assert.Contains("Confirm your email address", await signIn.Content.ReadAsStringAsync(Cancellation));
     }

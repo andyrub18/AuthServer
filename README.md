@@ -5,15 +5,16 @@ ASP.NET Core Identity for accounts. It is meant to be reused across products: ap
 OpenID Connect, and it ships as a library that runs either as its own service or inside another app.
 
 **Status:** early. Users sign in with the authorization code flow (PKCE required) and get refresh tokens. There are
-self-registration with email confirmation, lockout, userinfo and logout, plus admin pages for clients, API scopes and
-users. One server hosts many tenants, each a separate identity provider with its own issuer, users, clients and signing
-key. An admin API, MFA and external identity providers are next.
+self-registration with email confirmation by single-use links, lockout, userinfo and logout, plus admin pages for clients,
+API scopes and users. Sessions live on the server: users see theirs and can sign out everywhere, and administrators can
+end a user's sessions. One server hosts many tenants, each a separate identity provider with its own issuer, users,
+clients and signing key. Invitations, password resets, an admin API, MFA and external identity providers are next.
 
 ## Layout
 
 | Project | What it holds |
 | --- | --- |
-| `src/AuthServer.Core` | Users, client and scope administration, email sending. No ASP.NET dependency. |
+| `src/AuthServer.Core` | Users, sessions, emailed links, client and scope administration, email sending. No ASP.NET dependency. |
 | `src/AuthServer.EntityFrameworkCore` | The database (PostgreSQL), in its own `auth` schema, and its migrations. |
 | `src/AuthServer.AspNetCore` | The OpenID Connect endpoints, sign-in and admin pages, `AddAuthServer()` / `MapAuthServer()`. |
 | `src/AuthServer.Host` | The standalone server: configuration and startup only. |
@@ -57,6 +58,9 @@ Tokens from one tenant don't validate at an app configured for another, and a cl
 - Scopes: `openid`, `profile`, `email` and `offline_access` (refresh tokens), plus your API scopes.
 - Access tokens are signed JWTs (not encrypted). APIs validate them against the published keys, with the API scope's
   resource as the audience. Any standard JWT library works; no shared secret is needed.
+- ID tokens carry `sid`, the id of the user's session on the server, and `auth_time`, when they signed in.
+- Signing out (`/connect/logout` or the account page) ends that session. Refresh tokens are offline access: they keep
+  working until they expire, the user signs out everywhere, their password changes, or an administrator ends their sessions.
 
 ## Tests
 
@@ -88,7 +92,9 @@ All settings live under `AuthServer` unless noted.
 | `Credentials:Encryption:Path` / `Password` | PFX used to encrypt authorization codes and refresh tokens. Signing keys aren't configured: each tenant gets its own, below. |
 | `Bootstrap:Email` / `Password` | The operators' first administrator, in the `system` tenant, created only when there is none. Remove it once you have one. |
 | `Smtp:Host`, `Port`, `Security`, `UserName`, `Password`, `FromAddress`, `FromName` | Outgoing email. `Security` is `StartTls`, `SslOnConnect` or `None`. |
-| `AccessTokenLifetime`, `RefreshTokenLifetime`, `SessionLifetime` | Defaults: 1 hour, 14 days, 8 hours. |
+| `AccessTokenLifetime`, `RefreshTokenLifetime` | Defaults: 1 hour, 14 days. |
+| `SessionLifetime` | How long a session lasts unused, on the server and in its cookie. Default: 8 hours. |
+| `EmailVerificationLifetime` | How long an email confirmation link works. Default: 1 day. |
 | `DataProtection:Certificate:Path` / `Password` | Not under `AuthServer`, and read by the standalone server only. PFX that encrypts the Data Protection key ring in the database. Required in the `Certificates` mode: the server refuses to start without it. |
 
 Each tenant's token signing key (RSA, RS256) is made by the server when the tenant first needs it. It's stored in the
@@ -132,6 +138,12 @@ database with an app that has its own sign-in. `UseAuthServerTenancy()` handles 
 pass through untouched, and the server's own pages and endpoints answer 404 outside a tenant. Call `UseRouting()`,
 `UseAuthentication()` and `UseAuthorization()` yourself, after it: otherwise `WebApplication` adds them first, and the
 server refuses `/t/` requests. The server doesn't configure Data Protection, since that's app-wide; its signing keys need
-the key ring to survive restarts, and to be encrypted in production.
+the key ring to survive restarts, and to be encrypted in production. If the app uses ASP.NET Core Identity for its own users,
+its security stamp validators and their settings stay its own: the server's check uses `SecurityStampValidatorOptions` named
+`AuthServer.Session`, and signing out of the server never touches Identity's other cookies.
+
+Emailed links carry their secret in the URL. Keep `Microsoft.AspNetCore` logging at `Warning` (the standalone server's
+default): at `Information`, ASP.NET Core logs every request's URL. HTTP logging, tracing and proxies that record full URLs
+would keep them as well.
 
 Issues and pull requests are welcome.

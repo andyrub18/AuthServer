@@ -4,9 +4,11 @@ using AuthServer.AspNetCore;
 using AuthServer.AspNetCore.Identity;
 using AuthServer.AspNetCore.Protocol;
 using AuthServer.AspNetCore.Tenancy;
+using AuthServer.Core.ActionTokens;
 using AuthServer.Core.ApiScopes;
 using AuthServer.Core.Clients;
 using AuthServer.Core.Email;
+using AuthServer.Core.Sessions;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Authentication;
@@ -33,6 +35,8 @@ public static class AuthServerServiceCollectionExtensions
     public static IServiceCollection AddAuthServer(this IServiceCollection services, IConfiguration configuration)
     {
         var options = configuration.Get<AuthServerOptions>() ?? new AuthServerOptions();
+        if (options.SessionLifetime <= TimeSpan.Zero || options.EmailVerificationLifetime <= TimeSpan.Zero)
+            throw new InvalidOperationException("AuthServer:SessionLifetime and AuthServer:EmailVerificationLifetime must be positive.");
         services.Configure<AuthServerOptions>(configuration);
         services.Configure<SmtpOptions>(configuration.GetSection(nameof(AuthServerOptions.Smtp)));
         services.TryAddSingleton(TimeProvider.System);
@@ -75,6 +79,10 @@ public static class AuthServerServiceCollectionExtensions
         services.TryAddScoped<ClientService>();
         services.TryAddScoped<ScopeService>();
         services.TryAddScoped<TenantService>();
+        services.TryAddScoped<SessionService>();
+        services.TryAddScoped<ActionTokenService>();
+        services.Configure<SessionSettings>(sessions => sessions.Lifetime = options.SessionLifetime);
+        services.Configure<ActionTokenSettings>(tokens => tokens.EmailVerificationLifetime = options.EmailVerificationLifetime);
 
         if (string.IsNullOrWhiteSpace(options.Smtp.Host))
             services.TryAddSingleton<IEmailSender, LogEmailSender>();
@@ -97,14 +105,20 @@ public static class AuthServerServiceCollectionExtensions
                 identity.Password.RequireUppercase = true;
                 identity.Password.RequireNonAlphanumeric = false;
             })
-            .AddSignInManager<AuthServerSignInManager>()
-            .AddClaimsPrincipalFactory<AuthServerUserClaimsPrincipalFactory>()
-            .AddDefaultTokenProviders();
+            .AddClaimsPrincipalFactory<AuthServerUserClaimsPrincipalFactory>();
 
-        services.TryAddScoped<ISecurityStampValidator, SecurityStampValidator<User>>();
-        services.Configure<SecurityStampValidatorOptions>(validator =>
+        // The sign-in manager by hand: Identity's AddSignInManager also registers its security stamp validators, unconditionally,
+        // which would replace a host app's own. AuthServer resolves its sign-in manager and its stamp check by their own types.
+        services.AddHttpContextAccessor();
+        services.TryAddScoped<AuthServerSignInManager>();
+
+        // No AddDefaultTokenProviders: emailed links are stored action tokens (ADR-0003), never Identity's stateless ones.
+
+        // Named after the session scheme, so a host app's own security stamp settings and validator stay its own.
+        services.TryAddScoped<SessionStampValidator>();
+        services.Configure<SecurityStampValidatorOptions>(AuthServerDefaults.AuthenticationScheme, validator =>
         {
-            // When the stamp check refreshes the session, keep when and how the user signed in.
+            // When the stamp check refreshes the session, keep which server-side session it is, and when and how the user signed in.
             validator.OnRefreshingPrincipal = context =>
             {
                 var current = context.CurrentPrincipal?.Identity as ClaimsIdentity;
@@ -112,7 +126,8 @@ public static class AuthServerServiceCollectionExtensions
                 if (current is null || refreshed is null)
                     return Task.CompletedTask;
 
-                foreach (var claim in current.FindAll(c => c.Type is Claims.AuthenticationTime or ClaimTypes.AuthenticationMethod))
+                foreach (var claim in current.FindAll(c => c.Type is ServerSessions.SessionIdClaim or Claims.AuthenticationTime
+                             or Claims.AuthenticationMethodReference or ClaimTypes.AuthenticationMethod))
                 {
                     if (!refreshed.HasClaim(c => c.Type == claim.Type))
                         refreshed.AddClaim(new Claim(claim.Type, claim.Value, claim.ValueType));
@@ -150,8 +165,16 @@ public static class AuthServerServiceCollectionExtensions
                             return;
                         }
 
-                        // Ends sessions when the password changes or the account is locked.
-                        await SecurityStampValidator.ValidatePrincipalAsync(context);
+                        // The session must still exist on the server (ADR-0002): ended there, the cookie stops working at once.
+                        if (!await ServerSessions.ValidateAsync(context))
+                        {
+                            context.RejectPrincipal();
+                            await context.HttpContext.SignOutAsync(AuthServerDefaults.AuthenticationScheme);
+                            return;
+                        }
+
+                        // A second layer: ends the session when the security stamp changed (password change, sign out everywhere).
+                        await context.HttpContext.RequestServices.GetRequiredService<SessionStampValidator>().ValidateAsync(context);
                     },
                     // Outside a tenant there is no sign-in page to send anyone to: the protected page is simply not there.
                     OnRedirectToLogin = RedirectInsideTenant,

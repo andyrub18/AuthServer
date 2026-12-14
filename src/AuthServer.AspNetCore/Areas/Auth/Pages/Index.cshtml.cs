@@ -1,12 +1,14 @@
 using AuthServer.AspNetCore.Identity;
+using AuthServer.Core.Sessions;
 using AuthServer.Core.Users;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace AuthServer.AspNetCore.Areas.Auth.Pages;
 
-public sealed class IndexModel(UserManager<User> userManager) : PageModel
+public sealed class IndexModel(UserManager<User> userManager, SessionService sessions) : PageModel
 {
     public string? FullName { get; private set; }
 
@@ -14,7 +16,11 @@ public sealed class IndexModel(UserManager<User> userManager) : PageModel
 
     public bool IsAdministrator { get; private set; }
 
-    public async Task<IActionResult> OnGetAsync()
+    public IReadOnlyList<Session> Sessions { get; private set; } = [];
+
+    public Guid? CurrentSessionId { get; private set; }
+
+    public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
         var user = await userManager.GetUserAsync(User);
         if (user is null)
@@ -23,6 +29,20 @@ public sealed class IndexModel(UserManager<User> userManager) : PageModel
         FullName = user.FullName;
         Email = user.Email;
         IsAdministrator = User.IsAuthServerAdministrator();
+        Sessions = await sessions.ListActiveAsync(user.Id, cancellationToken);
+        CurrentSessionId = ServerSessions.SessionId(User);
         return Page();
+    }
+
+    /// <summary>Ends every session of the user, this one included, and the refresh tokens apps hold (ADR-0002).</summary>
+    public async Task<IActionResult> OnPostSignOutEverywhereAsync(CancellationToken cancellationToken)
+    {
+        var user = await userManager.GetUserAsync(User);
+        if (user is null)
+            return Challenge(AuthServerDefaults.AuthenticationScheme);
+
+        await sessions.EndAllAsync(user, cancellationToken);
+        await HttpContext.SignOutAsync(AuthServerDefaults.AuthenticationScheme);
+        return RedirectToPage("/Account/Login");
     }
 }

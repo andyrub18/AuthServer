@@ -1,6 +1,8 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Keys;
+using AuthServer.Core.Sessions;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
@@ -11,7 +13,8 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 namespace AuthServer.EntityFrameworkCore;
 
 /// <summary>
-/// Tenants, users (ASP.NET Core Identity, without roles), OpenID Connect data (OpenIddict) and signing keys, in their own schema
+/// Tenants, users (ASP.NET Core Identity, without roles), their sessions and emailed links, OpenID Connect data (OpenIddict) and
+/// signing keys, in their own schema
 /// so the server can share a database with the app that hosts it.
 /// </summary>
 /// <remarks>
@@ -33,6 +36,10 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
     public DbSet<SigningKey> SigningKeys => Set<SigningKey>();
 
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
+
+    public DbSet<Session> Sessions => Set<Session>();
+
+    public DbSet<ActionToken> ActionTokens => Set<ActionToken>();
 
     /// <summary>The tenant the query filters and the connection's row-level security setting use. None matches no row.</summary>
     internal Guid? CurrentTenantId => tenantContext.Current?.Id;
@@ -100,6 +107,23 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
         });
 
         builder.Entity<DataProtectionKey>().ToTable("data_protection_keys");
+
+        builder.Entity<Session>(session =>
+        {
+            session.ToTable("sessions");
+            session.HasOne<User>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
+            session.HasIndex(s => new { s.TenantId, s.UserId });
+        });
+
+        builder.Entity<ActionToken>(token =>
+        {
+            token.ToTable("action_tokens");
+            token.HasOne<User>().WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
+            token.Property(t => t.Purpose).HasConversion<string>().HasMaxLength(40);
+            token.Property(t => t.TokenHash).HasMaxLength(32);
+            token.HasIndex(t => new { t.TenantId, t.TokenHash }).IsUnique();
+            token.HasIndex(t => new { t.TenantId, t.UserId });
+        });
 
         foreach (var entityType in builder.Model.GetEntityTypes().Where(type => typeof(ITenantOwned).IsAssignableFrom(type.ClrType)).ToList())
         {

@@ -79,6 +79,7 @@ button, .button {
 }
 
 button.link { background: none; color: var(--accent); padding: 0; }
+form.inline { display: inline; margin-left: 0.75rem; }
 
 .hint, .muted { color: var(--muted); font-size: 0.9rem; }
 
