@@ -23,10 +23,13 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
 - Tests run in parallel against the same database. Each test creates its own data through `TestData`
   (`CreateUserAsync`, `CreateClientAsync`, `CreateApiScopeAsync`, `Unique(...)`) and never relies on rows another test made.
 - Drive pages as a browser does with `TestBrowser`: it keeps cookies, doesn't follow redirects, and posts forms with their antiforgery token.
+- Drive the admin API with `AdminApi` and a service client's token (`CreateServiceClientAsync`, then `Oidc.ClientCredentialsAsync`).
+  Check a failure's status and its problem `code` (`AdminApi.ProblemCodeAsync`). Emailed links: `factory.LinkSentTo(email)` and `TestData.SecretOf`.
 - Drive the protocol with `Oidc`: authorize with PKCE, redeem the code, refresh. Validate tokens the way a real API does,
   from the discovery document and JWKS with `JsonWebTokenHandler` (`Oidc.ValidateAsync`). Never decode a token by hand to check it.
 - Every security behavior has a test that would fail if it regressed: lockout, the same answer for unknown users,
-  local redirects only, revocation on a security stamp change, admin pages refused to non-administrators.
+  local redirects only, revocation on a security stamp change, admin pages refused to non-administrators, admin API calls refused
+  without the right token, scope or tenant.
 
 ## Names
 

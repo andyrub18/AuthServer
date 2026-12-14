@@ -21,12 +21,17 @@
 
         <label asp-for="Input.RedirectUris">Redirect URIs</label>
         <textarea asp-for="Input.RedirectUris"></textarea>
-        <span class="hint">One per line.</span>
+        <span class="hint">One per line. Required, except for service clients.</span>
         <span asp-validation-for="Input.RedirectUris" class="field-error"></span>
 
         <label asp-for="Input.PostLogoutRedirectUris">Post-logout redirect URIs</label>
         <textarea asp-for="Input.PostLogoutRedirectUris"></textarea>
         <span class="hint">One per line. Optional.</span>
+
+        <label asp-for="Input.HomeUri">Home URL</label>
+        <input asp-for="Input.HomeUri" />
+        <span class="hint">Optional. Where emailed links send people back to, after they set their password.</span>
+        <span asp-validation-for="Input.HomeUri" class="field-error"></span>
 
         <partial name="_ScopeChoices" model="(Model.AvailableScopes, (IReadOnlyCollection<string>)Model.Input.Scopes)" />
 

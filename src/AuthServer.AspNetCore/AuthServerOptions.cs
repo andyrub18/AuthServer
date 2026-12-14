@@ -17,6 +17,19 @@ public sealed class AuthServerOptions
     /// <summary>How long an email confirmation link works.</summary>
     public TimeSpan EmailVerificationLifetime { get; set; } = TimeSpan.FromDays(1);
 
+    /// <summary>How long an invitation link works, unless the admin API asks for another lifetime.</summary>
+    public TimeSpan InvitationLifetime { get; set; } = TimeSpan.FromDays(7);
+
+    /// <summary>How long a link to set a new password works, unless the admin API asks for another lifetime.</summary>
+    public TimeSpan PasswordResetLifetime { get; set; } = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// The server's public address, such as <c>https://id.example.com</c> (with the host app's path base, if any). Emailed links are
+    /// built from it, so a forged <c>Host</c> header can't send someone a link to another site. Required outside Development; there,
+    /// unset means the request's own address.
+    /// </summary>
+    public Uri? PublicOrigin { get; set; }
+
     public CredentialsOptions Credentials { get; set; } = new();
 
     public BootstrapAdminOptions Bootstrap { get; set; } = new();

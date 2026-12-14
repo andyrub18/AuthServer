@@ -5,7 +5,8 @@ PostgreSQL through EF Core. Products send their users here to sign in and get st
 library inside an app. Meant to be reused by several products, so **nothing in it belongs to one product**. "AuthServer" is a placeholder name.
 
 **Status:** roadmap step 2 (tenancy, ADR-0001) is done. Step 3 is under way: server-side sessions and stored action tokens
-(ADR-0002, ADR-0003) are built; the admin API and invitations are next.
+(ADR-0002, ADR-0003) are built, and so are service clients, the admin API's users endpoints and invitations (ADR-0004).
+Revocation, introspection, audit events, the rest of the admin API and the contract suite are next.
 See `docs/vision.md`, section 8.
 
 ## Read before working
@@ -22,7 +23,7 @@ AuthServer.slnx                    the solution. Directory.Build.props (net10.0,
 src/AuthServer.Core                tenants, users, sessions, action tokens, clients, API scopes, signing keys, email. No ASP.NET Core, no EF Core
 src/AuthServer.EntityFrameworkCore AuthServerDbContext (schema `auth`, tenant filters, row-level security), Migrations/
 src/AuthServer.AspNetCore          OpenIddict server, tenant resolution (/t/{slug}) and per-tenant keys, session cookie, endpoints (/connect),
-                                   Razor pages (Area "Auth", /Auth), AddAuthServer/UseAuthServerTenancy/MapAuthServer
+                                   admin API (/api/admin/v1), Razor pages (Area "Auth", /Auth), AddAuthServer/UseAuthServerTenancy/MapAuthServer
 src/AuthServer.Host                the standalone server: Program.cs and configuration only
 tests/AuthServer.Tests             unit tests
 tests/AuthServer.IntegrationTests  the real Host on a PostgreSQL container (Testcontainers)
@@ -49,9 +50,11 @@ compose.yaml                       PostgreSQL for local runs; deploy/postgres/in
    generic feature, or stays in the product. Products are named only in the vision's "First consumers".
 2. **No protocol or crypto code of our own.** OpenIddict issues and validates tokens, Identity hashes passwords. Never turn off an
    OpenIddict check or PKCE. Every claim goes through `ClaimDestinations`, with the narrowest destination.
-3. **Identity only.** No roles, permissions or groups for apps to authorize with. AuthServer's own administrator flag never leaves the server.
+3. **Identity only.** No roles, permissions or groups for apps to authorize with. AuthServer's own administrator flag is for its console:
+   never in a token or a userinfo answer, and the admin API neither sets nor returns it (it only refuses to change administrators, ADR-0004).
 4. **Embeddable.** Named schemes and policies only, never the host app's defaults: no `AddIdentity`, no default scheme, no app-wide
-   middleware, filters, Data Protection, CORS or cookie policy. URLs under `/t/{slug}` (pages `/Auth`, endpoints `/connect`), tables in `auth`.
+   middleware, filters, Data Protection, CORS, cookie policy or JSON options. URLs under `/t/{slug}` (pages `/Auth`, endpoints `/connect`,
+   admin API `/api/admin`), tables in `auth`.
 5. **Tenant-scoped** (ADR-0001). Every table but `tenants` and `data_protection_keys` implements `ITenantOwned`, gets the query filter, and
    gets `EnableTenantRls` in its migration. The tenant comes only from the URL (`/t/{slug}`), never from a form, a claim or a client id.
    Uniqueness is per tenant. The server's database role is never a superuser or `BYPASSRLS`.

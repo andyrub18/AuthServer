@@ -86,6 +86,39 @@ public static class TestData
         return new TestClient(tenant, clientId, redirectUri, postLogoutRedirectUri, result.Value!.ClientSecret);
     }
 
+    /// <summary>A client with a home URL, which emailed links can send people back to.</summary>
+    public static async Task<TestClient> CreateClientWithHomeAsync(this AuthServerFactory factory, TestTenant tenant, string homeUri)
+    {
+        var clientId = Unique("client");
+        var redirectUri = $"https://{clientId}.test/callback";
+        var result = await factory.UseAsync<ClientService, AdminResult<CreatedClient>>(tenant, clients => clients.CreateAsync(
+            new ClientInput(clientId, "Test client", ClientType.Public, [redirectUri], [], [], homeUri), Cancellation));
+        Assert.True(result.Succeeded, string.Join(" ", result.Errors));
+        return new TestClient(tenant, clientId, redirectUri, string.Empty, null);
+    }
+
+    /// <summary>A service client: a secret, no redirect URIs, and these scopes (API scopes or the admin API's).</summary>
+    public static async Task<TestClient> CreateServiceClientAsync(this AuthServerFactory factory, TestTenant tenant, params string[] scopes)
+    {
+        var clientId = Unique("service");
+        var result = await factory.UseAsync<ClientService, AdminResult<CreatedClient>>(tenant, clients => clients.CreateAsync(
+            new ClientInput(clientId, "Test service", ClientType.Service, [], [], scopes), Cancellation));
+        Assert.True(result.Succeeded, string.Join(" ", result.Errors));
+        return new TestClient(tenant, clientId, string.Empty, string.Empty, result.Value!.ClientSecret);
+    }
+
+    /// <summary>The path of the link in the last email sent to <paramref name="email"/>: emails end with their link.</summary>
+    public static string LinkSentTo(this AuthServerFactory factory, string email)
+    {
+        var message = factory.Emails.LastSentTo(email);
+        Assert.NotNull(message);
+        return Oidc.PathOf(new Uri(message.TextBody.Split(Environment.NewLine)[^1]));
+    }
+
+    /// <summary>The secret in a link's <c>token</c> parameter.</summary>
+    public static string SecretOf(string link) =>
+        Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri("https://localhost" + link).Query)["token"].ToString();
+
     /// <summary>Runs <paramref name="action"/> with a service from a fresh scope of the server's container, inside <paramref name="tenant"/>.</summary>
     public static async Task<TResult> UseAsync<TService, TResult>(this AuthServerFactory factory, TestTenant tenant, Func<TService, Task<TResult>> action)
         where TService : notnull

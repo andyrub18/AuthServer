@@ -15,7 +15,11 @@ internal static class UserInfoEndpoint
     public static async Task<IResult> HandleAsync(HttpContext context, UserManager<User> userManager)
     {
         var principal = (await context.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme)).Principal;
-        var user = principal is null ? null : await userManager.FindByIdAsync(principal.GetClaim(Claims.Subject) ?? string.Empty);
+
+        // A user's subject is their id. A service client's token has its client id there, and no user behind it.
+        var user = Guid.TryParse(principal?.GetClaim(Claims.Subject), out var userId)
+            ? await userManager.FindByIdAsync(userId.ToString())
+            : null;
 
         if (principal is null || user is null)
             return OpenIddictResults.Challenge(Errors.InvalidToken, "The access token is no longer valid.");

@@ -29,6 +29,7 @@ public static class AuthServerEntityFrameworkCoreExtensions
             .AddInterceptors(provider.GetRequiredService<TenantConnectionInterceptor>()));
 
         new IdentityBuilder(typeof(User), services).AddEntityFrameworkStores<AuthServerDbContext>();
+        services.Replace(ServiceDescriptor.Scoped<IUserStore<User>, AuthServerUserStore>());
 
         services.AddOpenIddict()
             .AddCore(options => options

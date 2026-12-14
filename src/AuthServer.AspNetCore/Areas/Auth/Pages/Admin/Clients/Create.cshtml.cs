@@ -31,7 +31,8 @@ public sealed class CreateModel(ClientService clients, ScopeService scopes) : Pa
                 Input.Type,
                 TextLines.Split(Input.RedirectUris),
                 TextLines.Split(Input.PostLogoutRedirectUris),
-                Input.Scopes),
+                Input.Scopes,
+                Input.HomeUri),
             cancellationToken);
 
         if (!result.Succeeded)
@@ -55,10 +56,12 @@ public sealed class CreateModel(ClientService clients, ScopeService scopes) : Pa
 
         public ClientType Type { get; set; } = ClientType.Public;
 
-        [Required]
-        public string RedirectUris { get; set; } = string.Empty;
+        // Checked by ClientService: a service client has none, the others at least one.
+        public string? RedirectUris { get; set; }
 
         public string? PostLogoutRedirectUris { get; set; }
+
+        public string? HomeUri { get; set; }
 
         public List<string> Scopes { get; set; } = [];
     }

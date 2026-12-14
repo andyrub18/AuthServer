@@ -16,6 +16,15 @@ public static class AuthServerDefaults
     /// <summary>An administrator of the system tenant: manages the other tenants.</summary>
     public const string OperatorPolicy = "AuthServer.Operator";
 
+    /// <summary>The admin API's bearer scheme: service clients' access tokens, from the request's tenant (ADR-0004).</summary>
+    public const string AdminApiAuthenticationScheme = "AuthServer.AdminApi";
+
+    /// <summary>The admin API's read operations on users: <c>admin.users.read</c> or <c>admin.users.manage</c>.</summary>
+    public const string AdminUsersReadPolicy = "AuthServer.AdminApi.UsersRead";
+
+    /// <summary>The admin API's changes to users: <c>admin.users.manage</c>.</summary>
+    public const string AdminUsersManagePolicy = "AuthServer.AdminApi.UsersManage";
+
     /// <summary>The Razor Pages area holding the server's pages, and the first segment of their URLs.</summary>
     public const string Area = "Auth";
 

@@ -74,6 +74,8 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
             user.ToTable("users");
             user.Property(u => u.FirstName).HasMaxLength(100);
             user.Property(u => u.LastName).HasMaxLength(100);
+            user.Property(u => u.Language).HasMaxLength(UserAdminService.MaxLanguageLength);
+            user.Ignore(u => u.Status);
 
             // Identity makes user names unique across the whole database; here they're unique within a tenant.
             ReplaceUniqueIndex(user.Metadata, nameof(User.NormalizedUserName));
@@ -121,6 +123,7 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
             token.HasOne<User>().WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
             token.Property(t => t.Purpose).HasConversion<string>().HasMaxLength(40);
             token.Property(t => t.TokenHash).HasMaxLength(32);
+            token.Property(t => t.ClientId).HasMaxLength(100);
             token.HasIndex(t => new { t.TenantId, t.TokenHash }).IsUnique();
             token.HasIndex(t => new { t.TenantId, t.UserId });
         });

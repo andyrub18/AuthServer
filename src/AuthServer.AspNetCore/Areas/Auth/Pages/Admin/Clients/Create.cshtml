@@ -36,16 +36,24 @@
 
             <label asp-for="Input.Type">Type</label>
             <select asp-for="Input.Type" asp-items="Html.GetEnumSelectList<ClientType>()"></select>
-            <span class="hint">Public: browser, mobile and desktop apps (no secret). Confidential: server-side apps, which get a secret.</span>
+            <span class="hint">
+                Public: browser, mobile and desktop apps (no secret). Confidential: server-side apps, which get a secret.
+                Service: a back end with no user, which gets a secret and calls APIs or the admin API (no redirect URIs).
+            </span>
 
             <label asp-for="Input.RedirectUris">Redirect URIs</label>
             <textarea asp-for="Input.RedirectUris" placeholder="https://app.example.com/signin-oidc"></textarea>
-            <span class="hint">One per line.</span>
+            <span class="hint">One per line. Required, except for service clients.</span>
             <span asp-validation-for="Input.RedirectUris" class="field-error"></span>
 
             <label asp-for="Input.PostLogoutRedirectUris">Post-logout redirect URIs</label>
             <textarea asp-for="Input.PostLogoutRedirectUris" placeholder="https://app.example.com/signout-callback-oidc"></textarea>
             <span class="hint">One per line. Optional.</span>
+
+            <label asp-for="Input.HomeUri">Home URL</label>
+            <input asp-for="Input.HomeUri" placeholder="https://app.example.com/" />
+            <span class="hint">Optional. Where emailed links send people back to, after they set their password.</span>
+            <span asp-validation-for="Input.HomeUri" class="field-error"></span>
 
             <partial name="_ScopeChoices" model="(Model.AvailableScopes, (IReadOnlyCollection<string>)Model.Input.Scopes)" />
 

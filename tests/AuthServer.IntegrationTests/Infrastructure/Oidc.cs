@@ -98,6 +98,10 @@ public static class Oidc
     public static async Task<TokenSet> RefreshAsync(HttpClient http, TestClient client, string refreshToken) =>
         await ReadTokensAsync(await PostTokenRequestAsync(http, client, ("grant_type", "refresh_token"), ("refresh_token", refreshToken)));
 
+    /// <summary>A service client's own access token, through the client credentials grant.</summary>
+    public static async Task<string> ClientCredentialsAsync(HttpClient http, TestClient client, string scope) =>
+        (await ReadTokensAsync(await PostTokenRequestAsync(http, client, ("grant_type", "client_credentials"), ("scope", scope)))).AccessToken;
+
     /// <summary>Validates a token the way an app configured for <paramref name="tenant"/> would: issuer, audience and signature from its discovery document.</summary>
     public static async Task<JsonWebToken> ValidateAsync(HttpClient http, TestTenant tenant, string token, string audience)
     {

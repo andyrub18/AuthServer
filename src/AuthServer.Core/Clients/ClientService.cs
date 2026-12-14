@@ -1,15 +1,16 @@
 using System.Buffers.Text;
 using System.Security.Cryptography;
+using System.Text.Json;
 using OpenIddict.Abstractions;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace AuthServer.Core.Clients;
 
-/// <summary>Creates and edits the applications that sign users in through this server.</summary>
+/// <summary>Creates and edits the applications that sign users in through this server, and the service clients that call its APIs.</summary>
 public sealed class ClientService(IOpenIddictApplicationManager applications)
 {
-    // Every client may ask for the standard identity scopes; API scopes are granted one by one.
-    private static readonly string[] StandardPermissions =
+    // Clients that sign users in may ask for the standard identity scopes; API scopes are granted one by one.
+    private static readonly string[] SignInPermissions =
     [
         Permissions.Endpoints.Authorization,
         Permissions.Endpoints.Token,
@@ -21,17 +22,29 @@ public sealed class ClientService(IOpenIddictApplicationManager applications)
         Permissions.Scopes.Profile,
     ];
 
+    // A service client only gets tokens for itself, with its secret.
+    private static readonly string[] ServicePermissions =
+    [
+        Permissions.Endpoints.Token,
+        Permissions.GrantTypes.ClientCredentials,
+    ];
+
+    // Stored in the application's custom properties: OpenIddict has no field for it.
+    private const string HomeUriProperty = "authserver_home_uri";
+
     public async Task<IReadOnlyList<ClientSummary>> ListAsync(CancellationToken cancellationToken = default)
     {
         var clients = new List<ClientSummary>();
 
         await foreach (var application in applications.ListAsync(count: null, offset: null, cancellationToken))
         {
+            var descriptor = new OpenIddictApplicationDescriptor();
+            await applications.PopulateAsync(descriptor, application, cancellationToken);
             clients.Add(new ClientSummary(
                 await applications.GetIdAsync(application, cancellationToken) ?? string.Empty,
-                await applications.GetClientIdAsync(application, cancellationToken) ?? string.Empty,
-                await applications.GetDisplayNameAsync(application, cancellationToken),
-                ToClientType(await applications.GetClientTypeAsync(application, cancellationToken))));
+                descriptor.ClientId ?? string.Empty,
+                descriptor.DisplayName,
+                ToClientType(descriptor)));
         }
 
         return clients;
@@ -50,31 +63,59 @@ public sealed class ClientService(IOpenIddictApplicationManager applications)
             id,
             descriptor.ClientId ?? string.Empty,
             descriptor.DisplayName,
-            ToClientType(descriptor.ClientType),
+            ToClientType(descriptor),
             [.. descriptor.RedirectUris.Select(uri => uri.OriginalString).Order()],
             [.. descriptor.PostLogoutRedirectUris.Select(uri => uri.OriginalString).Order()],
-            [.. ApiScopesOf(descriptor).Order()]);
+            [.. ApiScopesOf(descriptor).Order()],
+            HomeUriOf(descriptor));
+    }
+
+    /// <summary>
+    /// Where a person goes back to after following a link sent for the client <paramref name="clientId"/>: <paramref name="redirectUri"/>,
+    /// which must be one of the client's redirect URIs, or else the client's home URL. Null when the client doesn't exist, signs no one
+    /// in, or the redirect URI isn't one of its own.
+    /// </summary>
+    public async Task<ClientReturn?> FindReturnAsync(string clientId, string? redirectUri, CancellationToken cancellationToken = default)
+    {
+        var application = await applications.FindByClientIdAsync(clientId, cancellationToken);
+        if (application is null)
+            return null;
+
+        var descriptor = new OpenIddictApplicationDescriptor();
+        await applications.PopulateAsync(descriptor, application, cancellationToken);
+        if (ToClientType(descriptor) is ClientType.Service)
+            return null;
+
+        var uri = redirectUri;
+        if (uri is not null && !descriptor.RedirectUris.Any(registered => registered.OriginalString == uri))
+            return null;
+
+        // Shown as a link on a page: a web address only, never an app's custom scheme or a script.
+        uri ??= HomeUriOf(descriptor);
+        return uri is null || !IsWebUri(uri)
+            ? null
+            : new ClientReturn(descriptor.ClientId ?? clientId, descriptor.DisplayName ?? clientId, uri);
     }
 
     public async Task<AdminResult<CreatedClient>> CreateAsync(ClientInput input, CancellationToken cancellationToken = default)
     {
-        var errors = Validate(input.ClientId, input.RedirectUris, input.PostLogoutRedirectUris);
+        var errors = Validate(input.Type, input.ClientId, input.RedirectUris, input.PostLogoutRedirectUris, input.ApiScopes, input.HomeUri);
         if (errors.Count > 0)
             return AdminResult<CreatedClient>.Failure(errors);
 
         var clientId = input.ClientId.Trim();
-        var secret = input.Type is ClientType.Confidential ? GenerateSecret() : null;
+        var secret = input.Type is ClientType.Public ? null : GenerateSecret();
 
         var descriptor = new OpenIddictApplicationDescriptor
         {
             ClientId = clientId,
             ClientSecret = secret,
-            ClientType = input.Type is ClientType.Confidential ? ClientTypes.Confidential : ClientTypes.Public,
+            ClientType = input.Type is ClientType.Public ? ClientTypes.Public : ClientTypes.Confidential,
             // No consent screen yet: these are first-party apps, so consent is implied.
             ConsentType = ConsentTypes.Implicit,
             DisplayName = input.DisplayName.Trim(),
         };
-        Apply(descriptor, input.RedirectUris, input.PostLogoutRedirectUris, input.ApiScopes);
+        Apply(descriptor, input.Type, input.RedirectUris, input.PostLogoutRedirectUris, input.ApiScopes, input.HomeUri);
 
         try
         {
@@ -96,14 +137,15 @@ public sealed class ClientService(IOpenIddictApplicationManager applications)
 
         var descriptor = new OpenIddictApplicationDescriptor();
         await applications.PopulateAsync(descriptor, application, cancellationToken);
+        var type = ToClientType(descriptor);
 
-        var errors = Validate(descriptor.ClientId, update.RedirectUris, update.PostLogoutRedirectUris);
+        var errors = Validate(type, descriptor.ClientId, update.RedirectUris, update.PostLogoutRedirectUris, update.ApiScopes, update.HomeUri);
         if (errors.Count > 0)
             return AdminResult.Failure(errors);
 
         // The descriptor still carries the stored (hashed) secret, so OpenIddict keeps it unchanged.
         descriptor.DisplayName = update.DisplayName.Trim();
-        Apply(descriptor, update.RedirectUris, update.PostLogoutRedirectUris, update.ApiScopes);
+        Apply(descriptor, type, update.RedirectUris, update.PostLogoutRedirectUris, update.ApiScopes, update.HomeUri);
 
         try
         {
@@ -117,33 +159,67 @@ public sealed class ClientService(IOpenIddictApplicationManager applications)
     }
 
     internal static List<string> Validate(
+        ClientType type,
         string? clientId,
         IReadOnlyCollection<string> redirectUris,
-        IReadOnlyCollection<string> postLogoutRedirectUris)
+        IReadOnlyCollection<string> postLogoutRedirectUris,
+        IReadOnlyCollection<string> apiScopes,
+        string? homeUri)
     {
         var errors = new List<string>();
 
+        if (!Enum.IsDefined(type))
+            errors.Add("The client type is not valid.");
+
         if (string.IsNullOrWhiteSpace(clientId))
             errors.Add("A client id is required.");
+        else if (Guid.TryParse(clientId.Trim(), out _))
+            // A service client's id is its tokens' subject (RFC 9068), and users' subjects are GUIDs: the two must never meet.
+            errors.Add("A client id can't be a GUID: users' ids are, and a client's id can be the subject of its tokens.");
 
-        if (redirectUris.Count == 0)
-            errors.Add("At least one redirect URI is required.");
+        if (type is ClientType.Service)
+        {
+            if (redirectUris.Count > 0 || postLogoutRedirectUris.Count > 0)
+                errors.Add("A service client signs no one in, so it has no redirect URIs.");
+            if (!string.IsNullOrWhiteSpace(homeUri))
+                errors.Add("A service client signs no one in, so it has no home URL.");
+        }
+        else
+        {
+            if (redirectUris.Count == 0)
+                errors.Add("At least one redirect URI is required.");
+            if (apiScopes.Any(AdminScopes.IsReserved))
+                errors.Add("Only service clients may call the admin API.");
+        }
+
+        foreach (var scope in apiScopes.Where(scope => AdminScopes.IsReserved(scope) && !AdminScopes.All.Contains(scope)))
+            errors.Add($"'{scope}' is not an admin API scope.");
 
         foreach (var uri in redirectUris.Concat(postLogoutRedirectUris))
         {
-            // On Linux and macOS, .NET reads "/callback" as an absolute file:///callback URI, hence the IsFile check.
-            if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed) || parsed.IsFile)
+            if (!IsAbsolute(uri))
                 errors.Add($"'{uri}' is not an absolute URI.");
         }
+
+        if (!string.IsNullOrWhiteSpace(homeUri) && !IsWebUri(homeUri.Trim()))
+            errors.Add($"'{homeUri}' is not an http or https URL.");
 
         return errors;
     }
 
+    // On Linux and macOS, .NET reads "/callback" as an absolute file:///callback URI, hence the IsFile check.
+    private static bool IsAbsolute(string uri) => Uri.TryCreate(uri, UriKind.Absolute, out var parsed) && !parsed.IsFile;
+
+    private static bool IsWebUri(string uri) =>
+        Uri.TryCreate(uri, UriKind.Absolute, out var parsed) && (parsed.Scheme == Uri.UriSchemeHttps || parsed.Scheme == Uri.UriSchemeHttp);
+
     private static void Apply(
         OpenIddictApplicationDescriptor descriptor,
+        ClientType type,
         IEnumerable<string> redirectUris,
         IEnumerable<string> postLogoutRedirectUris,
-        IEnumerable<string> apiScopes)
+        IEnumerable<string> apiScopes,
+        string? homeUri)
     {
         descriptor.RedirectUris.Clear();
         descriptor.RedirectUris.UnionWith(redirectUris.Select(uri => new Uri(uri, UriKind.Absolute)));
@@ -152,8 +228,13 @@ public sealed class ClientService(IOpenIddictApplicationManager applications)
         descriptor.PostLogoutRedirectUris.UnionWith(postLogoutRedirectUris.Select(uri => new Uri(uri, UriKind.Absolute)));
 
         descriptor.Permissions.Clear();
-        descriptor.Permissions.UnionWith(StandardPermissions);
+        descriptor.Permissions.UnionWith(type is ClientType.Service ? ServicePermissions : SignInPermissions);
         descriptor.Permissions.UnionWith(apiScopes.Select(scope => Permissions.Prefixes.Scope + scope));
+
+        if (string.IsNullOrWhiteSpace(homeUri))
+            descriptor.Properties.Remove(HomeUriProperty);
+        else
+            descriptor.Properties[HomeUriProperty] = JsonSerializer.SerializeToElement(homeUri.Trim());
     }
 
     private static IEnumerable<string> ApiScopesOf(OpenIddictApplicationDescriptor descriptor) =>
@@ -162,8 +243,13 @@ public sealed class ClientService(IOpenIddictApplicationManager applications)
             .Select(permission => permission[Permissions.Prefixes.Scope.Length..])
             .Where(scope => scope is not (Scopes.Email or Scopes.Profile));
 
-    private static ClientType ToClientType(string? type) =>
-        type == ClientTypes.Confidential ? ClientType.Confidential : ClientType.Public;
+    private static string? HomeUriOf(OpenIddictApplicationDescriptor descriptor) =>
+        descriptor.Properties.TryGetValue(HomeUriProperty, out var value) && value.ValueKind is JsonValueKind.String ? value.GetString() : null;
+
+    private static ClientType ToClientType(OpenIddictApplicationDescriptor descriptor) =>
+        descriptor.Permissions.Contains(Permissions.GrantTypes.ClientCredentials) ? ClientType.Service
+        : descriptor.ClientType == ClientTypes.Confidential ? ClientType.Confidential
+        : ClientType.Public;
 
     private static string GenerateSecret() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
 

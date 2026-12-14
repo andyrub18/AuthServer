@@ -51,7 +51,8 @@ public sealed class ActionTokenTests(AuthServerFactory factory)
         var (_, secret) = await IssueEmailVerificationAsync();
 
         var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
-            factory.UseAsync<ActionTokenService, AdminResult>(factory.Tenant, tokens => tokens.UseAsync(secret, Cancellation))));
+            factory.UseAsync<ActionTokenService, AdminResult<ActionToken>>(factory.Tenant, tokens =>
+                tokens.UseAsync(secret, cancellationToken: Cancellation))));
 
         // The others are refused at the link itself, not later by the user row's concurrency check.
         Assert.Single(results, result => result.Succeeded);
@@ -114,6 +115,25 @@ public sealed class ActionTokenTests(AuthServerFactory factory)
         Assert.False(await EmailConfirmedAsync(user));
     }
 
+    [Fact]
+    public async Task A_disabled_user_s_link_doesn_t_work_even_with_an_unchanged_stamp()
+    {
+        // Disabling through UserAdminService also changes the stamp; this holds without it.
+        var (user, secret) = await IssueEmailVerificationAsync();
+        var disabled = await factory.UseAsync<UserManager<User>, IdentityResult>(factory.Tenant, async users =>
+        {
+            var stored = (await users.FindByIdAsync(user.Id.ToString()))!;
+            stored.DisabledAt = DateTimeOffset.UtcNow;
+            return await users.UpdateAsync(stored);
+        });
+        Assert.True(disabled.Succeeded);
+        using var browser = factory.CreateBrowser();
+
+        Assert.Contains(ActionTokenService.InvalidLink, await ReadAsync(await browser.GetAsync(LinkFor(secret))));
+        Assert.Contains(ActionTokenService.InvalidLink, await ReadAsync(await UseAsync(browser, secret)));
+        Assert.False(await EmailConfirmedAsync(user));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("not-a-token")]
@@ -134,7 +154,7 @@ public sealed class ActionTokenTests(AuthServerFactory factory)
 
     private Task<string> IssueEmailVerificationAsync(User user) =>
         factory.UseAsync<ActionTokenService, string>(factory.Tenant, tokens =>
-            tokens.IssueAsync(user, ActionPurpose.EmailVerification, Cancellation));
+            tokens.IssueAsync(user, ActionPurpose.EmailVerification, cancellationToken: Cancellation));
 
     private Task<bool> EmailConfirmedAsync(User user) =>
         factory.UseAsync<UserManager<User>, bool>(factory.Tenant, async users =>

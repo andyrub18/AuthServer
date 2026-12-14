@@ -2,15 +2,37 @@
 @model ActionModel
 @using AuthServer.Core.ActionTokens
 @{
-    ViewData["Title"] = "Confirm your email";
+    var purpose = Model.Used?.Purpose ?? Model.Pending?.Token.Purpose;
+    ViewData["Title"] = purpose switch
+    {
+        ActionPurpose.Invitation => "Set up your account",
+        ActionPurpose.PasswordReset => "Set a new password",
+        _ => "Confirm your email",
+    };
 }
 
 <section class="card narrow">
-    @if (Model.Done)
+    @if (Model.Used is not null)
     {
-        <h1>Email confirmed</h1>
-        <p class="notice">Your email address is confirmed. You can now sign in.</p>
-        <p><a asp-page="./Login">Go to sign in</a></p>
+        @if (Model.Used.Purpose == ActionPurpose.EmailVerification)
+        {
+            <h1>Email confirmed</h1>
+            <p class="notice">Your email address is confirmed. You can now sign in.</p>
+        }
+        else
+        {
+            <h1>Password set</h1>
+            <p class="notice">Your password is set. You can now sign in with it.</p>
+        }
+
+        @if (Model.Return is not null)
+        {
+            <p><a href="@Model.Return.Uri" rel="noreferrer">Continue to @Model.Return.DisplayName</a></p>
+        }
+        else
+        {
+            <p><a asp-page="./Login">Go to sign in</a></p>
+        }
     }
     else if (Model.Error is not null)
     {
@@ -18,7 +40,31 @@
         <p>@Model.Error</p>
         <p><a asp-page="./Login">Go to sign in</a></p>
     }
-    else if (Model.Pending?.Token.Purpose == ActionPurpose.EmailVerification)
+    else if (Model.Pending is not null && Model.SetsPassword)
+    {
+        <h1>@ViewData["Title"]</h1>
+        @* Posts to the bare page: the secret travels in the body, not in a second URL. *@
+        <form method="post" asp-page="./Action" class="stacked">
+            <input type="hidden" asp-for="Token" />
+            <div asp-validation-summary="ModelOnly" class="errors"></div>
+            <p>Choose a password for <strong>@Model.Pending.User.Email</strong>.</p>
+            <input type="email" name="username" value="@Model.Pending.User.Email" autocomplete="username" readonly hidden />
+
+            <label asp-for="Input.Password"></label>
+            <input asp-for="Input.Password" autocomplete="new-password" />
+            <span class="hint">At least 8 characters, with upper and lower case letters and a digit.</span>
+            <span asp-validation-for="Input.Password" class="field-error"></span>
+
+            <label asp-for="Input.ConfirmPassword"></label>
+            <input asp-for="Input.ConfirmPassword" autocomplete="new-password" />
+            <span asp-validation-for="Input.ConfirmPassword" class="field-error"></span>
+
+            <div class="actions">
+                <button type="submit">Set password</button>
+            </div>
+        </form>
+    }
+    else if (Model.Pending is not null)
     {
         <h1>Confirm your email</h1>
         @* Posts to the bare page: the secret travels in the body, not in a second URL. *@

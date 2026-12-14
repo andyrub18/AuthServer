@@ -1,0 +1,234 @@
+using AuthServer.AspNetCore.Identity;
+using AuthServer.AspNetCore.Tenancy;
+using AuthServer.Core.ActionTokens;
+using AuthServer.Core.Clients;
+using AuthServer.Core.Email;
+using AuthServer.Core.Sessions;
+using AuthServer.Core.Tenancy;
+using AuthServer.Core.Users;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using static OpenIddict.Abstractions.OpenIddictConstants;
+
+namespace AuthServer.AspNetCore.AdminApi;
+
+/// <summary>
+/// The admin API (ADR-0004), at <c>/t/{slug}/api/admin/v1</c>: what a product's back end does to the tenant's users. Each call acts
+/// in the tenant of its URL, with a service client's token from that tenant. Bearer tokens only, so no antiforgery and no cookies.
+/// </summary>
+internal static class AdminApiEndpoints
+{
+    internal const string BasePath = "api/admin/v1";
+
+    public static void Map(IEndpointRouteBuilder endpoints)
+    {
+        var api = endpoints.MapGroup(BasePath)
+            .WithMetadata(TenantEndpointMetadata.Instance)
+            .AddEndpointFilter(TenantRequired.EndpointFilter);
+
+        var users = api.MapGroup("users");
+        users.MapPost("", CreateUserAsync).RequireAuthorization(AuthServerDefaults.AdminUsersManagePolicy);
+        users.MapPost("lookup", LookupUsersAsync).RequireAuthorization(AuthServerDefaults.AdminUsersReadPolicy);
+        users.MapGet("{id:guid}", GetUserAsync).RequireAuthorization(AuthServerDefaults.AdminUsersReadPolicy);
+        users.MapPost("{id:guid}/disable", DisableUserAsync).RequireAuthorization(AuthServerDefaults.AdminUsersManagePolicy);
+        users.MapPost("{id:guid}/enable", EnableUserAsync).RequireAuthorization(AuthServerDefaults.AdminUsersManagePolicy);
+        users.MapGet("{id:guid}/sessions", ListSessionsAsync).RequireAuthorization(AuthServerDefaults.AdminUsersReadPolicy);
+        users.MapPost("{id:guid}/sessions/end", EndSessionsAsync).RequireAuthorization(AuthServerDefaults.AdminUsersManagePolicy);
+        users.MapPost("{id:guid}/action-email", SendActionEmailAsync).RequireAuthorization(AuthServerDefaults.AdminUsersManagePolicy);
+    }
+
+    private static async Task<IResult> CreateUserAsync(
+        HttpContext context, [FromServices] UserAdminService users, CancellationToken cancellationToken)
+    {
+        var (body, problem) = await AdminApiResults.ReadAsync<CreateUserRequest>(context.Request, cancellationToken);
+        if (body is null)
+            return problem!;
+
+        var result = await users.CreateAsync(new NewUser(body.Email, body.FirstName, body.LastName, body.Language, body.Id), cancellationToken);
+        if (result.Succeeded)
+        {
+            AdminApiLog.UserCreated(Logger(context), Caller(context), result.Value!.Id);
+            context.Response.Headers.Location = $"{context.Request.PathBase}/{BasePath}/users/{result.Value.Id}";
+            return AdminApiResults.Ok(UserResponse.From(result.Value), StatusCodes.Status201Created);
+        }
+
+        // The existing user's id, so the caller can link to them: it may read users anyway.
+        if (result.Code == UserAdminService.EmailTaken.Code)
+        {
+            var existing = await users.FindByEmailAsync(body.Email);
+            return AdminApiResults.Problem(StatusCodes.Status409Conflict, result.Code, UserAdminService.EmailTaken.Message, userId: existing?.Id);
+        }
+
+        return AdminApiResults.Problem(
+            result.Code == UserAdminService.IdTaken.Code ? StatusCodes.Status409Conflict : StatusCodes.Status400BadRequest, result);
+    }
+
+    // An exact email lookup: what a product needs to link its own records to a user. A POST, so the address stays out of the URL
+    // and every log that keeps URLs (CLAUDE.md, rule 7). Listing and searching come later.
+    private static async Task<IResult> LookupUsersAsync(
+        HttpContext context, [FromServices] UserAdminService users, CancellationToken cancellationToken)
+    {
+        var (body, problem) = await AdminApiResults.ReadAsync<UserLookupRequest>(context.Request, cancellationToken);
+        if (body is null)
+            return problem!;
+
+        if (string.IsNullOrWhiteSpace(body.Email))
+            return AdminApiResults.Invalid("An 'email' is required.");
+
+        var user = await users.FindByEmailAsync(body.Email);
+        return AdminApiResults.Ok(new ItemsResponse<UserResponse>(user is null ? [] : [UserResponse.From(user)]));
+    }
+
+    private static async Task<IResult> GetUserAsync(Guid id, [FromServices] UserAdminService users) =>
+        await users.FindAsync(id) is { } user ? AdminApiResults.Ok(UserResponse.From(user)) : UserNotFound();
+
+    private static async Task<IResult> DisableUserAsync(
+        HttpContext context, Guid id, [FromServices] UserAdminService users, CancellationToken cancellationToken)
+    {
+        if (await users.FindAsync(id) is not { } user)
+            return UserNotFound();
+
+        if (user.IsAdministrator)
+            return UserProtected();
+
+        await users.DisableAsync(user, cancellationToken);
+        AdminApiLog.UserDisabled(Logger(context), Caller(context), user.Id);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> EnableUserAsync(HttpContext context, Guid id, [FromServices] UserAdminService users)
+    {
+        if (await users.FindAsync(id) is not { } user)
+            return UserNotFound();
+
+        // Nothing to change: the same answer for every user, so a call that changes nothing can't tell administrators apart.
+        if (user.DisabledAt is null)
+            return Results.NoContent();
+
+        if (user.IsAdministrator)
+            return UserProtected();
+
+        var result = await users.EnableAsync(user);
+        if (!result.Succeeded)
+            return AdminApiResults.Problem(StatusCodes.Status409Conflict, result);
+
+        AdminApiLog.UserEnabled(Logger(context), Caller(context), user.Id);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> ListSessionsAsync(
+        Guid id, [FromServices] UserAdminService users, [FromServices] SessionService sessions, CancellationToken cancellationToken)
+    {
+        if (await users.FindAsync(id) is not { } user)
+            return UserNotFound();
+
+        var active = await sessions.ListActiveAsync(user.Id, cancellationToken);
+        return AdminApiResults.Ok(new ItemsResponse<SessionResponse>([.. active.Select(SessionResponse.From)]));
+    }
+
+    private static async Task<IResult> EndSessionsAsync(
+        HttpContext context, Guid id, [FromServices] UserAdminService users, [FromServices] SessionService sessions, CancellationToken cancellationToken)
+    {
+        if (await users.FindAsync(id) is not { } user)
+            return UserNotFound();
+
+        if (user.IsAdministrator)
+            return UserProtected();
+
+        var ended = await sessions.EndAllAsync(user, cancellationToken);
+        AdminApiLog.SessionsEnded(Logger(context), Caller(context), ended, user.Id);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> SendActionEmailAsync(
+        HttpContext context,
+        Guid id,
+        [FromServices] UserAdminService users,
+        [FromServices] ClientService clients,
+        [FromServices] ActionTokenService actionTokens,
+        [FromServices] IEmailSender emailSender,
+        [FromServices] ITenantContext tenantContext,
+        CancellationToken cancellationToken)
+    {
+        var (body, problem) = await AdminApiResults.ReadAsync<ActionEmailRequest>(context.Request, cancellationToken);
+        if (body is null)
+            return problem!;
+
+        if (ActionTokenService.PurposeFor(body.Actions) is not { } purpose)
+            return AdminApiResults.Invalid(
+                $"The actions must be [\"{UserActions.VerifyEmail}\"], [\"{UserActions.SetPassword}\"] or both.");
+
+        TimeSpan? lifetime = null;
+        if (body.LifetimeSeconds is { } seconds)
+        {
+            if (seconds <= 0 || seconds > ActionTokenService.MaxLifetime.TotalSeconds)
+                return AdminApiResults.Invalid($"'lifetimeSeconds' must be between 1 and {ActionTokenService.MaxLifetime.TotalSeconds}.");
+            lifetime = TimeSpan.FromSeconds(seconds);
+        }
+
+        if (body.RedirectUri is not null && body.ClientId is null)
+            return AdminApiResults.Invalid("A 'redirectUri' needs its 'clientId'.");
+
+        // Where the page offers to go afterwards: one of the client's own redirect URIs, or its home URL. Nothing else.
+        if (body.ClientId is not null && await clients.FindReturnAsync(body.ClientId, body.RedirectUri, cancellationToken) is null)
+            return AdminApiResults.Invalid(
+                "The client is unknown or a service client, or the redirect URI isn't one of its redirect URIs, or it has no home URL.");
+
+        if (await users.FindAsync(id) is not { } user)
+            return UserNotFound();
+
+        if (user.IsAdministrator)
+            return UserProtected();
+
+        if (user.DisabledAt is not null)
+            return AdminApiResults.Problem(StatusCodes.Status409Conflict, "user.disabled", "The user is disabled: enable them first.");
+
+        await ActionEmail.SendAsync(
+            user,
+            tenantContext.Current!,
+            purpose,
+            new ActionLinkOptions(body.ClientId, body.RedirectUri, lifetime),
+            actionTokens,
+            emailSender,
+            context.Request,
+            cancellationToken);
+
+        AdminApiLog.ActionEmailSent(Logger(context), Caller(context), purpose, user.Id);
+        return Results.NoContent();
+    }
+
+    private static IResult UserNotFound() => AdminApiResults.NotFound("user.not_found", "No user has this id in this tenant.");
+
+    // AuthServer's own administrators are the console's business: a product's back end can read them, not change them (ADR-0004).
+    private static IResult UserProtected() =>
+        AdminApiResults.Problem(StatusCodes.Status409Conflict, UserAdminService.Protected.Code, UserAdminService.Protected.Message);
+
+    private static ILogger Logger(HttpContext context) =>
+        context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("AuthServer.AdminApi");
+
+    // The service client calling: the token's subject.
+    private static string? Caller(HttpContext context) => context.User.FindFirst(Claims.Subject)?.Value;
+}
+
+/// <summary>Who did what to whom, by ids only: never an email address or a token.</summary>
+internal static partial class AdminApiLog
+{
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} created user {UserId}.")]
+    public static partial void UserCreated(ILogger logger, string? clientId, Guid userId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} disabled user {UserId}.")]
+    public static partial void UserDisabled(ILogger logger, string? clientId, Guid userId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} enabled user {UserId}.")]
+    public static partial void UserEnabled(ILogger logger, string? clientId, Guid userId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} ended {Count} sessions of user {UserId}.")]
+    public static partial void SessionsEnded(ILogger logger, string? clientId, int count, Guid userId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} sent a {Purpose} link to user {UserId}.")]
+    public static partial void ActionEmailSent(ILogger logger, string? clientId, ActionPurpose purpose, Guid userId);
+}

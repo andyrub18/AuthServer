@@ -20,6 +20,21 @@
         <select asp-for="Input.SignUp" asp-items="Html.GetEnumSelectList<SignUpMode>()"></select>
         <span class="hint">Closed: accounts come from administrators. Open: anyone can create an account after confirming their email.</span>
 
+        <h2>First administrator</h2>
+        <p class="hint">They get an email to set up their account, and manage the tenant's users and clients.</p>
+
+        <label asp-for="Input.AdministratorEmail"></label>
+        <input asp-for="Input.AdministratorEmail" autocomplete="off" />
+        <span asp-validation-for="Input.AdministratorEmail" class="field-error"></span>
+
+        <label asp-for="Input.AdministratorFirstName"></label>
+        <input asp-for="Input.AdministratorFirstName" autocomplete="off" />
+        <span asp-validation-for="Input.AdministratorFirstName" class="field-error"></span>
+
+        <label asp-for="Input.AdministratorLastName"></label>
+        <input asp-for="Input.AdministratorLastName" autocomplete="off" />
+        <span asp-validation-for="Input.AdministratorLastName" class="field-error"></span>
+
         <div class="actions">
             <button type="submit">Create</button>
             <a asp-page="./Index">Cancel</a>

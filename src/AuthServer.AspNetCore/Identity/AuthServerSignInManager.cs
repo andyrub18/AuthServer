@@ -34,9 +34,16 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         _sessions = sessions;
     }
 
-    /// <summary>Whether the user may sign in now: email confirmed and not locked out.</summary>
+    /// <summary>Whether the user may sign in now: not disabled, email confirmed and not locked out.</summary>
     public async Task<bool> IsAllowedAsync(User user) =>
         await CanSignInAsync(user) && !await UserManager.IsLockedOutAsync(user);
+
+    /// <summary>A disabled user can't sign in, whatever else holds: Identity's checks run only for the others.</summary>
+    public override async Task<bool> CanSignInAsync(User user)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        return user.DisabledAt is null && await base.CanSignInAsync(user);
+    }
 
     /// <summary>
     /// Every successful sign-in ends up here. It replaces the browser's current session, if any, with a new one, and puts the

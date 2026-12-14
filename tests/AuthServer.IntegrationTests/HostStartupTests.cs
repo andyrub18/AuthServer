@@ -37,6 +37,16 @@ public sealed class HostStartupTests(AuthServerFactory factory)
         Assert.Contains("DataProtection:Certificate:Path is required", Messages(error));
     }
 
+    [Fact]
+    public void Outside_development_the_server_refuses_to_start_without_a_public_origin()
+    {
+        using var server = factory.WithWebHostBuilder(builder => builder.UseSetting("AuthServer:PublicOrigin", null));
+
+        var error = Assert.ThrowsAny<Exception>(() => server.Services);
+
+        Assert.Contains("AuthServer:PublicOrigin is required outside Development", Messages(error));
+    }
+
     private static string Messages(Exception error) =>
         string.Join(" | ", Enumerable.Repeat(error, 1)
             .Concat(error is AggregateException aggregate ? aggregate.Flatten().InnerExceptions : [])
