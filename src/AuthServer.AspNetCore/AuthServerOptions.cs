@@ -11,8 +11,11 @@ public sealed class AuthServerOptions
 
     public TimeSpan RefreshTokenLifetime { get; set; } = TimeSpan.FromDays(14);
 
-    /// <summary>How long a sign-in session lasts without activity.</summary>
+    /// <summary>How long a sign-in session lasts without activity, on the server and in its cookie.</summary>
     public TimeSpan SessionLifetime { get; set; } = TimeSpan.FromHours(8);
+
+    /// <summary>How long an email confirmation link works.</summary>
+    public TimeSpan EmailVerificationLifetime { get; set; } = TimeSpan.FromDays(1);
 
     public CredentialsOptions Credentials { get; set; } = new();
 

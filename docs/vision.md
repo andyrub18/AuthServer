@@ -1,7 +1,7 @@
 # AuthServer: vision and offering
 
 - **Status:** Draft, under discussion with the project owner. Sections marked **Proposed** aren't decided; section 9 lists what is.
-- **Last reviewed:** 2026-12-12
+- **Last reviewed:** 2026-12-14
 - **Name:** "AuthServer" is a placeholder.
 
 ## 1. What it is
@@ -93,8 +93,8 @@ What it needs from an identity provider, and the generic feature that meets each
 | User | email (unique in its tenant), email verified, names, language, status (invited, active, disabled), password hash, security stamp, lockout, created and last sign-in times, administrator flag | Identity's `users`, with `tenant_id` | 1 → 2 |
 | Credential | TOTP key and recovery codes; passkeys | Identity's `user_tokens`; Identity 10's passkey table (to verify at step 5) | 5 |
 | External login | provider connection, upstream subject | Identity's `user_logins` | 6 |
-| Session | user, created, last seen, expiry, how they authenticated (`amr`), `auth_time`; its id is the `sid` claim | own table | 3 |
-| Action token | user, purpose, the actions it performs, the client to return to, a hash of the token, expiry, used time | own table | 3 |
+| Session | user, created, last seen, expiry, how they authenticated (`amr`), `auth_time`; its id is the `sid` claim | own table, with `tenant_id` ([ADR-0002](adr/0002-server-side-sessions.md)) | 3 (done) |
+| Action token | user, purpose, the actions it performs, the client to return to (with invitations), a hash of the token, expiry, used time | own table, with `tenant_id` ([ADR-0003](adr/0003-stored-action-tokens.md)) | 3 (done for email confirmation) |
 | Client | client id (unique in its tenant), kind, secret hash, redirect and sign-out URIs, home URL, allowed scopes and grants, lifetime overrides | OpenIddict's `applications`, with `tenant_id` | 1 → 2 |
 | API scope | name, resources (audiences), description | OpenIddict's `scopes`, with `tenant_id` | 1 → 2 |
 | Authorization and token | OpenIddict's own records (refresh tokens, codes, grants) | OpenIddict's tables, with `tenant_id` | 1 → 2 |
@@ -123,15 +123,16 @@ erDiagram
 ### Choices inside the model
 
 M1–M3 were decided on 2026-12-12. Step 2's spike confirmed them against OpenIddict 7 (issuer and signing keys chosen per request),
-and [ADR-0001](adr/0001-tenancy-model.md) records how. M4–M7 are recommendations.
+and [ADR-0001](adr/0001-tenancy-model.md) records how. M4 and M5 were decided on 2026-12-14
+([ADR-0002](adr/0002-server-side-sessions.md) and [ADR-0003](adr/0003-stored-action-tokens.md), accepted 2026-12-14). M6 and M7 are recommendations.
 
 | # | Question | Recommendation | Why | The other option |
 | --- | --- | --- | --- | --- |
 | M1 | What is a tenant? | **Decided:** a full boundary: users, clients, scopes, connections, settings | Each customer gets its own rules (MFA, SSO, lifetimes) without conflicts. Isolation can be enforced in the database (a tenant column, EF Core filters and PostgreSQL row-level security, as SGC does) | Users shared by every tenant, with memberships (Keycloak Organizations, Auth0 Organizations). A user in two tenants keeps one account, but whose MFA and SSO rules apply? And users can't be isolated by row |
 | M2 | One issuer, or one per tenant? | **Decided:** one per tenant, from the URL: `https://<server>/t/<tenant>` by default, a host name per tenant as an option | The tenant comes from the URL the client was configured with, never from what the user types. A token from tenant A fails validation at an app configured for tenant B, without app code. It's how Keycloak realms and Entra ID work | One issuer with a tenant claim. Simpler for an app that serves every tenant (one configuration), but each app must check the claim, and the server must find the tenant from the client id or a parameter |
 | M3 | Where do operators live? | **Decided:** users of the reserved system tenant | No special tables or code paths: an operator signs in like any user, and a service client of the system tenant gets the tenant-management scopes | A separate operators table, with its own sign-in |
-| M4 | Server-side sessions? | Yes, from step 3 | Ending a user's sessions at once, listing them, the `sid` claim, and back-channel logout later. Today a security stamp change ends a cookie only at its next validation | Cookie-only sessions, ended through the security stamp |
-| M5 | Stored action tokens, or Identity's stateless ones? | Stored: a hash, one use, a lifetime per link, revocable | A new invitation voids the earlier links (Keycloak can't), disabling a user voids them at once, and each use is audited | Identity's Data Protection tokens: no table, but one lifetime for all, no single use, and revocation only by changing the security stamp |
+| M4 | Server-side sessions? | **Decided:** yes, from step 3 | Ending a user's sessions at once, listing them, the `sid` claim, and back-channel logout later. Today a security stamp change ends a cookie only at its next validation | Cookie-only sessions, ended through the security stamp |
+| M5 | Stored action tokens, or Identity's stateless ones? | **Decided:** stored: a hash, one use, a lifetime per link, revocable | A new invitation voids the earlier links (Keycloak can't), disabling a user voids them at once, and each use is audited | Identity's Data Protection tokens: no table, but one lifetime for all, no single use, and revocation only by changing the security stamp |
 | M6 | One client per tenant, or clients shared across tenants? | One per tenant at first. A product creates its client in each new tenant through the admin API | Follows from M1 and M2. Each tenant's redirect URIs and secrets stay separate | A client defined once for every tenant: less provisioning, but it crosses the boundary. Revisit if provisioning hurts |
 | M7 | Groups? | Not stored for authorization. Later, groups from SCIM or an upstream provider pass through as identity data that apps map to their roles | Keeps "identity only" while letting apps map directory groups | Manage groups in AuthServer: drifts toward authorization |
 
@@ -148,11 +149,15 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Protocol | Issuer per tenant, at `/t/<tenant>` | Done |
 | Protocol | Device authorization grant, back-channel logout, pushed authorization requests, token exchange | Later, where OpenIddict supports it |
 | Accounts | Password sign-in, lockout, email confirmation, the same answer for every failure | Done |
+| Accounts | Email links as stored action tokens: single use, a lifetime per purpose, a new link voids the old one, opened by GET and used by POST | Done (email confirmation) |
+| Accounts | Server-side sessions: ended at once on sign-out, `sid` in ID tokens | Done |
 | Accounts | Sign-up as a tenant setting: closed (the default) or open | Done |
 | Accounts | Sign-up limited to email domains | Later |
 | Accounts | Invitations: one link verifies the email and sets the password | Step 3 |
 | Accounts | Forgot password, change password, change email | Step 3 |
-| Accounts | Account page: profile, password, MFA, sessions with "sign out everywhere" | Steps 3–5 |
+| Accounts | Account page: sessions with "sign out everywhere" | Done |
+| Accounts | Account page: profile, password, MFA | Steps 3–5 |
+| Accounts | Resending the confirmation email, for an expired link | Step 3 |
 | Accounts | MFA: TOTP with recovery codes, passkeys; required per tenant or per user | Step 5 |
 | Tenants | Tenants as rows, a system tenant, isolation in the database (query filters and row-level security) | Done |
 | Tenants | Per-tenant settings: languages, password and MFA policy, session and token lifetimes | Steps 3–5 |
@@ -161,7 +166,7 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Branding | Deeper changes: an embedding app overrides any page (a Razor Class Library rule) | Done, to document |
 | Localization | Pages and emails in the user's language (`ui_locales`, then the user's setting, then the tenant's default). French, Haitian Creole and English shipped | Step 4 |
 | Admin | Admin API v1 (section 7) | Step 3 |
-| Admin | Admin console: operators manage tenants; tenant administrators manage their own tenant's clients, scopes and users | Done (basic), grows with each step |
+| Admin | Admin console: operators manage tenants; tenant administrators manage their own tenant's clients, scopes and users, and end a user's sessions | Done (basic), grows with each step |
 | Federation | Upstream OpenID Connect per tenant (Entra ID, Google, any OIDC), chosen by email domain | Step 6 |
 | Federation | SAML 2.0 to customers' identity providers | Step 8 |
 | Federation | LDAP and Active Directory | Step 9 |
@@ -212,7 +217,7 @@ The order, agreed on 2026-12-12: skeleton, tenancy, admin API, localization and 
 | --- | --- | --- |
 | 1 | **Skeleton** on .NET 10 and OpenIddict 7: the four projects, code flow, sessions, admin pages, tests | Done: 33 tests pass |
 | 2 | **Tenancy:** a spike on M1–M3, then an ADR, then tenants, the system tenant, the issuer and signing keys per tenant, `tenant_id` and row-level security on every table, uniqueness per tenant, sign-up setting. The Initial migration is rebuilt (no production data yet) | Done ([ADR-0001](adr/0001-tenancy-model.md), accepted 2026-12-12): 114 tests pass, including two tenants' users, clients, codes, refresh tokens and sessions refused across the boundary, and row-level security checked in SQL |
-| 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators | SGC's port contract passes against AuthServer |
+| 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators. In progress: server-side sessions and stored action tokens are done ([ADR-0002](adr/0002-server-side-sessions.md), [ADR-0003](adr/0003-stored-action-tokens.md)) | SGC's port contract passes against AuthServer |
 | 4 | **Localization and branding:** resources for pages and emails in fr, ht, en; tenant languages; per-tenant branding; tenants' own email templates (an ADR first: the template engine must be sandboxed, since tenants write the text) | An invitation in Creole, in the tenant's look |
 | 5 | **MFA and hardening:** TOTP, recovery codes, passkeys, MFA policy, password policy, rate limiting | A tenant that requires MFA can't be entered without it |
 | 6 | **Upstream OpenID Connect** per tenant: Entra ID, Google, generic; routing by email domain; linking rules | A tenant's users sign in with their Entra ID accounts |
@@ -233,9 +238,14 @@ Decided with the project owner on 2026-12-12:
 - **Tenant administrators** work in AuthServer's own console.
 - **Email:** one SMTP relay for the whole server. Tenants may write their own templates.
 
+Decided with the project owner on 2026-12-14:
+
+- **Server-side sessions and stored action tokens** (M4, M5): [ADR-0002](adr/0002-server-side-sessions.md) and
+  [ADR-0003](adr/0003-stored-action-tokens.md).
+
 Still open:
 
-1. **M4–M7:** server-side sessions, stored action tokens, a client per tenant, groups as pass-through identity data.
+1. **M6–M7:** a client per tenant, groups as pass-through identity data.
 2. **The name.**
 
 ## Follow-ups
@@ -244,3 +254,7 @@ Still open:
 - A new tenant's first administrator: step 2 has no way to make one; it comes with invitations in step 3 (ADR-0001's follow-ups).
 - ADR-0001's other follow-ups: key rotation, a host name per tenant, Identity's `user_logins` key made per tenant before step 6,
   and optionally a separate migrations role.
+- Sweeps for expired sessions, spent action tokens and OpenIddict's old tokens. Under row-level security each runs tenant by tenant
+  (ADR-0002, ADR-0003).
+- Embedding: `AddIdentityCore` configures the app-wide `IdentityOptions` (password rules, lockout, confirmed email). A host app that
+  uses Identity itself shares them. The security stamp validators and their options are no longer shared (ADR-0002).

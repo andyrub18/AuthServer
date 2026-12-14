@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
 using System.Net;
+using AuthServer.AspNetCore;
 using AuthServer.Core.Email;
 using AuthServer.Core.Tenancy;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
@@ -71,7 +73,20 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
         builder.UseSetting("AuthServer:Credentials:Mode", "Ephemeral");
         builder.UseSetting("AuthServer:Bootstrap:Email", AdminEmail);
         builder.UseSetting("AuthServer:Bootstrap:Password", AdminPassword);
-        builder.ConfigureTestServices(services => services.AddSingleton<IEmailSender>(Emails));
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IEmailSender>(Emails);
+
+            // An embedding app's own Identity cookies: AuthServer must never sign anyone out of them.
+            services.AddAuthentication()
+                .AddCookie(IdentityConstants.ExternalScheme)
+                .AddCookie(IdentityConstants.TwoFactorUserIdScheme);
+
+            // Check the security stamp on every request rather than every 30 minutes, so each test goes through the refresh of the
+            // session's claims (OnRefreshingPrincipal): a claim lost there would sign users out half an hour after signing in.
+            services.Configure<SecurityStampValidatorOptions>(
+                AuthServerDefaults.AuthenticationScheme, options => options.ValidationInterval = TimeSpan.Zero);
+        });
     }
 
     /// <summary>The role and database the deployment instructions ask for (deploy/postgres/init).</summary>

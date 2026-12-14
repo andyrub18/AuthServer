@@ -8,7 +8,7 @@ paths:
 ## Projects and what may depend on what
 
 ```text
-AuthServer.Core                  users, clients, API scopes, email. References Identity's stores and OpenIddict.Core, never ASP.NET Core
+AuthServer.Core                  users, sessions, action tokens, clients, API scopes, email. References Identity's stores and OpenIddict.Core, never ASP.NET Core
 AuthServer.EntityFrameworkCore   AuthServerDbContext (schema `auth`), migrations, AddAuthServerEntityFrameworkCore(...)
 AuthServer.AspNetCore            OpenIddict server, session cookie, endpoints, Razor pages (Area "Auth"), AddAuthServer(...) and MapAuthServer()
 AuthServer.Host                  the standalone server: configuration and Program.cs only. No logic of its own
@@ -47,6 +47,7 @@ AuthServer can share a process, a DI container and a database with an app that h
 
 - No hand-written protocol or crypto: no JWT built or parsed by hand, no own signing, hashing or token format. OpenIddict issues and validates
   every token; Identity hashes passwords; client secrets are hashed by OpenIddict and shown once. Random values come from `RandomNumberGenerator`.
+  The one exception is `ActionTokenSecret` (ADR-0003): the BCL's SHA-256 of a 256-bit random secret, as a lookup key for emailed links.
 - Never turn off an OpenIddict check (`EnableDegradedMode`, `DisableScopeValidation`, `DisableAudienceValidation`…) or PKCE.
   `DisableAccessTokenEncryption` is deliberate: access tokens are signed JWTs that any stack validates through JWKS.
 - Every claim gets an explicit destination in `Protocol/ClaimDestinations.cs`. A claim with none stays out of every token.
@@ -65,6 +66,15 @@ AuthServer can share a process, a DI container and a database with an app that h
   "forgot password" always answers as if the account exists.
 - Sign-in goes through `AuthServerSignInManager`. A change of password or email updates the security stamp: the cookie's validation
   then ends the user's sessions, and the token endpoint refuses their refresh tokens. Keep both checks.
+- **Sessions** ([ADR-0002](../../docs/adr/0002-server-side-sessions.md)): each sign-in opens a row in `auth.sessions`, named by the cookie's
+  `sid`, and the cookie works only while the row lives. Ending all of a user's sessions goes through `SessionService.EndAllAsync`, which
+  also rotates the stamp. The stamp check is `SessionStampValidator`: never Identity's `SecurityStampValidator`, `ISecurityStampValidator`
+  or `AddSignInManager`, which reach or replace the host app's own. Signing out deletes the server's cookie only. Override
+  `RefreshSignInAsync` before calling it: as it stands it opens a new session.
+- Emailed links work only while the user's security stamp is the one they were sent under, so a password or email change must go
+  through a `UserManager` call that changes the stamp.
+- **Emailed links** ([ADR-0003](../../docs/adr/0003-stored-action-tokens.md)) are stored action tokens, issued by `ActionTokenService` and
+  used on the `Account/Action` page. Its GET only shows the link; the POST uses it. Never Identity's token providers.
 - UI text is English for now. Localization comes in one step for pages and emails (resx). Don't add another mechanism before it.
 
 ## Persistence

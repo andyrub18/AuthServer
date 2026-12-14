@@ -17,3 +17,28 @@
         <p><a asp-page="/Admin/Index">Go to administration</a></p>
     }
 </section>
+
+<section class="card">
+    <h2>Your sessions</h2>
+    <table>
+        <thead>
+        <tr><th>Signed in</th><th>Last active</th><th></th></tr>
+        </thead>
+        <tbody>
+        @foreach (var session in Model.Sessions)
+        {
+            <tr>
+                <td>@session.CreatedAt.ToString("yyyy-MM-dd HH:mm 'UTC'")</td>
+                <td>@session.LastSeenAt.ToString("yyyy-MM-dd HH:mm 'UTC'")</td>
+                <td>@(session.Id == Model.CurrentSessionId ? "This browser" : "")</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+    <form method="post" asp-page-handler="SignOutEverywhere" class="stacked">
+        <p class="muted">Signs you out of every browser, and of the apps that stay signed in for you.</p>
+        <div class="actions">
+            <button type="submit">Sign out everywhere</button>
+        </div>
+    </form>
+</section>

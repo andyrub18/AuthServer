@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Email;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
@@ -9,7 +10,11 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace AuthServer.AspNetCore.Areas.Auth.Pages.Account;
 
 public sealed class RegisterModel(
-    UserManager<User> userManager, IEmailSender emailSender, ITenantContext tenantContext, TimeProvider timeProvider) : PageModel
+    UserManager<User> userManager,
+    ActionTokenService actionTokens,
+    IEmailSender emailSender,
+    ITenantContext tenantContext,
+    TimeProvider timeProvider) : PageModel
 {
     [BindProperty]
     public InputModel Input { get; set; } = new();
@@ -48,7 +53,7 @@ public sealed class RegisterModel(
             return Page();
         }
 
-        await ConfirmationEmail.SendAsync(user, userManager, emailSender, Url, Request, cancellationToken);
+        await ConfirmationEmail.SendAsync(user, actionTokens, emailSender, Url, Request, cancellationToken);
         Registered = true;
         return Page();
     }

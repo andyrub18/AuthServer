@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using AuthServer.AspNetCore.Identity;
 using AuthServer.AspNetCore.Protocol;
 using OpenIddict.Abstractions;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -13,9 +14,11 @@ public sealed class ClaimDestinationsTests
     public void Subject_goes_into_both_tokens() =>
         Assert.Equal(BothTokens, ClaimDestinations.For(ClaimOf(Claims.Subject)));
 
-    [Fact]
-    public void Authentication_time_goes_only_into_the_identity_token() =>
-        Assert.Equal([Destinations.IdentityToken], ClaimDestinations.For(ClaimOf(Claims.AuthenticationTime)));
+    [Theory]
+    [InlineData(Claims.AuthenticationTime)]
+    [InlineData(ServerSessions.SessionIdClaim)]
+    public void Session_claims_go_only_into_the_identity_token(string claimType) =>
+        Assert.Equal([Destinations.IdentityToken], ClaimDestinations.For(ClaimOf(claimType, Scopes.Email, Scopes.Profile)));
 
     [Theory]
     [InlineData(Claims.Email, Scopes.Email)]

@@ -4,7 +4,8 @@ An identity provider for business software on .NET 10: OpenID Connect from OpenI
 PostgreSQL through EF Core. Products send their users here to sign in and get standard tokens. It runs as its own server or as a
 library inside an app. Meant to be reused by several products, so **nothing in it belongs to one product**. "AuthServer" is a placeholder name.
 
-**Status:** roadmap step 2 (tenancy, ADR-0001) is done. Next: step 3, the admin API and invitations.
+**Status:** roadmap step 2 (tenancy, ADR-0001) is done. Step 3 is under way: server-side sessions and stored action tokens
+(ADR-0002, ADR-0003) are built; the admin API and invitations are next.
 See `docs/vision.md`, section 8.
 
 ## Read before working
@@ -18,7 +19,7 @@ See `docs/vision.md`, section 8.
 
 ```text
 AuthServer.slnx                    the solution. Directory.Build.props (net10.0, nullable, warnings as errors), Directory.Packages.props (versions)
-src/AuthServer.Core                tenants, users, clients, API scopes, signing keys, email. No ASP.NET Core, no EF Core
+src/AuthServer.Core                tenants, users, sessions, action tokens, clients, API scopes, signing keys, email. No ASP.NET Core, no EF Core
 src/AuthServer.EntityFrameworkCore AuthServerDbContext (schema `auth`, tenant filters, row-level security), Migrations/
 src/AuthServer.AspNetCore          OpenIddict server, tenant resolution (/t/{slug}) and per-tenant keys, session cookie, endpoints (/connect),
                                    Razor pages (Area "Auth", /Auth), AddAuthServer/UseAuthServerTenancy/MapAuthServer

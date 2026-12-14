@@ -18,6 +18,8 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
 
 - `AuthServerFactory` is an assembly fixture: one container and one host for the whole run, started in `InitializeAsync`.
   It uses `Ephemeral` credentials and a `CapturingEmailSender` (`factory.Emails`) instead of SMTP.
+- The factory checks the security stamp on every request (`ValidationInterval` zero, on the options named `AuthServer.Session`), so every
+  test goes through the refresh of the session cookie's claims.
 - Tests run in parallel against the same database. Each test creates its own data through `TestData`
   (`CreateUserAsync`, `CreateClientAsync`, `CreateApiScopeAsync`, `Unique(...)`) and never relies on rows another test made.
 - Drive pages as a browser does with `TestBrowser`: it keeps cookies, doesn't follow redirects, and posts forms with their antiforgery token.
