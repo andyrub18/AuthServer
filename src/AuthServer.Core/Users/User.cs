@@ -22,7 +22,27 @@ public class User : IdentityUser<Guid>, ITenantOwned
 
     public DateTimeOffset CreatedAt { get; set; }
 
+    /// <summary>The language for the user's pages and emails, as a BCP 47 tag (<c>fr</c>, <c>ht</c>, <c>en</c>). Null: the tenant's default.</summary>
+    public string? Language { get; set; }
+
+    /// <summary>When the user was disabled: they can't sign in, and their sessions, refresh tokens and links ended then. Null: not disabled.</summary>
+    public DateTimeOffset? DisabledAt { get; set; }
+
     public string FullName => $"{FirstName} {LastName}".Trim();
+
+    /// <summary>Derived, never stored: disabled, else invited until the user has a password, else active.</summary>
+    public UserStatus Status => DisabledAt is not null ? UserStatus.Disabled : PasswordHash is null ? UserStatus.Invited : UserStatus.Active;
+}
+
+public enum UserStatus
+{
+    /// <summary>Created without a password: waiting for the user to follow their invitation.</summary>
+    Invited,
+
+    Active,
+
+    /// <summary>Refused at sign-in until enabled again.</summary>
+    Disabled,
 }
 
 /// <summary>Identity's user claim, owned by the user's tenant.</summary>

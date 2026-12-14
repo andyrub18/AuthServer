@@ -20,3 +20,4 @@ embeddable library, identity only, signed JWT access tokens) are the principles 
 | [0001](0001-tenancy-model.md) | Tenancy: tenants as rows at `/t/<slug>`, an issuer and signing key per tenant, query filters and row-level security | Accepted |
 | [0002](0002-server-side-sessions.md) | Server-side sessions: a row per session named by `sid`, checked on every request, ended by sign-out, by the user everywhere, or by an administrator | Accepted |
 | [0003](0003-stored-action-tokens.md) | Stored action tokens: emailed links carry a random secret whose hash is stored; single use, a lifetime per purpose, used by POST only | Accepted |
+| [0004](0004-admin-api-and-service-clients.md) | The admin API: service clients with client credentials, admin scopes and audience, tokens validated by OpenIddict with the tenant's options; problem details with stable codes; invitations and resets; links from a required public origin | Accepted |

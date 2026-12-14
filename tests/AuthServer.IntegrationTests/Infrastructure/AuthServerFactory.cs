@@ -29,6 +29,9 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
     public const string AdminEmail = "admin@authserver.test";
     public const string AdminPassword = "Admin-Passw0rd";
 
+    /// <summary>The server's configured public address: emailed links start with it, whatever host a request named.</summary>
+    public const string PublicOrigin = "https://localhost";
+
     private readonly PostgreSqlContainer _database = new PostgreSqlBuilder("postgres:17-alpine").Build();
 
     public CapturingEmailSender Emails { get; } = new();
@@ -71,6 +74,7 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
         builder.UseSetting("ConnectionStrings:AuthServer", AppConnectionString);
         builder.UseSetting("Database:ApplyMigrationsOnStartup", "true");
         builder.UseSetting("AuthServer:Credentials:Mode", "Ephemeral");
+        builder.UseSetting("AuthServer:PublicOrigin", PublicOrigin);
         builder.UseSetting("AuthServer:Bootstrap:Email", AdminEmail);
         builder.UseSetting("AuthServer:Bootstrap:Password", AdminPassword);
         builder.ConfigureTestServices(services =>

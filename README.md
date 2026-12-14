@@ -5,10 +5,11 @@ ASP.NET Core Identity for accounts. It is meant to be reused across products: ap
 OpenID Connect, and it ships as a library that runs either as its own service or inside another app.
 
 **Status:** early. Users sign in with the authorization code flow (PKCE required) and get refresh tokens. There are
-self-registration with email confirmation by single-use links, lockout, userinfo and logout, plus admin pages for clients,
-API scopes and users. Sessions live on the server: users see theirs and can sign out everywhere, and administrators can
-end a user's sessions. One server hosts many tenants, each a separate identity provider with its own issuer, users,
-clients and signing key. Invitations, password resets, an admin API, MFA and external identity providers are next.
+self-registration with email confirmation by single-use links, invitations, lockout, userinfo and logout, plus admin pages
+for clients, API scopes and users. Sessions live on the server: users see theirs and can sign out everywhere, and
+administrators can end a user's sessions. Products' back ends manage their users through an admin API, as service clients.
+One server hosts many tenants, each a separate identity provider with its own issuer, users, clients and signing key.
+"Forgot password", the rest of the admin API, MFA and external identity providers are next.
 
 ## Layout
 
@@ -36,8 +37,8 @@ operators, and its administrator, `admin@localhost`, with the password you set. 
 `https://localhost:7028/t/system/Auth` and open **Administration**: **Tenants** creates the tenants your products'
 users sign in to, and **Clients** and **API scopes** set up apps.
 
-A tenant's administrator manages its clients, API scopes and users. Making a new tenant's first administrator comes
-with invitations (roadmap step 3). Until then, try an app in the `system` tenant.
+Creating a tenant names its first administrator, who gets an email to set up their account. A tenant's administrator
+manages its clients, API scopes and users, and invites users from **Users**.
 
 The compose file creates PostgreSQL's `authserver` role on a new volume only. If you have a volume from an earlier
 version, remove it once: `docker compose down -v`.
@@ -60,7 +61,47 @@ Tokens from one tenant don't validate at an app configured for another, and a cl
   resource as the audience. Any standard JWT library works; no shared secret is needed.
 - ID tokens carry `sid`, the id of the user's session on the server, and `auth_time`, when they signed in.
 - Signing out (`/connect/logout` or the account page) ends that session. Refresh tokens are offline access: they keep
-  working until they expire, the user signs out everywhere, their password changes, or an administrator ends their sessions.
+  working until they expire, the user signs out everywhere, their password changes, or an administrator ends their sessions
+  or disables them.
+- A client's **home URL** (optional) is where emailed links offer to send people back to, after they set their password.
+
+## Manage users from your back end (admin API)
+
+A product's back end manages its users through the tenant's admin API, at `https://localhost:7028/t/<tenant>/api/admin/v1`
+([ADR-0004](docs/adr/0004-admin-api-and-service-clients.md)).
+
+1. In the tenant's **Clients**, create a client of type **Service** with the admin scopes it needs: `admin.users.read`, or
+   `admin.users.manage` (which includes reading). Copy its secret: it's shown once.
+2. Get a token with the client credentials grant:
+
+   ```bash
+   curl -s https://localhost:7028/t/<tenant>/connect/token \
+     -d grant_type=client_credentials -d client_id=<id> -d client_secret=<secret> -d scope=admin.users.manage
+   ```
+
+3. Call the API with `Authorization: Bearer <access_token>`:
+
+| Method and path | Does | Scope |
+| --- | --- | --- |
+| `POST /users` | Creates a user without a password: `email`, `firstName`, `lastName`, `language` (`fr`, `en-US`…), optional `id`. Answers 201 | manage |
+| `GET /users/{id}` | Reads a user | read |
+| `POST /users/lookup` | Finds a user by exact email, sent in the body (`{"email": "..."}`) so it stays out of URLs. Answers `{"items": [...]}` | read |
+| `POST /users/{id}/disable`, `/enable` | Disabling refuses sign-in, ends sessions, revokes tokens and voids links. Enabling restores sign-in only | manage |
+| `GET /users/{id}/sessions`, `POST /users/{id}/sessions/end` | Lists the user's sessions; ends them all | read, manage |
+| `POST /users/{id}/action-email` | Emails a link. `actions`: `["verify_email", "set_password"]` (an invitation), `["set_password"]` or `["verify_email"]`. Optional: `clientId` and one of its `redirectUri`s (else its home URL) to return to afterwards, and `lifetimeSeconds` (up to 30 days) | manage |
+
+Users have a `status`: `invited` (no password yet), `active` or `disabled`. Errors are problem details (RFC 9457) with a
+stable `code`, such as `user.email_taken` (with the existing user's `userId`), `user.not_found` or `validation_failed`.
+The API's JSON doesn't depend on the host app's settings, and it refuses unknown members.
+
+- A given `id` must be free on the whole server, not only in the tenant (`user.id_taken` otherwise).
+- The API reads AuthServer's own administrators but doesn't change them (`user.protected`): the console does.
+- To invite a user who registered themselves but never verified their address, send both actions, not `verify_email` alone:
+  setting the password replaces any password chosen before the address was verified.
+
+A service client can also get tokens for your own APIs: give it their API scopes. Its tokens' `sub` is its client id, and
+AuthServer refuses client ids that are GUIDs, as users' ids are. An API that accepts both tells a service's token by `sub`
+being equal to `client_id`.
 
 ## Tests
 
@@ -95,6 +136,8 @@ All settings live under `AuthServer` unless noted.
 | `AccessTokenLifetime`, `RefreshTokenLifetime` | Defaults: 1 hour, 14 days. |
 | `SessionLifetime` | How long a session lasts unused, on the server and in its cookie. Default: 8 hours. |
 | `EmailVerificationLifetime` | How long an email confirmation link works. Default: 1 day. |
+| `InvitationLifetime`, `PasswordResetLifetime` | How long an invitation link and a link to set a new password work, unless the admin API asks for another lifetime. Defaults: 7 days, 1 hour. At most 30 days. |
+| `PublicOrigin` | The server's public address, such as `https://id.example.com` (with the app's path base, if any). Emailed links are built from it. Required outside Development; there, unset means the request's host. |
 | `DataProtection:Certificate:Path` / `Password` | Not under `AuthServer`, and read by the standalone server only. PFX that encrypts the Data Protection key ring in the database. Required in the `Certificates` mode: the server refuses to start without it. |
 
 Each tenant's token signing key (RSA, RS256) is made by the server when the tenant first needs it. It's stored in the
@@ -103,7 +146,8 @@ same database (`auth.data_protection_keys`), so every instance shares it.
 
 Before production:
 
-- Set `AllowedHosts` to the server's host name. The issuer and emailed links are built from the request's host.
+- Set `AuthServer:PublicOrigin` (the server won't start without it outside Development), so emailed links never follow a
+  forged `Host` header. Set `AllowedHosts` to the server's host name too: the issuer is built from the request's host.
 - Behind a reverse proxy, configure forwarded headers.
 - Connect as a role that owns the `auth` schema but is neither a superuser nor `BYPASSRLS`
   ([deploy/postgres/init](deploy/postgres/init/01-authserver.sql) shows the statements for local runs; use a password of
@@ -135,7 +179,10 @@ app.MapAuthServer();
 The server registers only named schemes and policies, never the app's defaults. Its URLs live under `/t/<tenant>`
 (pages under `/Auth`, endpoints under `/connect`) and its tables in the `auth` schema, so it can share a process and a
 database with an app that has its own sign-in. `UseAuthServerTenancy()` handles only `/t/…`: the app's other requests
-pass through untouched, and the server's own pages and endpoints answer 404 outside a tenant. Call `UseRouting()`,
+pass through untouched. Outside a tenant, the server's endpoints (`/connect`, `/api/admin`) and pages (`/Auth`) step aside for the
+app's own routes on the same paths; only the error page stays, for the app's exception handler. Inside a tenant, none of the app's
+routes answer, its catch-alls and fallbacks included.
+The admin API reads its own JSON, with its own serializer options, and authenticates with the named scheme `AuthServer.AdminApi`. Call `UseRouting()`,
 `UseAuthentication()` and `UseAuthorization()` yourself, after it: otherwise `WebApplication` adds them first, and the
 server refuses `/t/` requests. The server doesn't configure Data Protection, since that's app-wide; its signing keys need
 the key ring to survive restarts, and to be encrypted in production. If the app uses ASP.NET Core Identity for its own users,

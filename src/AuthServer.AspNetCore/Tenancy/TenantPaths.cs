@@ -17,6 +17,13 @@ internal static class TenantPaths
     internal static void SetAppPathBase(HttpContext context, PathString pathBase) => context.Items[AppPathBaseKey] = pathBase;
 
     /// <summary>
+    /// The tenant's root for links that leave the request, such as emailed ones: from <paramref name="publicOrigin"/> when it's set,
+    /// else as <see cref="Issuer"/>.
+    /// </summary>
+    internal static string PublicRoot(HttpRequest request, string slug, Uri? publicOrigin) =>
+        publicOrigin is null ? Issuer(request, slug) : publicOrigin.AbsoluteUri.TrimEnd('/') + Root(slug);
+
+    /// <summary>
     /// The issuer of the tenant <paramref name="slug"/>, reached through this request's scheme and host: <c>https://host/t/acme</c>.
     /// No trailing slash: OpenIddict builds the issuer the same way, from the scheme, host and path base.
     /// </summary>

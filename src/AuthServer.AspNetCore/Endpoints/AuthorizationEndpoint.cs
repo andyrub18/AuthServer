@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using AuthServer.AspNetCore.Identity;
 using AuthServer.AspNetCore.Protocol;
+using AuthServer.Core.Clients;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
@@ -28,6 +29,11 @@ internal static class AuthorizationEndpoint
     {
         var request = context.GetOpenIddictServerRequest()
             ?? throw new InvalidOperationException("The OpenID Connect request cannot be retrieved.");
+
+        // The admin API's scopes are for service clients, never for a user's token. Client permissions refuse them already;
+        // this holds even if a client's permissions were edited by hand.
+        if (request.GetScopes().Any(AdminScopes.IsReserved))
+            return OpenIddictResults.Forbid(Errors.InvalidScope, "The admin API's scopes are for service clients only.");
 
         var session = await context.AuthenticateAsync(AuthServerDefaults.AuthenticationScheme);
         var user = session.Succeeded ? await userManager.GetUserAsync(session.Principal) : null;

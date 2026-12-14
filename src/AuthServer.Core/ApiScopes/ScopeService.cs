@@ -1,3 +1,4 @@
+using AuthServer.Core.Clients;
 using OpenIddict.Abstractions;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -11,6 +12,9 @@ public sealed class ScopeService(IOpenIddictScopeManager scopes)
     [
         Scopes.OpenId, Scopes.Email, Scopes.Profile, Scopes.OfflineAccess, Scopes.Phone, Scopes.Address, Scopes.Roles,
     ];
+
+    // Only the admin API's own scopes put its audience into a token.
+    private const string ReservedAudience = $"The API '{AdminScopes.Audience}' is the admin API: an API scope can't name it.";
 
     public async Task<IReadOnlyList<ScopeSummary>> ListAsync(CancellationToken cancellationToken = default)
     {
@@ -51,6 +55,13 @@ public sealed class ScopeService(IOpenIddictScopeManager scopes)
         if (ReservedNames.Contains(name))
             return AdminResult<string>.Failure($"'{name}' is a standard OpenID Connect scope and is already built in.");
 
+        if (AdminScopes.IsReserved(name))
+            return AdminResult<string>.Failure($"Scope names starting with '{AdminScopes.Prefix}' are reserved for the admin API.");
+
+        // A scope with no resources names its own API: the same reserved name.
+        if (name == AdminScopes.Audience || input.Resources.Contains(AdminScopes.Audience, StringComparer.Ordinal))
+            return AdminResult<string>.Failure(ReservedAudience);
+
         if (await scopes.FindByNameAsync(name, cancellationToken) is not null)
             return AdminResult<string>.Failure($"A scope named '{name}' already exists.");
 
@@ -75,6 +86,9 @@ public sealed class ScopeService(IOpenIddictScopeManager scopes)
 
     public async Task<AdminResult> UpdateAsync(string id, ScopeUpdate update, CancellationToken cancellationToken = default)
     {
+        if (update.Resources.Contains(AdminScopes.Audience, StringComparer.Ordinal))
+            return AdminResult.Failure(ReservedAudience);
+
         var scope = await scopes.FindByIdAsync(id, cancellationToken);
         if (scope is null)
             return AdminResult.Failure("The scope no longer exists.");

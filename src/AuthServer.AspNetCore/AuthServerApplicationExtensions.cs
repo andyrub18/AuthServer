@@ -1,4 +1,5 @@
 using AuthServer.AspNetCore;
+using AuthServer.AspNetCore.AdminApi;
 using AuthServer.AspNetCore.Endpoints;
 using AuthServer.AspNetCore.Tenancy;
 using AuthServer.Core.Tenancy;
@@ -15,16 +16,20 @@ namespace Microsoft.AspNetCore.Builder;
 public static class AuthServerApplicationExtensions
 {
     /// <summary>
-    /// Maps the OpenID Connect endpoints under <c>/connect</c>, reached inside a tenant (<c>/t/{slug}/connect/…</c>).
-    /// The pages are Razor Pages in the <c>Auth</c> area, mapped by the host's own <c>MapRazorPages()</c>.
+    /// Maps the OpenID Connect endpoints under <c>/connect</c> and the admin API under <c>/api/admin/v1</c>, reached inside a tenant
+    /// (<c>/t/{slug}/connect/…</c>). The pages are Razor Pages in the <c>Auth</c> area, mapped by the host's own <c>MapRazorPages()</c>.
     /// </summary>
     public static IEndpointRouteBuilder MapAuthServer(this IEndpointRouteBuilder endpoints)
     {
-        var connect = endpoints.MapGroup("connect").AddEndpointFilter(TenantRequired.EndpointFilter);
+        var connect = endpoints.MapGroup("connect")
+            .WithMetadata(TenantEndpointMetadata.Instance)
+            .AddEndpointFilter(TenantRequired.EndpointFilter);
         connect.MapMethods("authorize", [HttpMethods.Get, HttpMethods.Post], AuthorizationEndpoint.HandleAsync);
         connect.MapPost("token", TokenEndpoint.HandleAsync);
         connect.MapMethods("logout", [HttpMethods.Get, HttpMethods.Post], EndSessionEndpoint.HandleAsync);
         connect.MapMethods("userinfo", [HttpMethods.Get, HttpMethods.Post], UserInfoEndpoint.HandleAsync);
+
+        AdminApiEndpoints.Map(endpoints);
         return endpoints;
     }
 

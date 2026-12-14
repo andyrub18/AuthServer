@@ -28,6 +28,12 @@ public sealed class ActionToken : ITenantOwned
     /// </summary>
     public string SecurityStamp { get; set; } = string.Empty;
 
+    /// <summary>The client whose app the person goes back to afterwards, if the link was sent for one.</summary>
+    public string? ClientId { get; set; }
+
+    /// <summary>One of that client's redirect URIs to go back to; null for the client's home URL.</summary>
+    public string? RedirectUri { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset ExpiresAt { get; set; }
@@ -38,14 +44,22 @@ public sealed class ActionToken : ITenantOwned
 /// <summary>Why a link was sent. A newer link with the same purpose voids the older ones.</summary>
 public enum ActionPurpose
 {
-    /// <summary>Sent after sign-up: confirms the email address.</summary>
+    /// <summary>Confirms the email address: sent after sign-up, or by an administrator.</summary>
     EmailVerification,
+
+    /// <summary>Sets up an account: confirms the email address and sets the first password.</summary>
+    Invitation,
+
+    /// <summary>Sets a new password: sent by an administrator (and later by "forgot password").</summary>
+    PasswordReset,
 }
 
 /// <summary>The steps a link performs.</summary>
 public static class UserActions
 {
     public const string VerifyEmail = "verify_email";
+
+    public const string SetPassword = "set_password";
 }
 
 /// <summary>The current tenant's action tokens.</summary>

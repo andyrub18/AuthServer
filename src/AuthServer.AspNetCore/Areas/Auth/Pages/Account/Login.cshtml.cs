@@ -40,8 +40,9 @@ public sealed class LoginModel(AuthServerSignInManager signInManager, UserManage
 
         // Identity reports an unconfirmed email before checking the password. Only say so when the
         // password is right, so the message can't be used to find out which addresses have accounts.
+        // A disabled account gets the common answer: nothing the user can do about it here.
         if (result.IsNotAllowed
-            && await userManager.FindByNameAsync(Input.Email) is { } user
+            && await userManager.FindByNameAsync(Input.Email) is { DisabledAt: null, EmailConfirmed: false } user
             && await userManager.CheckPasswordAsync(user, Input.Password))
             return "Confirm your email address before signing in. The link is in the email we sent you.";
 

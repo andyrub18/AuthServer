@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Security.Cryptography.X509Certificates;
 using AuthServer.AspNetCore;
+using AuthServer.AspNetCore.AdminApi;
 using AuthServer.AspNetCore.Identity;
 using AuthServer.AspNetCore.Protocol;
 using AuthServer.AspNetCore.Tenancy;
@@ -15,8 +16,11 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
+using OpenIddict.Abstractions;
 using OpenIddict.Server;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -35,9 +39,25 @@ public static class AuthServerServiceCollectionExtensions
     public static IServiceCollection AddAuthServer(this IServiceCollection services, IConfiguration configuration)
     {
         var options = configuration.Get<AuthServerOptions>() ?? new AuthServerOptions();
-        if (options.SessionLifetime <= TimeSpan.Zero || options.EmailVerificationLifetime <= TimeSpan.Zero)
-            throw new InvalidOperationException("AuthServer:SessionLifetime and AuthServer:EmailVerificationLifetime must be positive.");
+        if (options.SessionLifetime <= TimeSpan.Zero)
+            throw new InvalidOperationException("AuthServer:SessionLifetime must be positive.");
+        foreach (var (name, lifetime) in new[]
+                 {
+                     (nameof(options.EmailVerificationLifetime), options.EmailVerificationLifetime),
+                     (nameof(options.InvitationLifetime), options.InvitationLifetime),
+                     (nameof(options.PasswordResetLifetime), options.PasswordResetLifetime),
+                 })
+        {
+            if (lifetime <= TimeSpan.Zero || lifetime > ActionTokenService.MaxLifetime)
+                throw new InvalidOperationException($"AuthServer:{name} must be positive and at most {ActionTokenService.MaxLifetime.TotalDays} days.");
+        }
+        if (options.PublicOrigin is { } origin
+            && (!origin.IsAbsoluteUri || (origin.Scheme != Uri.UriSchemeHttps && origin.Scheme != Uri.UriSchemeHttp)
+                || !string.IsNullOrEmpty(origin.Query) || !string.IsNullOrEmpty(origin.Fragment)))
+            throw new InvalidOperationException("AuthServer:PublicOrigin must be an absolute http or https URL, without a query or fragment.");
         services.Configure<AuthServerOptions>(configuration);
+        services.AddOptions<AuthServerOptions>().ValidateOnStart();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<AuthServerOptions>, AuthServerOptionsValidator>());
         services.Configure<SmtpOptions>(configuration.GetSection(nameof(AuthServerOptions.Smtp)));
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<TenantContext>();
@@ -46,6 +66,8 @@ public static class AuthServerServiceCollectionExtensions
         AddIdentity(services);
         AddSessionCookie(services, options);
         AddOpenIddictServer(services, options);
+        services.AddAuthentication()
+            .AddScheme<AuthenticationSchemeOptions, AdminApiAuthenticationHandler>(AuthServerDefaults.AdminApiAuthenticationScheme, null);
 
         services.AddAuthorizationBuilder()
             .AddPolicy(AuthServerDefaults.SignedInPolicy, policy => policy
@@ -60,7 +82,16 @@ public static class AuthServerServiceCollectionExtensions
                 .RequireAuthenticatedUser()
                 .RequireClaim(AuthServerClaims.Administrator, "true")
                 .RequireAssertion(context => context.Resource is HttpContext http
-                    && http.RequestServices.GetRequiredService<ITenantContext>().Current?.IsSystem == true));
+                    && http.RequestServices.GetRequiredService<ITenantContext>().Current?.IsSystem == true))
+            // admin.users.manage includes reading (ADR-0004).
+            .AddPolicy(AuthServerDefaults.AdminUsersReadPolicy, policy => policy
+                .AddAuthenticationSchemes(AuthServerDefaults.AdminApiAuthenticationScheme)
+                .RequireAuthenticatedUser()
+                .RequireAssertion(context => context.User.HasScope(AdminScopes.UsersRead) || context.User.HasScope(AdminScopes.UsersManage)))
+            .AddPolicy(AuthServerDefaults.AdminUsersManagePolicy, policy => policy
+                .AddAuthenticationSchemes(AuthServerDefaults.AdminApiAuthenticationScheme)
+                .RequireAuthenticatedUser()
+                .RequireAssertion(context => context.User.HasScope(AdminScopes.UsersManage)));
 
         services.AddRazorPages(pages =>
         {
@@ -68,21 +99,36 @@ public static class AuthServerServiceCollectionExtensions
             pages.Conventions.AuthorizeAreaFolder(AuthServerDefaults.Area, "/Admin", AuthServerDefaults.AdministratorPolicy);
             pages.Conventions.AuthorizeAreaFolder(AuthServerDefaults.Area, "/Admin/Tenants", AuthServerDefaults.OperatorPolicy);
 
-            // Every page of the area needs a tenant, except the error page.
+            // Every page of the area needs a tenant, except the error page. All of them are the server's (TenantEndpointMatcherPolicy).
             pages.Conventions.AddAreaFolderApplicationModelConvention(AuthServerDefaults.Area, "/", page =>
             {
-                if (page.ViewEnginePath != "/Error")
-                    page.Filters.Add(new TenantRequired.PageFilter());
+                if (page.ViewEnginePath == "/Error")
+                {
+                    page.EndpointMetadata.Add(TenantEndpointMetadata.AlsoOutsideTenants);
+                    return;
+                }
+
+                page.EndpointMetadata.Add(TenantEndpointMetadata.Instance);
+                page.Filters.Add(new TenantRequired.PageFilter());
             });
         });
+
+        // Outside a tenant the server's endpoints step aside for the host app's routes; inside one, the app's routes don't answer.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<MatcherPolicy, TenantEndpointMatcherPolicy>());
 
         services.TryAddScoped<ClientService>();
         services.TryAddScoped<ScopeService>();
         services.TryAddScoped<TenantService>();
         services.TryAddScoped<SessionService>();
         services.TryAddScoped<ActionTokenService>();
+        services.TryAddScoped<UserAdminService>();
         services.Configure<SessionSettings>(sessions => sessions.Lifetime = options.SessionLifetime);
-        services.Configure<ActionTokenSettings>(tokens => tokens.EmailVerificationLifetime = options.EmailVerificationLifetime);
+        services.Configure<ActionTokenSettings>(tokens =>
+        {
+            tokens.EmailVerificationLifetime = options.EmailVerificationLifetime;
+            tokens.InvitationLifetime = options.InvitationLifetime;
+            tokens.PasswordResetLifetime = options.PasswordResetLifetime;
+        });
 
         if (string.IsNullOrWhiteSpace(options.Smtp.Host))
             services.TryAddSingleton<IEmailSender, LogEmailSender>();
@@ -212,11 +258,14 @@ public static class AuthServerServiceCollectionExtensions
                     .SetEndSessionEndpointUris("connect/logout")
                     .SetUserInfoEndpointUris("connect/userinfo");
 
+                // Client credentials for service clients only: their own permissions allow it, and no other client's do.
                 server.AllowAuthorizationCodeFlow()
                     .AllowRefreshTokenFlow()
+                    .AllowClientCredentialsFlow()
                     .RequireProofKeyForCodeExchange();
 
                 server.RegisterScopes(Scopes.OpenId, Scopes.Email, Scopes.Profile, Scopes.OfflineAccess);
+                server.RegisterScopes([.. AdminScopes.All]);
 
                 server.SetAccessTokenLifetime(options.AccessTokenLifetime)
                     .SetRefreshTokenLifetime(options.RefreshTokenLifetime);

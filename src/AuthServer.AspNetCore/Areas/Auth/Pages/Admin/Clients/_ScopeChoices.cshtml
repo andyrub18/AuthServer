@@ -1,4 +1,5 @@
 @using AuthServer.Core.ApiScopes
+@using AuthServer.Core.Clients
 @model (IReadOnlyList<ScopeSummary> Available, IReadOnlyCollection<string> Selected)
 
 <label>API scopes</label>
@@ -11,5 +12,15 @@
     <label class="checkbox">
         <input type="checkbox" name="Input.Scopes" value="@scope.Name" checked="@Model.Selected.Contains(scope.Name)" />
         @scope.Name <span class="muted">@scope.DisplayName</span>
+    </label>
+}
+
+<label>Admin API</label>
+<span class="hint">For service clients only: what the client's back end may do to this tenant's users. Manage includes read.</span>
+@foreach (var scope in AdminScopes.All)
+{
+    <label class="checkbox">
+        <input type="checkbox" name="Input.Scopes" value="@scope" checked="@Model.Selected.Contains(scope)" />
+        @scope
     </label>
 }

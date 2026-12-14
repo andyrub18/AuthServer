@@ -39,7 +39,8 @@ public sealed class EditModel(ClientService clients, ScopeService scopes) : Page
                 Input.DisplayName,
                 TextLines.Split(Input.RedirectUris),
                 TextLines.Split(Input.PostLogoutRedirectUris),
-                Input.Scopes),
+                Input.Scopes,
+                Input.HomeUri),
             cancellationToken);
 
         if (result.Succeeded)
@@ -66,6 +67,7 @@ public sealed class EditModel(ClientService clients, ScopeService scopes) : Page
                 DisplayName = client.DisplayName ?? string.Empty,
                 RedirectUris = TextLines.Join(client.RedirectUris),
                 PostLogoutRedirectUris = TextLines.Join(client.PostLogoutRedirectUris),
+                HomeUri = client.HomeUri,
                 Scopes = [.. client.ApiScopes],
             };
         }
@@ -78,10 +80,12 @@ public sealed class EditModel(ClientService clients, ScopeService scopes) : Page
         [Required]
         public string DisplayName { get; set; } = string.Empty;
 
-        [Required]
-        public string RedirectUris { get; set; } = string.Empty;
+        // Checked by ClientService: a service client has none, the others at least one.
+        public string? RedirectUris { get; set; }
 
         public string? PostLogoutRedirectUris { get; set; }
+
+        public string? HomeUri { get; set; }
 
         public List<string> Scopes { get; set; } = [];
     }

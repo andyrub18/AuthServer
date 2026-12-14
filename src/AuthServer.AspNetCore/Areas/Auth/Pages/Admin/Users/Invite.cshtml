@@ -1,0 +1,41 @@
+@page
+@model AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Users.InviteModel
+@{
+    ViewData["Title"] = "Invite a user";
+}
+
+<section class="card">
+    @if (Model.Invited)
+    {
+        <h1>Invitation sent</h1>
+        <p class="notice">We sent <strong>@Model.Input.Email</strong> a link to set up their account.</p>
+        <p><a asp-page="./Index">Back to users</a> · <a asp-page="./Invite">Invite another user</a></p>
+    }
+    else
+    {
+        <h1>Invite a user</h1>
+        <form method="post" class="stacked">
+            <div asp-validation-summary="ModelOnly" class="errors"></div>
+
+            <label asp-for="Input.Email"></label>
+            <input asp-for="Input.Email" autocomplete="off" />
+            <span asp-validation-for="Input.Email" class="field-error"></span>
+
+            <label asp-for="Input.FirstName"></label>
+            <input asp-for="Input.FirstName" autocomplete="off" />
+            <span asp-validation-for="Input.FirstName" class="field-error"></span>
+
+            <label asp-for="Input.LastName"></label>
+            <input asp-for="Input.LastName" autocomplete="off" />
+            <span asp-validation-for="Input.LastName" class="field-error"></span>
+
+            <label class="checkbox"><input asp-for="Input.Administrator" /> Administrator of this tenant</label>
+            <span class="hint">They get an email with a link to choose their password. The link works for a limited time.</span>
+
+            <div class="actions">
+                <button type="submit">Send invitation</button>
+                <a asp-page="./Index">Cancel</a>
+            </div>
+        </form>
+    }
+</section>

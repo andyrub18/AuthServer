@@ -16,6 +16,7 @@ internal sealed class TenantResolutionMiddleware(RequestDelegate next)
     private static readonly PathString[] ServerPaths =
     [
         new("/connect"),
+        new("/api/admin"),
         new(AuthServerDefaults.HomePath),
         new("/.well-known/openid-configuration"),
         new("/.well-known/jwks"),

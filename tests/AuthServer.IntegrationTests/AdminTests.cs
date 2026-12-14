@@ -70,6 +70,26 @@ public sealed partial class AdminTests(AuthServerFactory factory)
     }
 
     [Fact]
+    public async Task A_service_client_created_in_the_admin_calls_the_admin_api_with_its_secret()
+    {
+        using var administrator = await SignInAsAdministratorAsync(factory.Tenant);
+        var clientId = TestData.Unique("service");
+
+        var response = await administrator.SubmitFormAsync(factory.Tenant.Url("Auth/Admin/Clients/Create"),
+            ("Input.ClientId", clientId),
+            ("Input.DisplayName", "Back end"),
+            ("Input.Type", nameof(ClientType.Service)),
+            ("Input.Scopes", AdminScopes.UsersRead));
+
+        var secret = ClientSecret().Match(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.True(secret.Success, "The new service client's secret should be shown once.");
+        var service = new TestClient(factory.Tenant, clientId, string.Empty, string.Empty, secret.Groups[1].Value);
+        var token = await Oidc.ClientCredentialsAsync(administrator.Http, service, AdminScopes.UsersRead);
+        var found = await AdminApi.SendAsync(administrator.Http, factory.Tenant, token, HttpMethod.Post, "users/lookup", new { email = "nobody@example.test" });
+        Assert.Equal(HttpStatusCode.OK, found.StatusCode);
+    }
+
+    [Fact]
     public async Task Scopes_report_success_and_reject_duplicates_and_standard_names()
     {
         var name = await factory.CreateApiScopeAsync(factory.Tenant);

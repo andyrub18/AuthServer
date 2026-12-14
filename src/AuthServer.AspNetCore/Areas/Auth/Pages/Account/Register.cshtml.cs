@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using AuthServer.AspNetCore.Identity;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Email;
 using AuthServer.Core.Tenancy;
@@ -53,7 +54,8 @@ public sealed class RegisterModel(
             return Page();
         }
 
-        await ConfirmationEmail.SendAsync(user, actionTokens, emailSender, Url, Request, cancellationToken);
+        await ActionEmail.SendAsync(
+            user, tenantContext.Current!, ActionPurpose.EmailVerification, options: null, actionTokens, emailSender, Request, cancellationToken);
         Registered = true;
         return Page();
     }

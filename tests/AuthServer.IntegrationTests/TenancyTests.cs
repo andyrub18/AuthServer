@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using AuthServer.Core.Clients;
 using AuthServer.Core.Tenancy;
+using AuthServer.Core.Users;
 using AuthServer.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
@@ -248,11 +249,54 @@ public sealed class TenancyTests(AuthServerFactory factory)
         var slug = $"t{Guid.NewGuid():N}"[..20];
 
         var response = await browser.SubmitFormAsync(factory.System.Url("Auth/Admin/Tenants/Create"),
-            ("Input.Slug", slug), ("Input.DisplayName", "Created by an operator"), ("Input.SignUp", nameof(SignUpMode.Closed)));
+            ("Input.Slug", slug), ("Input.DisplayName", "Created by an operator"), ("Input.SignUp", nameof(SignUpMode.Closed)),
+            ("Input.AdministratorEmail", $"{TestData.Unique("first")}@example.test"));
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         var tenant = await factory.FindTenantAsync(slug);
         Assert.Equal(Absolute(TenantRoot(tenant)), (await Oidc.DiscoverAsync(browser.Http, tenant)).Issuer);
+    }
+
+    [Fact]
+    public async Task A_tenant_isn_t_created_when_its_first_administrator_can_t_be()
+    {
+        using var browser = factory.CreateBrowser();
+        await browser.SignInAsync(factory.System, AuthServerFactory.AdminEmail, AuthServerFactory.AdminPassword);
+        var slug = $"t{Guid.NewGuid():N}"[..20];
+
+        // A valid address, but Identity doesn't allow the apostrophe in user names.
+        var response = await browser.SubmitFormAsync(factory.System.Url("Auth/Admin/Tenants/Create"),
+            ("Input.Slug", slug), ("Input.DisplayName", "Not created"), ("Input.SignUp", nameof(SignUpMode.Closed)),
+            ("Input.AdministratorEmail", "o'neil@example.test"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("characters that aren&#x27;t allowed", await response.Content.ReadAsStringAsync(Cancellation));
+        await using var scope = factory.Services.CreateAsyncScope();
+        Assert.Null(await scope.ServiceProvider.GetRequiredService<ITenantStore>().FindBySlugAsync(slug, Cancellation));
+    }
+
+    [Fact]
+    public async Task A_new_tenant_s_first_administrator_is_invited_into_that_tenant()
+    {
+        using var operatorBrowser = factory.CreateBrowser();
+        await operatorBrowser.SignInAsync(factory.System, AuthServerFactory.AdminEmail, AuthServerFactory.AdminPassword);
+        var slug = $"t{Guid.NewGuid():N}"[..20];
+        var email = $"{TestData.Unique("first")}@example.test";
+
+        await operatorBrowser.SubmitFormAsync(factory.System.Url("Auth/Admin/Tenants/Create"),
+            ("Input.Slug", slug), ("Input.DisplayName", "Invited tenant"), ("Input.SignUp", nameof(SignUpMode.Closed)),
+            ("Input.AdministratorEmail", email), ("Input.AdministratorFirstName", "Grace"));
+
+        var tenant = await factory.FindTenantAsync(slug);
+        var link = factory.LinkSentTo(email);
+        Assert.StartsWith(tenant.Url("Auth/Account/Action?token="), link);
+        using var browser = factory.CreateBrowser();
+        var used = await browser.PostWithTokenFromAsync(tenant.Url("Auth/Account/Login"), tenant.Url("Auth/Account/Action"),
+            ("Token", TestData.SecretOf(link)), ("Input.Password", TestData.Password), ("Input.ConfirmPassword", TestData.Password));
+        Assert.Contains("Password set", await used.Content.ReadAsStringAsync(Cancellation));
+        await browser.SignInAsync(tenant, email, TestData.Password);
+        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync(tenant.Url("Auth/Admin/Users"))).StatusCode);
+        Assert.Null(await factory.UseAsync<UserAdminService, User?>(factory.System, users => users.FindByEmailAsync(email)));
     }
 
     [Fact]

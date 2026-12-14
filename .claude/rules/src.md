@@ -10,7 +10,7 @@ paths:
 ```text
 AuthServer.Core                  users, sessions, action tokens, clients, API scopes, email. References Identity's stores and OpenIddict.Core, never ASP.NET Core
 AuthServer.EntityFrameworkCore   AuthServerDbContext (schema `auth`), migrations, AddAuthServerEntityFrameworkCore(...)
-AuthServer.AspNetCore            OpenIddict server, session cookie, endpoints, Razor pages (Area "Auth"), AddAuthServer(...) and MapAuthServer()
+AuthServer.AspNetCore            OpenIddict server, session cookie, endpoints, admin API, Razor pages (Area "Auth"), AddAuthServer(...) and MapAuthServer()
 AuthServer.Host                  the standalone server: configuration and Program.cs only. No logic of its own
 ```
 
@@ -75,7 +75,24 @@ AuthServer can share a process, a DI container and a database with an app that h
   through a `UserManager` call that changes the stamp.
 - **Emailed links** ([ADR-0003](../../docs/adr/0003-stored-action-tokens.md)) are stored action tokens, issued by `ActionTokenService` and
   used on the `Account/Action` page. Its GET only shows the link; the POST uses it. Never Identity's token providers.
+  Send them through `ActionEmail.SendAsync`, which builds the link from `PublicOrigin` (required outside Development), never from a
+  request's `Host` alone.
+- A disabled user (`DisabledAt`) is refused in `AuthServerSignInManager.CanSignInAsync`, so every sign-in and refresh path refuses them.
+  Disabling goes through `UserAdminService.DisableAsync`.
 - UI text is English for now. Localization comes in one step for pages and emails (resx). Don't add another mechanism before it.
+
+## Admin API
+
+- [ADR-0004](../../docs/adr/0004-admin-api-and-service-clients.md): `/t/{slug}/api/admin/v1`, in `AspNetCore/AdminApi`, for service clients'
+  client-credentials tokens. Authentication is the `AuthServer.AdminApi` scheme: the bearer header only, validated by OpenIddict's
+  `ValidateTokenContext` with the tenant's server options. Never OpenIddict's validation package: it holds one set of keys.
+- Each endpoint requires the policy of its scope (`AdminUsersReadPolicy`, `AdminUsersManagePolicy`). A change needs manage.
+  A new scope goes into `AdminScopes`, is registered with OpenIddict, and gets its policy.
+- JSON goes through `AdminApiResults`: its own serializer options, explicit body reading, RFC 9457 problems with a stable `code`.
+  Never minimal APIs' body binding, `Results.Problem` or `Results.Created`: they use the host app's JSON options.
+- Core services do the work and return `AdminResult` with an `AdminError` code. The console calls the same services.
+- Log who did what by ids: the calling client (`sub`) and the user. Never an email address, nor one in a URL: lookups by email are POSTs.
+- The API reads AuthServer's administrators but doesn't change them (`UserAdminService.Protected`).
 
 ## Persistence
 
@@ -89,8 +106,10 @@ AuthServer can share a process, a DI container and a database with an app that h
 - The current tenant comes from `ITenantContext`, set by `UseAuthServerTenancy()` from the URL. Never take a tenant from a form, a query string,
   a claim or a client id. Never `IgnoreQueryFilters()` on a tenant-owned entity.
 - Background work that touches tenant data sets the tenant on its own scope (`TenantContext.Use`) first; without one, queries return nothing.
-- A new top-level path served inside tenants (an admin API, say) goes into `TenantResolutionMiddleware.ServerPaths`, and its endpoints
-  get `TenantRequired.EndpointFilter`: outside a tenant they answer 404.
+- A new top-level path served inside tenants goes into `TenantResolutionMiddleware.ServerPaths`, and its endpoint group gets
+  `TenantEndpointMetadata.Instance` and `TenantRequired.EndpointFilter`: outside a tenant the matcher policy drops them, so the host app's
+  own routes on the same path keep working. Inside a tenant it drops every route without that metadata, except the library's static
+  assets. The Auth area's pages get it through the convention in `AddAuthServer` (the error page gets `AlsoOutsideTenants`).
 - Reads: `AsNoTracking()` and project to DTOs. No lazy loading.
 
 ## Dependencies

@@ -26,6 +26,7 @@ public sealed class IndexModel(UserManager<User> userManager, SessionService ses
                 user.Id,
                 user.Email,
                 user.FullName,
+                user.Status,
                 user.EmailConfirmed,
                 user.LockoutEnd > now,
                 user.IsAdministrator,
@@ -45,5 +46,5 @@ public sealed class IndexModel(UserManager<User> userManager, SessionService ses
     }
 
     public sealed record UserRow(
-        Guid Id, string? Email, string Name, bool EmailConfirmed, bool LockedOut, bool Administrator, int ActiveSessions);
+        Guid Id, string? Email, string Name, UserStatus Status, bool EmailConfirmed, bool LockedOut, bool Administrator, int ActiveSessions);
 }

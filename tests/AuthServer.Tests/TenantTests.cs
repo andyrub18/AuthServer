@@ -144,6 +144,22 @@ public sealed class TenantTests
     }
 
     [Theory]
+    [InlineData("https://id.example.com", "https://id.example.com/t/acme")]
+    [InlineData("https://id.example.com/", "https://id.example.com/t/acme")]
+    [InlineData("https://example.com/idp/", "https://example.com/idp/t/acme")]
+    public void Emailed_links_use_the_public_origin_whatever_the_request_s_host(string origin, string expected)
+    {
+        var (context, _) = CreateRequest("/t/acme/api/admin/v1/users");
+        context.Request.Host = new HostString("attacker.example");
+
+        Assert.Equal(expected, TenantPaths.PublicRoot(context.Request, "acme", new Uri(origin)));
+    }
+
+    [Fact]
+    public void Without_a_public_origin_links_use_the_request_s_address() =>
+        Assert.Equal("https://localhost/t/acme", TenantPaths.PublicRoot(CreateRequest("/").Context.Request, "acme", publicOrigin: null));
+
+    [Theory]
     [InlineData("/t/acme")]
     [InlineData("/t/acme/")]
     [InlineData("/t/acme/api/orders")]
