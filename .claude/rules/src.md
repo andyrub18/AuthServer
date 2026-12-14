@@ -41,7 +41,9 @@ AuthServer can share a process, a DI container and a database with an app that h
 - Guards with the BCL's `ArgumentNullException.ThrowIfNull` and friends.
 - Expected failures return `AdminResult`/`AdminResult<T>` (or `IdentityResult` from Identity). Exceptions are for bugs and infrastructure faults.
 - Structured logging with message templates. **Never log** a password, token, code, client secret, cookie, security stamp or email address.
-  Log ids (user id, client id).
+  Log ids (user id, client id). OpenIddict logs every request and response, and at Trace every token with its claims, through
+  `RedactingLogger`, which `TenantServerFactory` gives each transaction. It keeps only the arguments and parameters on its lists.
+  Never hand OpenIddict another logger, and never log an `OpenIddictRequest` or `OpenIddictResponse` yourself.
 
 ## Protocol: OpenIddict does it, we don't
 
@@ -57,6 +59,12 @@ AuthServer can share a process, a DI container and a database with an app that h
 - **Identity only.** No roles, permissions or groups in tokens for apps to authorize with. `User.IsAdministrator` (the session's
   `authserver_admin` claim) is AuthServer's own administrator flag, and `authserver_tenant` ties a session to its tenant: neither leaves the server.
 - Redirects: clients' URIs match exactly (OpenIddict). Pages redirect only to local URLs (`LocalRedirect`, `Url.IsLocalUrl`).
+- **Revocation and introspection** ([ADR-0005](../../docs/adr/0005-token-revocation-and-introspection.md)) are OpenIddict's own endpoints.
+  `AuthorizedParty` narrows OpenIddict's checks: a client revokes only tokens it's the presenter of, and an API client
+  (`ClientType.Api`, whose id is an API scope's resource and which holds no other permission) introspects only access tokens it's
+  an audience of. `RevokeRefreshTokenGrant` ends a refresh token's grant. Each sign-in is its own grant: never attach an
+  authorization id at the authorization endpoint, so OpenIddict creates an ad-hoc one per code. A permanent authorization only
+  records external consent: `ExternalConsent` checks it at the authorization and token endpoints, and `EndAllAsync` leaves it.
 
 ## Accounts and pages
 
@@ -68,9 +76,9 @@ AuthServer can share a process, a DI container and a database with an app that h
   then ends the user's sessions, and the token endpoint refuses their refresh tokens. Keep both checks.
 - **Sessions** ([ADR-0002](../../docs/adr/0002-server-side-sessions.md)): each sign-in opens a row in `auth.sessions`, named by the cookie's
   `sid`, and the cookie works only while the row lives. Ending all of a user's sessions goes through `SessionService.EndAllAsync`, which
-  also rotates the stamp. The stamp check is `SessionStampValidator`: never Identity's `SecurityStampValidator`, `ISecurityStampValidator`
-  or `AddSignInManager`, which reach or replace the host app's own. Signing out deletes the server's cookie only. Override
-  `RefreshSignInAsync` before calling it: as it stands it opens a new session.
+  also rotates the stamp and revokes the user's grants and tokens. The stamp check is `SessionStampValidator`: never Identity's
+  `SecurityStampValidator`, `ISecurityStampValidator` or `AddSignInManager`, which reach or replace the host app's own. Signing out
+  deletes the server's cookie only. Override `RefreshSignInAsync` before calling it: as it stands it opens a new session.
 - Emailed links work only while the user's security stamp is the one they were sent under, so a password or email change must go
   through a `UserManager` call that changes the stamp.
 - **Emailed links** ([ADR-0003](../../docs/adr/0003-stored-action-tokens.md)) are stored action tokens, issued by `ActionTokenService` and

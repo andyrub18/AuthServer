@@ -56,7 +56,7 @@ public sealed class CreateModel(ClientService clients, ScopeService scopes) : Pa
 
         public ClientType Type { get; set; } = ClientType.Public;
 
-        // Checked by ClientService: a service client has none, the others at least one.
+        // Checked by ClientService: service and API clients have none, the others at least one.
         public string? RedirectUris { get; set; }
 
         public string? PostLogoutRedirectUris { get; set; }

@@ -5,6 +5,7 @@ using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
+using OpenIddict.Abstractions;
 
 namespace AuthServer.IntegrationTests.Infrastructure;
 
@@ -60,9 +61,10 @@ public static class TestData
         return user;
     }
 
-    public static async Task<string> CreateApiScopeAsync(this AuthServerFactory factory, TestTenant tenant)
+    /// <summary>An API scope with no resources: its API (the audience of its tokens) is its own name.</summary>
+    public static async Task<string> CreateApiScopeAsync(this AuthServerFactory factory, TestTenant tenant, string? name = null)
     {
-        var name = Unique("api");
+        name ??= Unique("api");
         var result = await factory.UseAsync<ScopeService, AdminResult<string>>(tenant, scopes =>
             scopes.CreateAsync(new ScopeInput(name, "Test API", null, []), Cancellation));
         Assert.True(result.Succeeded, string.Join(" ", result.Errors));
@@ -107,6 +109,15 @@ public static class TestData
         return new TestClient(tenant, clientId, string.Empty, string.Empty, result.Value!.ClientSecret);
     }
 
+    /// <summary>An API client for the API <paramref name="audience"/> (an API scope's name): it introspects tokens issued for it.</summary>
+    public static async Task<TestClient> CreateApiClientAsync(this AuthServerFactory factory, TestTenant tenant, string audience)
+    {
+        var result = await factory.UseAsync<ClientService, AdminResult<CreatedClient>>(tenant, clients => clients.CreateAsync(
+            new ClientInput(audience, "Test API", ClientType.Api, [], [], []), Cancellation));
+        Assert.True(result.Succeeded, string.Join(" ", result.Errors));
+        return new TestClient(tenant, audience, string.Empty, string.Empty, result.Value!.ClientSecret);
+    }
+
     /// <summary>The path of the link in the last email sent to <paramref name="email"/>: emails end with their link.</summary>
     public static string LinkSentTo(this AuthServerFactory factory, string email)
     {
@@ -118,6 +129,30 @@ public static class TestData
     /// <summary>The secret in a link's <c>token</c> parameter.</summary>
     public static string SecretOf(string link) =>
         Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri("https://localhost" + link).Query)["token"].ToString();
+
+    /// <summary>The status of each of the user's grants (OpenIddict's authorizations) of <paramref name="type"/>: ad-hoc for sign-ins.</summary>
+    public static Task<List<string?>> GrantStatusesAsync(this AuthServerFactory factory, TestTenant tenant, Guid userId, string type) =>
+        factory.UseAsync<IOpenIddictAuthorizationManager, List<string?>>(tenant, async authorizations =>
+        {
+            var statuses = new List<string?>();
+            await foreach (var authorization in authorizations.FindBySubjectAsync(userId.ToString(), Cancellation))
+            {
+                if (await authorizations.GetTypeAsync(authorization, Cancellation) == type)
+                    statuses.Add(await authorizations.GetStatusAsync(authorization, Cancellation));
+            }
+
+            return statuses;
+        });
+
+    /// <summary>The status of each token entry of the user: codes, access and refresh tokens.</summary>
+    public static Task<List<string?>> TokenStatusesAsync(this AuthServerFactory factory, TestTenant tenant, Guid userId) =>
+        factory.UseAsync<IOpenIddictTokenManager, List<string?>>(tenant, async tokens =>
+        {
+            var statuses = new List<string?>();
+            await foreach (var token in tokens.FindBySubjectAsync(userId.ToString(), Cancellation))
+                statuses.Add(await tokens.GetStatusAsync(token, Cancellation));
+            return statuses;
+        });
 
     /// <summary>Runs <paramref name="action"/> with a service from a fresh scope of the server's container, inside <paramref name="tenant"/>.</summary>
     public static async Task<TResult> UseAsync<TService, TResult>(this AuthServerFactory factory, TestTenant tenant, Func<TService, Task<TResult>> action)

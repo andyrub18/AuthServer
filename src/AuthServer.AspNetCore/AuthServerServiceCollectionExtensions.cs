@@ -256,7 +256,17 @@ public static class AuthServerServiceCollectionExtensions
                 server.SetAuthorizationEndpointUris("connect/authorize")
                     .SetTokenEndpointUris("connect/token")
                     .SetEndSessionEndpointUris("connect/logout")
-                    .SetUserInfoEndpointUris("connect/userinfo");
+                    .SetUserInfoEndpointUris("connect/userinfo")
+                    // Handled by OpenIddict itself (ADR-0005): clients revoke their own tokens, API clients introspect.
+                    .SetRevocationEndpointUris("connect/revoke")
+                    .SetIntrospectionEndpointUris("connect/introspect");
+
+                // An API introspects only its own access tokens, a client revokes only its own tokens, and revoking a refresh token
+                // ends its grant (RFC 7009).
+                server.AddEventHandler(AuthorizedParty.IntrospectionAudience.Descriptor)
+                    .AddEventHandler(AuthorizedParty.RevocationPresenter.Descriptor)
+                    .AddEventHandler(RevokeRefreshTokenGrant.RevokeAuthorization.Descriptor)
+                    .AddEventHandler(RevokeRefreshTokenGrant.RevokeTokens.Descriptor);
 
                 // Client credentials for service clients only: their own permissions allow it, and no other client's do.
                 server.AllowAuthorizationCodeFlow()

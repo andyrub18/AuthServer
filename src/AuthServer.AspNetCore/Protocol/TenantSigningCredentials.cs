@@ -20,9 +20,12 @@ internal sealed class TenantServerFactory(
     TenantServerOptions tenantOptions,
     TenantSigningKeys signingKeys) : IOpenIddictServerFactory
 {
+    // OpenIddict logs requests and responses through the transaction's logger: nothing personal may reach the host's logs.
+    private readonly RedactingLogger _logger = new(logger);
+
     public async ValueTask<OpenIddictServerTransaction> CreateTransactionAsync() => new()
     {
-        Logger = logger,
+        Logger = _logger,
         Options = tenantContext.Current is { } tenant
             ? await tenantOptions.GetAsync(tenant.Id, signingKeys)
             : tenantOptions.Tenantless,

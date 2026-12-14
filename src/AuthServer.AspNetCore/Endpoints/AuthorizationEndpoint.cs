@@ -59,25 +59,14 @@ internal static class AuthorizationEndpoint
             ?? throw new InvalidOperationException("The client application has no identifier.");
         var userId = await userManager.GetUserIdAsync(user);
 
-        var authorizations = await authorizationManager.FindAsync(
-            subject: userId,
-            client: applicationId,
-            status: Statuses.Valid,
-            type: AuthorizationTypes.Permanent,
-            scopes: request.GetScopes()).ToListAsync();
-
-        switch (await applicationManager.GetConsentTypeAsync(application))
-        {
-            case ConsentTypes.Implicit:
-            case ConsentTypes.External when authorizations.Count > 0:
-                break;
-
-            case ConsentTypes.External:
-                return OpenIddictResults.Forbid(Errors.ConsentRequired, "The user is not allowed to access this client application.");
-
-            default:
-                return OpenIddictResults.Forbid(Errors.ConsentRequired, "Interactive consent is not supported yet.");
-        }
+        // Consent: implied for the clients AuthServer creates (implicit). An external-consent client needs the user's consent recorded
+        // outside sign-in (ExternalConsent).
+        var consentType = await applicationManager.GetConsentTypeAsync(application, context.RequestAborted);
+        if (consentType is not (ConsentTypes.Implicit or ConsentTypes.External))
+            return OpenIddictResults.Forbid(Errors.ConsentRequired, "Interactive consent is not supported yet.");
+        if (consentType is ConsentTypes.External
+            && !await ExternalConsent.IsRecordedAsync(authorizationManager, userId, applicationId, request.GetScopes(), context.RequestAborted))
+            return OpenIddictResults.Forbid(Errors.ConsentRequired, "The user is not allowed to access this client application.");
 
         var identity = new ClaimsIdentity(TokenValidationParameters.DefaultAuthenticationType, Claims.Name, Claims.Role);
         await UserClaims.SetAsync(identity, user, userManager);
@@ -89,11 +78,8 @@ internal static class AuthorizationEndpoint
         identity.SetScopes(request.GetScopes());
         identity.SetResources(await scopeManager.ListResourcesAsync(identity.GetScopes()).ToListAsync());
 
-        // First-party clients: consent is implied, and recorded as a permanent authorization.
-        var authorization = authorizations.LastOrDefault()
-            ?? await authorizationManager.CreateAsync(identity, userId, applicationId, AuthorizationTypes.Permanent, identity.GetScopes());
-        identity.SetAuthorizationId(await authorizationManager.GetIdAsync(authorization));
-
+        // No authorization id: OpenIddict gives this sign-in's code an ad-hoc authorization of its own, which its refresh tokens
+        // inherit. So each sign-in is one grant, and revoking its refresh token ends that grant only, not the user's other devices (ADR-0005).
         identity.SetDestinations(ClaimDestinations.For);
 
         return Results.SignIn(new ClaimsPrincipal(identity), properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);

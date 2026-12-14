@@ -1,7 +1,6 @@
 using System.Text.RegularExpressions;
 using AuthServer.Core.Sessions;
 using Microsoft.AspNetCore.Identity;
-using OpenIddict.Abstractions;
 
 namespace AuthServer.Core.Users;
 
@@ -15,7 +14,7 @@ public sealed record NewUser(
 /// Every operation acts in the current tenant only.
 /// </summary>
 public sealed partial class UserAdminService(
-    UserManager<User> userManager, SessionService sessions, IOpenIddictTokenManager tokens, TimeProvider timeProvider)
+    UserManager<User> userManager, SessionService sessions, TimeProvider timeProvider)
 {
     public const int MaxNameLength = 100;
     public const int MaxLanguageLength = 35;
@@ -98,9 +97,8 @@ public sealed partial class UserAdminService(
     {
         user.DisabledAt ??= timeProvider.GetUtcNow();
 
-        // Saves DisabledAt with the new stamp, then deletes the sessions.
+        // Saves DisabledAt with the new stamp, deletes the sessions and revokes the tokens.
         await sessions.EndAllAsync(user, cancellationToken);
-        await tokens.RevokeBySubjectAsync(user.Id.ToString(), cancellationToken);
     }
 
     /// <summary>Lets the user sign in again. What disabling ended stays ended: their old links don't come back.</summary>

@@ -25,6 +25,11 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
 - Drive pages as a browser does with `TestBrowser`: it keeps cookies, doesn't follow redirects, and posts forms with their antiforgery token.
 - Drive the admin API with `AdminApi` and a service client's token (`CreateServiceClientAsync`, then `Oidc.ClientCredentialsAsync`).
   Check a failure's status and its problem `code` (`AdminApi.ProblemCodeAsync`). Emailed links: `factory.LinkSentTo(email)` and `TestData.SecretOf`.
+- Revocation and introspection: `Oidc.RevokeAsync`, and `Oidc.IntrospectAsync` with an API client (`CreateApiClientAsync` for an API scope's name).
+  `Oidc.UserInfoStatusAsync` shows whether the server still accepts an access token that no API can introspect.
+- Personal data in logs: `factory.Logs` captures every log entry. Check that a test user's email address never appears in it.
+  `factory.WithTraceLogging()` is a second server on the same database with OpenIddict at Trace, logging into the same `Logs`:
+  drive a whole flow through it with `AuthServerFactory.CreateBrowser(traced)`, since its keys are its own.
 - Drive the protocol with `Oidc`: authorize with PKCE, redeem the code, refresh. Validate tokens the way a real API does,
   from the discovery document and JWKS with `JsonWebTokenHandler` (`Oidc.ValidateAsync`). Never decode a token by hand to check it.
 - Every security behavior has a test that would fail if it regressed: lockout, the same answer for unknown users,

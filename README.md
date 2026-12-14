@@ -61,8 +61,19 @@ Tokens from one tenant don't validate at an app configured for another, and a cl
   resource as the audience. Any standard JWT library works; no shared secret is needed.
 - ID tokens carry `sid`, the id of the user's session on the server, and `auth_time`, when they signed in.
 - Signing out (`/connect/logout` or the account page) ends that session. Refresh tokens are offline access: they keep
-  working until they expire, the user signs out everywhere, their password changes, or an administrator ends their sessions
-  or disables them.
+  working until they expire, the client revokes them, the user signs out everywhere, their password changes, or an
+  administrator ends their sessions or disables them. Each of the last four also revokes the user's tokens.
+- **Revocation** (`/t/<tenant>/connect/revoke`, RFC 7009): a client revokes only tokens issued to it. Revoking a refresh token,
+  as when its user signs out, ends that sign-in's grant: its access tokens too. The user's other sign-ins, on other devices,
+  keep working. Service clients revoke their own access tokens.
+  An access token that an API validates on its own keeps working until it expires (1 hour by default).
+- **Introspection** (`/t/<tenant>/connect/introspect`, RFC 7662), for an API that must see revocation at once:
+  1. Create the API scope.
+  2. Create an **API** client whose client id is that scope's API (its resource, or its name when it has none). It gets a secret.
+  3. The API posts the tokens it receives with that client id and secret.
+
+  It gets `active: true` and the token's claims for access tokens whose audiences include it. For anything else, a token that
+  names no API among them, it gets `active: false` and nothing more.
 - A client's **home URL** (optional) is where emailed links offer to send people back to, after they set their password.
 
 ## Manage users from your back end (admin API)
@@ -87,7 +98,7 @@ A product's back end manages its users through the tenant's admin API, at `https
 | `GET /users/{id}` | Reads a user | read |
 | `POST /users/lookup` | Finds a user by exact email, sent in the body (`{"email": "..."}`) so it stays out of URLs. Answers `{"items": [...]}` | read |
 | `POST /users/{id}/disable`, `/enable` | Disabling refuses sign-in, ends sessions, revokes tokens and voids links. Enabling restores sign-in only | manage |
-| `GET /users/{id}/sessions`, `POST /users/{id}/sessions/end` | Lists the user's sessions; ends them all | read, manage |
+| `GET /users/{id}/sessions`, `POST /users/{id}/sessions/end` | Lists the user's sessions; ends them all and revokes the user's tokens | read, manage |
 | `POST /users/{id}/action-email` | Emails a link. `actions`: `["verify_email", "set_password"]` (an invitation), `["set_password"]` or `["verify_email"]`. Optional: `clientId` and one of its `redirectUri`s (else its home URL) to return to afterwards, and `lifetimeSeconds` (up to 30 days) | manage |
 
 Users have a `status`: `invited` (no password yet), `active` or `disabled`. Errors are problem details (RFC 9457) with a
