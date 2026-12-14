@@ -41,7 +41,7 @@ public sealed class IndexModel(UserManager<User> userManager, SessionService ses
         if (user is null)
             return Challenge(AuthServerDefaults.AuthenticationScheme);
 
-        await sessions.EndAllAsync(user, cancellationToken);
+        await sessions.EndAllAsync(user, SessionEndCauses.User, cancellationToken);
         await HttpContext.SignOutAsync(AuthServerDefaults.AuthenticationScheme);
         return RedirectToPage("/Account/Login");
     }

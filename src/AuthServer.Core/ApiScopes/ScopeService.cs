@@ -1,3 +1,4 @@
+using AuthServer.Core.Audit;
 using AuthServer.Core.Clients;
 using OpenIddict.Abstractions;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -5,7 +6,7 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 namespace AuthServer.Core.ApiScopes;
 
 /// <summary>Creates and edits API scopes: what an access token lets a client do, and for which API.</summary>
-public sealed class ScopeService(IOpenIddictScopeManager scopes)
+public sealed class ScopeService(IOpenIddictScopeManager scopes, AuditService audit)
 {
     // Standard OpenID Connect scopes are built into the server and can't be redefined.
     internal static readonly HashSet<string> ReservedNames =
@@ -76,6 +77,7 @@ public sealed class ScopeService(IOpenIddictScopeManager scopes)
         try
         {
             var scope = await scopes.CreateAsync(descriptor, cancellationToken);
+            await audit.RecordAsync(new AuditRecord(AuditActions.ApiScopeCreated, AuditSubject.ApiScope(name)));
             return AdminResult<string>.Success(await scopes.GetIdAsync(scope, cancellationToken) ?? string.Empty);
         }
         catch (OpenIddictExceptions.ValidationException exception)
@@ -104,6 +106,7 @@ public sealed class ScopeService(IOpenIddictScopeManager scopes)
         try
         {
             await scopes.UpdateAsync(scope, descriptor, cancellationToken);
+            await audit.RecordAsync(new AuditRecord(AuditActions.ApiScopeUpdated, AuditSubject.ApiScope(descriptor.Name!)));
             return AdminResult.Success();
         }
         catch (OpenIddictExceptions.ValidationException exception)

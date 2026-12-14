@@ -1,9 +1,13 @@
 using System.Text.RegularExpressions;
+using AuthServer.Core.Audit;
 
 namespace AuthServer.Core.Tenancy;
 
-/// <summary>Creates and edits tenants. Only the system tenant's administrators (the operators) may use it.</summary>
-public sealed partial class TenantService(ITenantStore tenants, TimeProvider timeProvider)
+/// <summary>
+/// Creates and edits tenants. Only the system tenant's administrators (the operators) may use it, and only in that tenant, where the
+/// changes' audit events go (ADR-0006).
+/// </summary>
+public sealed partial class TenantService(ITenantStore tenants, ITenantContext tenantContext, AuditService audit, TimeProvider timeProvider)
 {
     public const int MaxDisplayNameLength = 200;
 
@@ -13,6 +17,9 @@ public sealed partial class TenantService(ITenantStore tenants, TimeProvider tim
 
     public async Task<AdminResult<Tenant>> CreateAsync(TenantInput input, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(input);
+        RequireOperatorsTenant();
+
         var slug = input.Slug.Trim();
         var errors = Validate(slug, input.DisplayName);
         if (!Enum.IsDefined(input.SignUp))
@@ -32,11 +39,17 @@ public sealed partial class TenantService(ITenantStore tenants, TimeProvider tim
             CreatedAt = timeProvider.GetUtcNow(),
         };
         await tenants.AddAsync(tenant, cancellationToken);
+
+        // In the operators' tenant, where the operator acts; the new tenant's own events start with its first administrator.
+        await audit.RecordAsync(new AuditRecord(AuditActions.TenantCreated, AuditSubject.Tenant(tenant.Id)));
         return AdminResult<Tenant>.Success(tenant);
     }
 
     public async Task<AdminResult> UpdateAsync(Guid id, TenantUpdate update, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(update);
+        RequireOperatorsTenant();
+
         var tenant = await tenants.FindAsync(id, cancellationToken);
         if (tenant is null)
             return AdminResult.Failure("The tenant no longer exists.");
@@ -56,6 +69,8 @@ public sealed partial class TenantService(ITenantStore tenants, TimeProvider tim
         tenant.SignUp = update.SignUp;
         tenant.Status = update.Status;
         await tenants.UpdateAsync(tenant, cancellationToken);
+        await audit.RecordAsync(new AuditRecord(AuditActions.TenantUpdated, AuditSubject.Tenant(tenant.Id),
+            Data: new Dictionary<string, string> { ["status"] = tenant.Status.ToString().ToLowerInvariant() }));
         return AdminResult.Success();
     }
 
@@ -69,6 +84,14 @@ public sealed partial class TenantService(ITenantStore tenants, TimeProvider tim
         system = new Tenant { Slug = Tenant.SystemSlug, DisplayName = "Operators", CreatedAt = timeProvider.GetUtcNow() };
         await tenants.AddAsync(system, cancellationToken);
         return system;
+    }
+
+    // Checked before anything changes: outside the operators' tenant, the change would happen and its event fail to be written.
+    private void RequireOperatorsTenant()
+    {
+        if (tenantContext.Current?.IsSystem != true)
+            throw new InvalidOperationException(
+                "Tenants are created and changed in the operators' tenant, where their audit events go: use it as the current tenant first.");
     }
 
     internal static List<string> Validate(string slug, string displayName)

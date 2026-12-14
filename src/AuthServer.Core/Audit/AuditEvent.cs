@@ -1,0 +1,154 @@
+using System.Net;
+using AuthServer.Core.Tenancy;
+
+namespace AuthServer.Core.Audit;
+
+/// <summary>
+/// A record of a security or administration action, in its tenant (ADR-0006). Append-only: the database refuses to change or delete
+/// one. It names people and apps by id only: never an email address, a name, a secret or anything a person typed.
+/// </summary>
+public sealed class AuditEvent : ITenantOwned
+{
+    /// <summary>A version 7 id: in time order, so it's also the paging key.</summary>
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+
+    public Guid TenantId { get; set; }
+
+    public DateTimeOffset OccurredAt { get; set; }
+
+    /// <summary>What happened: one of <see cref="AuditActions"/>.</summary>
+    public string Action { get; set; } = string.Empty;
+
+    /// <summary><see cref="AuditOutcomes.Success"/> or <see cref="AuditOutcomes.Failure"/>.</summary>
+    public string Outcome { get; set; } = AuditOutcomes.Success;
+
+    /// <summary>Why it failed: one of <see cref="AuditReasons"/>. Null on success.</summary>
+    public string? Reason { get; set; }
+
+    /// <summary>One of <see cref="AuditActorTypes"/>.</summary>
+    public string ActorType { get; set; } = AuditActorTypes.System;
+
+    /// <summary>A user id or a client id; null for an anonymous or system actor.</summary>
+    public string? ActorId { get; set; }
+
+    /// <summary>One of <see cref="AuditSubjectTypes"/>; null when the action names nothing, as a sign-in for an unknown account.</summary>
+    public string? SubjectType { get; set; }
+
+    public string? SubjectId { get; set; }
+
+    /// <summary>The app involved, when there is one: the app a user signed in to, the client a link returns to.</summary>
+    public string? ClientId { get; set; }
+
+    /// <summary>The request's client address, as the host app's forwarded-headers settings give it.</summary>
+    public IPAddress? IpAddress { get; set; }
+
+    /// <summary>A JSON object of the action's own non-personal values (scopes, a count, a cause); null when it has none.</summary>
+    public string? Data { get; set; }
+}
+
+/// <summary>
+/// The catalog of actions (ADR-0006): <c>subject.past_tense</c>. A code never changes meaning once released; a new action is added
+/// here and to the ADR's table in the change that records it.
+/// </summary>
+public static class AuditActions
+{
+    public const string UserSignedIn = "user.signed_in";
+    public const string UserSignInFailed = "user.sign_in_failed";
+    public const string UserLockedOut = "user.locked_out";
+    public const string UserSignedOut = "user.signed_out";
+    public const string UserSessionsEnded = "user.sessions_ended";
+    public const string UserRegistered = "user.registered";
+    public const string UserCreated = "user.created";
+    public const string UserDisabled = "user.disabled";
+    public const string UserEnabled = "user.enabled";
+    public const string UserLinkIssued = "user.link_issued";
+    public const string UserEmailVerified = "user.email_verified";
+    public const string UserPasswordSet = "user.password_set";
+    public const string AuthorizationGranted = "authorization.granted";
+    public const string AuthorizationRevoked = "authorization.revoked";
+    public const string TokenRevoked = "token.revoked";
+    public const string ClientCreated = "client.created";
+    public const string ClientUpdated = "client.updated";
+    public const string ApiScopeCreated = "api_scope.created";
+    public const string ApiScopeUpdated = "api_scope.updated";
+    public const string TenantCreated = "tenant.created";
+    public const string TenantUpdated = "tenant.updated";
+
+    public static IReadOnlyList<string> All { get; } =
+    [
+        UserSignedIn, UserSignInFailed, UserLockedOut, UserSignedOut, UserSessionsEnded, UserRegistered, UserCreated, UserDisabled,
+        UserEnabled, UserLinkIssued, UserEmailVerified, UserPasswordSet, AuthorizationGranted, AuthorizationRevoked, TokenRevoked,
+        ClientCreated, ClientUpdated, ApiScopeCreated, ApiScopeUpdated, TenantCreated, TenantUpdated,
+    ];
+}
+
+public static class AuditOutcomes
+{
+    public const string Success = "success";
+    public const string Failure = "failure";
+}
+
+/// <summary>Why an action failed. Users never see these: every sign-in failure gets the same answer (CLAUDE.md, rule 6).</summary>
+public static class AuditReasons
+{
+    /// <summary>No account has the email given. The event names no one, and nothing typed is kept.</summary>
+    public const string UnknownAccount = "unknown_account";
+    public const string WrongPassword = "wrong_password";
+    public const string LockedOut = "locked_out";
+    public const string EmailUnconfirmed = "email_unconfirmed";
+    public const string Disabled = "disabled";
+}
+
+public static class AuditActorTypes
+{
+    /// <summary>A user of the tenant: signed in, or identified by what they did (a password, a link).</summary>
+    public const string User = "user";
+
+    /// <summary>A client of the tenant: a service client calling the admin API, or any client at a protocol endpoint.</summary>
+    public const string Client = "client";
+
+    /// <summary>An administrator of the operators' tenant, acting in another tenant (creating its first administrator).</summary>
+    public const string Operator = "operator";
+
+    /// <summary>A request that names no one, such as a sign-in for an unknown account or a wrong password.</summary>
+    public const string Anonymous = "anonymous";
+
+    /// <summary>The server itself, outside any request: start-up, the bootstrap administrator.</summary>
+    public const string System = "system";
+}
+
+public static class AuditSubjectTypes
+{
+    public const string User = "user";
+    public const string Client = "client";
+    public const string ApiScope = "api_scope";
+    public const string Tenant = "tenant";
+}
+
+/// <summary>Who did something.</summary>
+public sealed record AuditActor(string Type, string? Id)
+{
+    public static AuditActor System { get; } = new(AuditActorTypes.System, null);
+
+    public static AuditActor Anonymous { get; } = new(AuditActorTypes.Anonymous, null);
+
+    public static AuditActor User(Guid userId) => new(AuditActorTypes.User, userId.ToString());
+
+    public static AuditActor User(string userId) => new(AuditActorTypes.User, userId);
+
+    public static AuditActor Client(string clientId) => new(AuditActorTypes.Client, clientId);
+
+    public static AuditActor Operator(string userId) => new(AuditActorTypes.Operator, userId);
+}
+
+/// <summary>What something was done to.</summary>
+public sealed record AuditSubject(string Type, string Id)
+{
+    public static AuditSubject User(Guid userId) => new(AuditSubjectTypes.User, userId.ToString());
+
+    public static AuditSubject Client(string clientId) => new(AuditSubjectTypes.Client, clientId);
+
+    public static AuditSubject ApiScope(string name) => new(AuditSubjectTypes.ApiScope, name);
+
+    public static AuditSubject Tenant(Guid tenantId) => new(AuditSubjectTypes.Tenant, tenantId.ToString());
+}

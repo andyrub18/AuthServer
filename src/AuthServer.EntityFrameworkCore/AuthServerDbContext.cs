@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Reflection;
 using AuthServer.Core.ActionTokens;
+using AuthServer.Core.Audit;
 using AuthServer.Core.Keys;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Tenancy;
@@ -40,6 +41,8 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
     public DbSet<Session> Sessions => Set<Session>();
 
     public DbSet<ActionToken> ActionTokens => Set<ActionToken>();
+
+    public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
     /// <summary>The tenant the query filters and the connection's row-level security setting use. None matches no row.</summary>
     internal Guid? CurrentTenantId => tenantContext.Current?.Id;
@@ -126,6 +129,24 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
             token.Property(t => t.ClientId).HasMaxLength(100);
             token.HasIndex(t => new { t.TenantId, t.TokenHash }).IsUnique();
             token.HasIndex(t => new { t.TenantId, t.UserId });
+        });
+
+        // Append-only (ADR-0006): no foreign key to users or clients, whose deletion would otherwise reach the events. The migration
+        // adds the triggers that refuse updates and deletes.
+        builder.Entity<AuditEvent>(audit =>
+        {
+            audit.ToTable("audit_events");
+            audit.Property(e => e.Action).HasMaxLength(64);
+            audit.Property(e => e.Outcome).HasMaxLength(16);
+            audit.Property(e => e.Reason).HasMaxLength(64);
+            audit.Property(e => e.ActorType).HasMaxLength(16);
+            audit.Property(e => e.ActorId).HasMaxLength(100);
+            audit.Property(e => e.SubjectType).HasMaxLength(16);
+            audit.Property(e => e.SubjectId).HasMaxLength(200);
+            audit.Property(e => e.ClientId).HasMaxLength(100);
+            audit.Property(e => e.Data).HasColumnType("jsonb");
+            audit.HasIndex(e => new { e.TenantId, e.Id });
+            audit.HasIndex(e => new { e.TenantId, e.SubjectType, e.SubjectId, e.Id });
         });
 
         foreach (var entityType in builder.Model.GetEntityTypes().Where(type => typeof(ITenantOwned).IsAssignableFrom(type.ClrType)).ToList())

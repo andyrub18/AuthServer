@@ -1,4 +1,5 @@
 using AuthServer.Core.ActionTokens;
+using AuthServer.Core.Audit;
 using AuthServer.Core.Keys;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Tenancy;
@@ -40,6 +41,7 @@ public static class AuthServerEntityFrameworkCoreExtensions
         services.TryAddScoped<ITenantStore, TenantStore>();
         services.TryAddScoped<ISigningKeyStore, SigningKeyStore>();
         services.TryAddScoped<ISessionStore, SessionStore>();
+        services.TryAddScoped<IAuditStore, AuditStore>();
         services.TryAddScoped<IActionTokenStore, ActionTokenStore>();
         services.AddHostedService<DatabaseRoleCheck>();
 

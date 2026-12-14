@@ -41,7 +41,7 @@ public sealed class IndexModel(UserManager<User> userManager, SessionService ses
         if (await userManager.FindByIdAsync(userId.ToString()) is not { } user)
             return NotFound();
 
-        await sessions.EndAllAsync(user, cancellationToken);
+        await sessions.EndAllAsync(user, SessionEndCauses.Administrator, cancellationToken);
         return RedirectToPage();
     }
 

@@ -1,6 +1,8 @@
+using System.Globalization;
 using AuthServer.AspNetCore.Identity;
 using AuthServer.AspNetCore.Tenancy;
 using AuthServer.Core.ActionTokens;
+using AuthServer.Core.Audit;
 using AuthServer.Core.Clients;
 using AuthServer.Core.Email;
 using AuthServer.Core.Sessions;
@@ -39,6 +41,8 @@ internal static class AdminApiEndpoints
         users.MapGet("{id:guid}/sessions", ListSessionsAsync).RequireAuthorization(AuthServerDefaults.AdminUsersReadPolicy);
         users.MapPost("{id:guid}/sessions/end", EndSessionsAsync).RequireAuthorization(AuthServerDefaults.AdminUsersManagePolicy);
         users.MapPost("{id:guid}/action-email", SendActionEmailAsync).RequireAuthorization(AuthServerDefaults.AdminUsersManagePolicy);
+
+        api.MapGet("audit-events", ListAuditEventsAsync).RequireAuthorization(AuthServerDefaults.AdminAuditReadPolicy);
     }
 
     private static async Task<IResult> CreateUserAsync(
@@ -139,7 +143,7 @@ internal static class AdminApiEndpoints
         if (user.IsAdministrator)
             return UserProtected();
 
-        var ended = await sessions.EndAllAsync(user, cancellationToken);
+        var ended = await sessions.EndAllAsync(user, SessionEndCauses.Administrator, cancellationToken);
         AdminApiLog.SessionsEnded(Logger(context), Caller(context), ended, user.Id);
         return Results.NoContent();
     }
@@ -199,6 +203,57 @@ internal static class AdminApiEndpoints
 
         AdminApiLog.ActionEmailSent(Logger(context), Caller(context), purpose, user.Id);
         return Results.NoContent();
+    }
+
+    // The tenant's audit events, newest first (ADR-0006). The query is read here, not bound, so a malformed value gets a problem with
+    // its code like every other mistake.
+    private static async Task<IResult> ListAuditEventsAsync(HttpContext context, [FromServices] AuditService audit, CancellationToken cancellationToken)
+    {
+        var query = context.Request.Query;
+        var errors = new List<string>();
+
+        Guid? cursor = null;
+        if (query["cursor"].ToString() is { Length: > 0 } cursorText)
+        {
+            if (Guid.TryParse(cursorText, out var value))
+                cursor = value;
+            else
+                errors.Add("'cursor' must be the 'next' of a previous page.");
+        }
+
+        Guid? userId = null;
+        if (query["userId"].ToString() is { Length: > 0 } userText)
+        {
+            if (Guid.TryParse(userText, out var value))
+                userId = value;
+            else
+                errors.Add("'userId' must be a user's id.");
+        }
+
+        var action = query["action"].ToString() is { Length: > 0 } actionText ? actionText : null;
+        if (action is not null && !AuditActions.All.Contains(action))
+            errors.Add("'action' must be one of the audit actions.");
+
+        DateTimeOffset? since = null;
+        if (query["since"].ToString() is { Length: > 0 } sinceText)
+        {
+            if (DateTimeOffset.TryParse(sinceText, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var value))
+                since = value;
+            else
+                errors.Add("'since' must be a date and time, as ISO 8601.");
+        }
+
+        var limit = AuditService.DefaultPageSize;
+        if (query["limit"].ToString() is { Length: > 0 } limitText
+            && (!int.TryParse(limitText, NumberStyles.None, CultureInfo.InvariantCulture, out limit) || limit is < 1 or > AuditService.MaxPageSize))
+            errors.Add($"'limit' must be between 1 and {AuditService.MaxPageSize}.");
+
+        if (errors.Count > 0)
+            return AdminApiResults.Invalid(errors);
+
+        var page = await audit.ListAsync(
+            new AuditQuery(cursor, userId is { } id ? AuditSubject.User(id) : null, action, since, limit), cancellationToken);
+        return AdminApiResults.Ok(new AuditPageResponse([.. page.Items.Select(AuditEventResponse.From)], page.Next));
     }
 
     private static IResult UserNotFound() => AdminApiResults.NotFound("user.not_found", "No user has this id in this tenant.");

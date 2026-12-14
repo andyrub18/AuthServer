@@ -11,7 +11,7 @@
 
 <table>
     <thead>
-    <tr><th>Email</th><th>Name</th><th>Status</th><th>Email confirmed</th><th>Locked out</th><th>Administrator</th><th>Sessions</th></tr>
+    <tr><th>Email</th><th>Name</th><th>Status</th><th>Email confirmed</th><th>Locked out</th><th>Administrator</th><th>Sessions</th><th></th></tr>
     </thead>
     <tbody>
     @foreach (var user in Model.Users)
@@ -29,6 +29,7 @@
                     <button type="submit" class="link">Sign out everywhere</button>
                 </form>
             </td>
+            <td><a asp-page="/Admin/Audit/Index" asp-route-userId="@user.Id">Audit</a></td>
         </tr>
     }
     </tbody>

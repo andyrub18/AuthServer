@@ -1,3 +1,4 @@
+using AuthServer.Core.Audit;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Users;
 
@@ -42,6 +43,38 @@ internal sealed record SessionResponse(
 
 /// <summary>A list, in an object so it can gain paging members later without breaking anyone.</summary>
 internal sealed record ItemsResponse<T>(IReadOnlyList<T> Items);
+
+/// <summary>An audit event (ADR-0006): ids and codes, never a name or an email address.</summary>
+internal sealed record AuditEventResponse(
+    Guid Id,
+    DateTimeOffset OccurredAt,
+    string Action,
+    string Outcome,
+    string? Reason,
+    AuditPartyResponse Actor,
+    AuditPartyResponse? Subject,
+    string? ClientId,
+    string? IpAddress,
+    IReadOnlyDictionary<string, string> Data)
+{
+    public static AuditEventResponse From(AuditEvent auditEvent) => new(
+        auditEvent.Id,
+        auditEvent.OccurredAt,
+        auditEvent.Action,
+        auditEvent.Outcome,
+        auditEvent.Reason,
+        new AuditPartyResponse(auditEvent.ActorType, auditEvent.ActorId),
+        auditEvent is { SubjectType: { } type, SubjectId: { } id } ? new AuditPartyResponse(type, id) : null,
+        auditEvent.ClientId,
+        auditEvent.IpAddress?.ToString(),
+        AuditService.DataOf(auditEvent));
+}
+
+/// <summary>Who acted, or what was acted on: a type (<c>user</c>, <c>client</c>…) and an id.</summary>
+internal sealed record AuditPartyResponse(string Type, string? Id);
+
+/// <param name="Next">The <c>cursor</c> for the next page; null on the last one.</param>
+internal sealed record AuditPageResponse(IReadOnlyList<AuditEventResponse> Items, Guid? Next);
 
 /// <param name="Actions">What the link does: <c>verify_email</c>, <c>set_password</c>, or both (an invitation).</param>
 /// <param name="ClientId">The app to offer going back to afterwards.</param>

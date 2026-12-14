@@ -1,9 +1,13 @@
+using System.Linq.Expressions;
 using AuthServer.Core;
 using AuthServer.Core.ApiScopes;
+using AuthServer.Core.Audit;
 using AuthServer.Core.Clients;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
+using AuthServer.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using OpenIddict.Abstractions;
 
@@ -24,11 +28,11 @@ public static class TestData
 
     public static string Unique(string prefix) => $"{prefix}-{Guid.NewGuid():N}";
 
+    /// <summary>A new tenant, created in the operators' tenant as the console does.</summary>
     public static async Task<TestTenant> CreateTenantAsync(this AuthServerFactory factory, SignUpMode signUp = SignUpMode.Closed)
     {
-        await using var scope = factory.Services.CreateAsyncScope();
-        var result = await scope.ServiceProvider.GetRequiredService<TenantService>().CreateAsync(
-            new TenantInput($"t{Guid.NewGuid():N}"[..20], "Test tenant", signUp), Cancellation);
+        var result = await factory.UseAsync<TenantService, AdminResult<Tenant>>(factory.System, tenants =>
+            tenants.CreateAsync(new TenantInput($"t{Guid.NewGuid():N}"[..20], "Test tenant", signUp), Cancellation));
         Assert.True(result.Succeeded, string.Join(" ", result.Errors));
         return new TestTenant(result.Value!.Id, result.Value.Slug);
     }
@@ -153,6 +157,15 @@ public static class TestData
                 statuses.Add(await tokens.GetStatusAsync(token, Cancellation));
             return statuses;
         });
+
+    /// <summary>The audit events of <paramref name="tenant"/> that match <paramref name="filter"/>, in no particular order.</summary>
+    public static Task<List<AuditEvent>> AuditEventsAsync(
+        this AuthServerFactory factory, TestTenant tenant, Expression<Func<AuditEvent, bool>> filter) =>
+        factory.UseAsync<AuthServerDbContext, List<AuditEvent>>(tenant, db => db.AuditEvents.AsNoTracking().Where(filter).ToListAsync(Cancellation));
+
+    /// <summary>The audit events about <paramref name="subject"/> in <paramref name="tenant"/>, in no particular order.</summary>
+    public static Task<List<AuditEvent>> AuditEventsAboutAsync(this AuthServerFactory factory, TestTenant tenant, AuditSubject subject) =>
+        factory.AuditEventsAsync(tenant, e => e.SubjectType == subject.Type && e.SubjectId == subject.Id);
 
     /// <summary>Runs <paramref name="action"/> with a service from a fresh scope of the server's container, inside <paramref name="tenant"/>.</summary>
     public static async Task<TResult> UseAsync<TService, TResult>(this AuthServerFactory factory, TestTenant tenant, Func<TService, Task<TResult>> action)

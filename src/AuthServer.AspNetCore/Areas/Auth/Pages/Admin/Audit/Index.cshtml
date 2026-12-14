@@ -1,0 +1,50 @@
+@page
+@model AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Audit.IndexModel
+@{
+    ViewData["Title"] = "Audit";
+}
+
+<div class="toolbar">
+    <h1>Audit</h1>
+</div>
+
+@if (Model.UserId is { } userId)
+{
+    <p>
+        Events about @(Model.UserEmail ?? userId.ToString()).
+        <a asp-page="./Index" asp-route-userId="">Show every event</a>
+    </p>
+}
+
+@if (Model.Events.Count == 0)
+{
+    <p class="muted">No events.</p>
+}
+else
+{
+    <table>
+        <thead>
+        <tr><th>Time (UTC)</th><th>Action</th><th>Outcome</th><th>By</th><th>About</th><th>Client</th><th>IP address</th><th>Details</th></tr>
+        </thead>
+        <tbody>
+        @foreach (var e in Model.Events)
+        {
+            <tr>
+                <td>@e.OccurredAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)</td>
+                <td><code>@e.Action</code></td>
+                <td>@(e.Reason is null ? "success" : $"failure: {e.Reason}")</td>
+                <td><partial name="_AuditParty" model="e.Actor" /></td>
+                <td>@if (e.Subject is { } subject) { <partial name="_AuditParty" model="subject" /> }</td>
+                <td>@e.ClientId</td>
+                <td>@e.IpAddress</td>
+                <td>@string.Join(", ", e.Data.Select(pair => $"{pair.Key}: {pair.Value}"))</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@if (Model.Next is { } next)
+{
+    <p><a asp-page="./Index" asp-route-userId="@Model.UserId" asp-route-before="@next">Older events</a></p>
+}

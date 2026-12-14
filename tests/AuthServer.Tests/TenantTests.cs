@@ -1,4 +1,5 @@
 using AuthServer.AspNetCore.Tenancy;
+using AuthServer.Core.Audit;
 using AuthServer.Core.Tenancy;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
@@ -43,7 +44,7 @@ public sealed class TenantTests
     [Fact]
     public async Task Two_tenants_cannot_share_a_slug()
     {
-        var service = new TenantService(new FakeTenantStore(), TimeProvider.System);
+        var service = Service(new FakeTenantStore());
         await service.CreateAsync(new TenantInput("acme", "Acme", SignUpMode.Closed), Cancellation);
 
         var duplicate = await service.CreateAsync(new TenantInput("acme", "Another Acme", SignUpMode.Closed), Cancellation);
@@ -56,7 +57,7 @@ public sealed class TenantTests
     [InlineData(TenantStatus.Active, SignUpMode.Open)]
     public async Task The_system_tenant_cannot_be_suspended_or_opened_to_sign_up(TenantStatus status, SignUpMode signUp)
     {
-        var service = new TenantService(new FakeTenantStore(), TimeProvider.System);
+        var service = Service(new FakeTenantStore());
         var system = await service.EnsureSystemTenantAsync(Cancellation);
 
         var result = await service.UpdateAsync(system.Id, new TenantUpdate("Operators", signUp, status), Cancellation);
@@ -69,7 +70,7 @@ public sealed class TenantTests
     [Fact]
     public async Task The_system_tenant_is_created_once()
     {
-        var service = new TenantService(new FakeTenantStore(), TimeProvider.System);
+        var service = Service(new FakeTenantStore());
 
         var first = await service.EnsureSystemTenantAsync(Cancellation);
         var second = await service.EnsureSystemTenantAsync(Cancellation);
@@ -97,7 +98,7 @@ public sealed class TenantTests
     [Fact]
     public async Task Undefined_sign_up_modes_and_statuses_are_refused()
     {
-        var service = new TenantService(new FakeTenantStore(), TimeProvider.System);
+        var service = Service(new FakeTenantStore());
         var created = await service.CreateAsync(new TenantInput("acme", "Acme", (SignUpMode)7), Cancellation);
         Assert.Equal(["Unknown sign-up mode."], created.Errors);
 
@@ -195,6 +196,50 @@ public sealed class TenantTests
         context.Request.PathBase = new PathString(pathBase);
         context.Request.Path = new PathString(path);
         return (context, new TenantContext());
+    }
+
+    [Fact]
+    public async Task Tenants_are_created_and_changed_only_in_the_operators_tenant()
+    {
+        var acme = new TenantContext();
+        acme.Use(new CurrentTenant(Guid.NewGuid(), "acme", "Acme", SignUpMode.Closed));
+
+        foreach (var context in new[] { new TenantContext(), acme })
+        {
+            var service = new TenantService(new FakeTenantStore(), context, new FakeAudit().Service, TimeProvider.System);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                service.CreateAsync(new TenantInput("other", "Other", SignUpMode.Closed), Cancellation));
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                service.UpdateAsync(Guid.NewGuid(), new TenantUpdate("Other", SignUpMode.Closed, TenantStatus.Active), Cancellation));
+        }
+    }
+
+    [Fact]
+    public async Task Creating_and_changing_a_tenant_is_recorded()
+    {
+        var audit = new FakeAudit();
+        var service = Service(new FakeTenantStore(), audit);
+
+        var created = await service.CreateAsync(new TenantInput("acme", "Acme", SignUpMode.Closed), Cancellation);
+        await service.UpdateAsync(created.Value!.Id, new TenantUpdate("Acme", SignUpMode.Closed, TenantStatus.Suspended), Cancellation);
+
+        Assert.Collection(
+            audit.Events,
+            e => Assert.Equal((AuditActions.TenantCreated, AuditSubjectTypes.Tenant, created.Value.Id.ToString()), (e.Action, e.SubjectType, e.SubjectId)),
+            e =>
+            {
+                Assert.Equal((AuditActions.TenantUpdated, created.Value.Id.ToString()), (e.Action, e.SubjectId));
+                Assert.Equal("suspended", AuditService.DataOf(e)["status"]);
+            });
+    }
+
+    // In the operators' tenant, as the console's tenant pages are.
+    private static TenantService Service(FakeTenantStore store, FakeAudit? audit = null)
+    {
+        var context = new TenantContext();
+        context.Use(new CurrentTenant(Guid.NewGuid(), Tenant.SystemSlug, "Operators", SignUpMode.Closed));
+        return new TenantService(store, context, (audit ?? new FakeAudit()).Service, TimeProvider.System);
     }
 
     private static FakeTenantStore AcmeStore()
