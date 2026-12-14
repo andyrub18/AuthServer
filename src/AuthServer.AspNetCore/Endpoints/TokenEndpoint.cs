@@ -24,6 +24,8 @@ internal static class TokenEndpoint
         HttpContext context,
         UserManager<User> userManager,
         AuthServerSignInManager signInManager,
+        IOpenIddictApplicationManager applicationManager,
+        IOpenIddictAuthorizationManager authorizationManager,
         IOpenIddictScopeManager scopeManager)
     {
         var request = context.GetOpenIddictServerRequest()
@@ -46,6 +48,14 @@ internal static class TokenEndpoint
         // A password change or "sign out everywhere" rotates the security stamp; tokens issued before it stop working.
         if (principal.GetClaim(UserClaims.SecurityStamp) != await userManager.GetSecurityStampAsync(user))
             return OpenIddictResults.Forbid(Errors.InvalidGrant, "The token is no longer valid.");
+
+        // An external-consent client's grants last only while the user's consent does: withdrawing it ends them (ADR-0005).
+        var application = await applicationManager.FindByClientIdAsync(request.ClientId!, context.RequestAborted)
+            ?? throw new InvalidOperationException("The client application cannot be found.");
+        if (await applicationManager.GetConsentTypeAsync(application, context.RequestAborted) is ConsentTypes.External
+            && !await ExternalConsent.IsRecordedAsync(authorizationManager, await userManager.GetUserIdAsync(user),
+                (await applicationManager.GetIdAsync(application, context.RequestAborted))!, principal.GetScopes(), context.RequestAborted))
+            return OpenIddictResults.Forbid(Errors.InvalidGrant, "The user's consent for this client was withdrawn.");
 
         var identity = new ClaimsIdentity(principal.Claims, TokenValidationParameters.DefaultAuthenticationType, Claims.Name, Claims.Role);
         await UserClaims.SetAsync(identity, user, userManager);

@@ -78,7 +78,7 @@ What it needs from an identity provider, and the generic feature that meets each
 | **External login** | A link from a user to an account at an upstream identity provider (issuer and subject) |
 | **Session** | A user's signed-in state on one browser, kept on the server so it can be listed and ended |
 | **Action token** | A single-use link sent by email: an invitation, an email check, a password reset |
-| **Client** | An app registered in a tenant: web (confidential), SPA or native (public), or service (machine) |
+| **Client** | An app registered in a tenant: web (confidential), SPA or native (public), service (machine), or API (a resource server that introspects the tokens sent to it) |
 | **API scope** | Access to an API, requested by clients, carried in access tokens with the API as audience |
 | **Identity provider connection** | A tenant's link to an upstream identity provider: OpenID Connect, SAML or LDAP |
 | **Audit event** | A record of a security or administration action, in its tenant |
@@ -146,7 +146,7 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Protocol | Signed JWT access tokens (not encrypted), audience from API scopes | Done |
 | Protocol | `prompt=none`, `prompt=login`, `max_age` with `auth_time` | Done |
 | Protocol | Client credentials, for service clients | Done ([ADR-0004](adr/0004-admin-api-and-service-clients.md)) |
-| Protocol | Token revocation (RFC 7009), introspection (RFC 7662) | Step 3 |
+| Protocol | Token revocation (RFC 7009), introspection (RFC 7662) by API clients | Done ([ADR-0005](adr/0005-token-revocation-and-introspection.md)) |
 | Protocol | Issuer per tenant, at `/t/<tenant>` | Done |
 | Protocol | Device authorization grant, back-channel logout, pushed authorization requests, token exchange | Later, where OpenIddict supports it |
 | Accounts | Password sign-in, lockout, email confirmation, the same answer for every failure | Done |
@@ -204,7 +204,7 @@ administrators. The rest of the table is still a proposal.
 | `POST /users/{id}/disable`, `/enable` | Disable: ends sessions, revokes tokens, voids pending links. Enable undoes the status only | `admin.users.manage` |
 | `DELETE /users/{id}` | Erase the user; the id stays taken, so a given id never brings back their `sub` | `admin.users.manage` |
 | `POST /users/{id}/action-email` | Send a link: `verify_email`, `set_password` (an invitation is both), with the client to return to and a lifetime. Voids earlier links for the same actions | `admin.users.manage` |
-| `GET /users/{id}/sessions`, `POST /users/{id}/sessions/end` | List and end sessions, revoking refresh tokens | `admin.users.read`, `admin.users.manage` |
+| `GET /users/{id}/sessions`, `POST /users/{id}/sessions/end` | List and end sessions, revoking the user's tokens | `admin.users.read`, `admin.users.manage` |
 | `GET/POST/PATCH/DELETE /clients…`, `POST /clients/{id}/secret` | Manage clients, rotate a secret (shown once) | `admin.clients.manage` |
 | `GET/POST/PATCH/DELETE /scopes…` | Manage API scopes | `admin.clients.manage` |
 | `GET/PATCH /tenant` | The caller's tenant: settings, branding, languages | `admin.tenant.manage` |
@@ -224,7 +224,7 @@ The order, agreed on 2026-12-12: skeleton, tenancy, admin API, localization and 
 | --- | --- | --- |
 | 1 | **Skeleton** on .NET 10 and OpenIddict 7: the four projects, code flow, sessions, admin pages, tests | Done: 33 tests pass |
 | 2 | **Tenancy:** a spike on M1–M3, then an ADR, then tenants, the system tenant, the issuer and signing keys per tenant, `tenant_id` and row-level security on every table, uniqueness per tenant, sign-up setting. The Initial migration is rebuilt (no production data yet) | Done ([ADR-0001](adr/0001-tenancy-model.md), accepted 2026-12-12): 114 tests pass, including two tenants' users, clients, codes, refresh tokens and sessions refused across the boundary, and row-level security checked in SQL |
-| 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators. In progress: server-side sessions and stored action tokens are done ([ADR-0002](adr/0002-server-side-sessions.md), [ADR-0003](adr/0003-stored-action-tokens.md)); service clients, client credentials, the admin API's users endpoints and invitations are built ([ADR-0004](adr/0004-admin-api-and-service-clients.md)) | SGC's port contract passes against AuthServer |
+| 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators. In progress: server-side sessions and stored action tokens are done ([ADR-0002](adr/0002-server-side-sessions.md), [ADR-0003](adr/0003-stored-action-tokens.md)); service clients, client credentials, the admin API's users endpoints and invitations are built ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); revocation and introspection, with API clients, are built ([ADR-0005](adr/0005-token-revocation-and-introspection.md)) | SGC's port contract passes against AuthServer |
 | 4 | **Localization and branding:** resources for pages and emails in fr, ht, en; tenant languages; per-tenant branding; tenants' own email templates (an ADR first: the template engine must be sandboxed, since tenants write the text) | An invitation in Creole, in the tenant's look |
 | 5 | **MFA and hardening:** TOTP, recovery codes, passkeys, MFA policy, password policy, rate limiting | A tenant that requires MFA can't be entered without it |
 | 6 | **Upstream OpenID Connect** per tenant: Entra ID, Google, generic; routing by email domain; linking rules | A tenant's users sign in with their Entra ID accounts |
@@ -258,11 +258,16 @@ Still open:
 ## Follow-ups
 
 - The OpenID Foundation's conformance suite was planned from step 2 on and isn't set up yet. It needs a reachable test deployment.
-- ADR-0004's follow-ups: the rest of the admin API (section 7), revocation and introspection, audit events, the contract suite, "forgot
-  password" requiring `PublicOrigin`, and the console's disable, enable and resend.
+- ADR-0004's follow-ups: the rest of the admin API (section 7), audit events, the contract suite, "forgot password" requiring
+  `PublicOrigin`, and the console's disable, enable and resend.
+- ADR-0005's follow-ups: the admin API's client endpoints create API clients too; rate limiting on revocation and introspection
+  (step 5); the contract suite checks both; an index on tokens' and authorizations' subject if ending a user's sessions gets slow.
+- Under the `profile` scope alone, tokens and userinfo carry the user's email address: `preferred_username` is the user name,
+  which is the email, and `name` falls back to the email when the user has no full name. Decide what `profile` should reveal
+  without the `email` scope (found while reviewing ADR-0005, 2026-12-14).
 - ADR-0001's other follow-ups: key rotation, a host name per tenant, Identity's `user_logins` key made per tenant before step 6,
   and optionally a separate migrations role.
-- Sweeps for expired sessions, spent action tokens and OpenIddict's old tokens. Under row-level security each runs tenant by tenant
+- Sweeps for expired sessions, spent action tokens, and OpenIddict's old and revoked tokens and authorizations. Under row-level security each runs tenant by tenant
   (ADR-0002, ADR-0003).
 - Embedding: `AddIdentityCore` configures the app-wide `IdentityOptions` (password rules, lockout, confirmed email). A host app that
   uses Identity itself shares them. The security stamp validators and their options are no longer shared (ADR-0002).

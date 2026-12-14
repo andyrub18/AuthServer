@@ -39,11 +39,13 @@
             <span class="hint">
                 Public: browser, mobile and desktop apps (no secret). Confidential: server-side apps, which get a secret.
                 Service: a back end with no user, which gets a secret and calls APIs or the admin API (no redirect URIs).
+                API: a product's API, which checks the tokens sent to it at the introspection endpoint with a secret. Its client id is
+                the API an API scope names, so create that scope first.
             </span>
 
             <label asp-for="Input.RedirectUris">Redirect URIs</label>
             <textarea asp-for="Input.RedirectUris" placeholder="https://app.example.com/signin-oidc"></textarea>
-            <span class="hint">One per line. Required, except for service clients.</span>
+            <span class="hint">One per line. Required, except for service and API clients.</span>
             <span asp-validation-for="Input.RedirectUris" class="field-error"></span>
 
             <label asp-for="Input.PostLogoutRedirectUris">Post-logout redirect URIs</label>

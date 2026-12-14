@@ -13,6 +13,12 @@ public enum ClientType
     /// (ADR-0004). It has no redirect URIs and never signs a user in.
     /// </summary>
     Service,
+
+    /// <summary>
+    /// A product's API (a resource server): checks the access tokens sent to it at the introspection endpoint, with its secret
+    /// (ADR-0005). Its client id is the audience it serves, which one of the tenant's API scopes names. It gets no tokens.
+    /// </summary>
+    Api,
 }
 
 /// <param name="ApiScopes">The scopes the client may ask for beyond openid, email, profile and offline_access. A service client may
@@ -47,7 +53,7 @@ public sealed record ClientDetails(
     IReadOnlyList<string> ApiScopes,
     string? HomeUri);
 
-/// <param name="ClientSecret">Set for confidential and service clients. It is shown once and stored hashed.</param>
+/// <param name="ClientSecret">Set for confidential, service and API clients. It is shown once and stored hashed.</param>
 public sealed record CreatedClient(string Id, string ClientId, string? ClientSecret);
 
 /// <summary>Where a person goes back to after following an emailed link: a client's redirect URI or home URL.</summary>

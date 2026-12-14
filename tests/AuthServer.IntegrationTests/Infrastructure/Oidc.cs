@@ -1,5 +1,6 @@
 using System.Buffers.Text;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -82,13 +83,31 @@ public static class Oidc
         return parameters["code"].ToString();
     }
 
-    public static Task<HttpResponseMessage> PostTokenRequestAsync(HttpClient http, TestClient client, params IEnumerable<(string Name, string Value)> fields)
+    public static Task<HttpResponseMessage> PostTokenRequestAsync(HttpClient http, TestClient client, params IEnumerable<(string Name, string Value)> fields) =>
+        PostAsClientAsync(http, client, "connect/token", fields);
+
+    /// <summary>Posts a form to one of the tenant's endpoints as <paramref name="client"/>: its id, and its secret when it has one.</summary>
+    public static Task<HttpResponseMessage> PostAsClientAsync(
+        HttpClient http, TestClient client, string endpoint, params IEnumerable<(string Name, string Value)> fields)
     {
         var form = fields.Append((Name: "client_id", Value: client.ClientId));
         if (client.Secret is not null)
             form = form.Append((Name: "client_secret", Value: client.Secret));
 
-        return http.PostAsync(client.Tenant.Url("connect/token"), new FormUrlEncodedContent(form.Select(field => KeyValuePair.Create(field.Name, field.Value))), Cancellation);
+        return http.PostAsync(client.Tenant.Url(endpoint), new FormUrlEncodedContent(form.Select(field => KeyValuePair.Create(field.Name, field.Value))), Cancellation);
+    }
+
+    /// <summary>Revokes <paramref name="token"/> as <paramref name="client"/> (RFC 7009).</summary>
+    public static Task<HttpResponseMessage> RevokeAsync(HttpClient http, TestClient client, string token) =>
+        PostAsClientAsync(http, client, "connect/revoke", ("token", token));
+
+    /// <summary>What the introspection endpoint says of <paramref name="token"/> to <paramref name="api"/> (RFC 7662).</summary>
+    public static async Task<JsonElement> IntrospectAsync(HttpClient http, TestClient api, string token)
+    {
+        using var response = await PostAsClientAsync(http, api, "connect/introspect", ("token", token));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Cancellation));
+        return document.RootElement.Clone();
     }
 
     public static async Task<TokenSet> RedeemCodeAsync(HttpClient http, TestClient client, string code, Pkce pkce) =>
@@ -99,8 +118,18 @@ public static class Oidc
         await ReadTokensAsync(await PostTokenRequestAsync(http, client, ("grant_type", "refresh_token"), ("refresh_token", refreshToken)));
 
     /// <summary>A service client's own access token, through the client credentials grant.</summary>
-    public static async Task<string> ClientCredentialsAsync(HttpClient http, TestClient client, string scope) =>
-        (await ReadTokensAsync(await PostTokenRequestAsync(http, client, ("grant_type", "client_credentials"), ("scope", scope)))).AccessToken;
+    public static async Task<string> ClientCredentialsAsync(HttpClient http, TestClient client, string? scope) =>
+        (await ReadTokensAsync(await PostTokenRequestAsync(http, client,
+            scope is null ? [("grant_type", "client_credentials")] : [("grant_type", "client_credentials"), ("scope", scope)]))).AccessToken;
+
+    /// <summary>The status of a userinfo call with <paramref name="accessToken"/>: the server checks the token's entry, so a revoked one fails.</summary>
+    public static async Task<HttpStatusCode> UserInfoStatusAsync(HttpClient http, TestTenant tenant, string accessToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, tenant.Url("connect/userinfo"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await http.SendAsync(request, Cancellation);
+        return response.StatusCode;
+    }
 
     /// <summary>Validates a token the way an app configured for <paramref name="tenant"/> would: issuer, audience and signature from its discovery document.</summary>
     public static async Task<JsonWebToken> ValidateAsync(HttpClient http, TestTenant tenant, string token, string audience)

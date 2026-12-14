@@ -6,15 +6,20 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace AuthServer.Core.Clients;
 
-/// <summary>Creates and edits the applications that sign users in through this server, and the service clients that call its APIs.</summary>
-public sealed class ClientService(IOpenIddictApplicationManager applications)
+/// <summary>
+/// Creates and edits the applications that sign users in through this server, the service clients that call APIs, and the APIs that
+/// check tokens.
+/// </summary>
+public sealed class ClientService(IOpenIddictApplicationManager applications, IOpenIddictScopeManager scopes)
 {
     // Clients that sign users in may ask for the standard identity scopes; API scopes are granted one by one.
+    // They revoke their own tokens, as when a user signs out (ADR-0005).
     private static readonly string[] SignInPermissions =
     [
         Permissions.Endpoints.Authorization,
         Permissions.Endpoints.Token,
         Permissions.Endpoints.EndSession,
+        Permissions.Endpoints.Revocation,
         Permissions.GrantTypes.AuthorizationCode,
         Permissions.GrantTypes.RefreshToken,
         Permissions.ResponseTypes.Code,
@@ -22,11 +27,18 @@ public sealed class ClientService(IOpenIddictApplicationManager applications)
         Permissions.Scopes.Profile,
     ];
 
-    // A service client only gets tokens for itself, with its secret.
+    // A service client only gets tokens for itself, with its secret, and may give them back.
     private static readonly string[] ServicePermissions =
     [
         Permissions.Endpoints.Token,
+        Permissions.Endpoints.Revocation,
         Permissions.GrantTypes.ClientCredentials,
+    ];
+
+    // An API only checks the access tokens sent to it (ADR-0005).
+    private static readonly string[] ApiPermissions =
+    [
+        Permissions.Endpoints.Introspection,
     ];
 
     // Stored in the application's custom properties: OpenIddict has no field for it.
@@ -83,7 +95,7 @@ public sealed class ClientService(IOpenIddictApplicationManager applications)
 
         var descriptor = new OpenIddictApplicationDescriptor();
         await applications.PopulateAsync(descriptor, application, cancellationToken);
-        if (ToClientType(descriptor) is ClientType.Service)
+        if (ToClientType(descriptor) is ClientType.Service or ClientType.Api)
             return null;
 
         var uri = redirectUri;
@@ -100,6 +112,8 @@ public sealed class ClientService(IOpenIddictApplicationManager applications)
     public async Task<AdminResult<CreatedClient>> CreateAsync(ClientInput input, CancellationToken cancellationToken = default)
     {
         var errors = Validate(input.Type, input.ClientId, input.RedirectUris, input.PostLogoutRedirectUris, input.ApiScopes, input.HomeUri);
+        if (errors.Count == 0 && input.Type is ClientType.Api && !await IsAudienceAsync(input.ClientId.Trim(), cancellationToken))
+            errors.Add($"An API client's id is the audience it checks tokens for: first create an API scope whose API is '{input.ClientId.Trim()}'.");
         if (errors.Count > 0)
             return AdminResult<CreatedClient>.Failure(errors);
 
@@ -184,6 +198,15 @@ public sealed class ClientService(IOpenIddictApplicationManager applications)
             if (!string.IsNullOrWhiteSpace(homeUri))
                 errors.Add("A service client signs no one in, so it has no home URL.");
         }
+        else if (type is ClientType.Api)
+        {
+            if (redirectUris.Count > 0 || postLogoutRedirectUris.Count > 0 || !string.IsNullOrWhiteSpace(homeUri))
+                errors.Add("An API client signs no one in, so it has no redirect URIs and no home URL.");
+            if (apiScopes.Count > 0)
+                errors.Add("An API client gets no tokens, so it asks for no scopes.");
+            if (string.Equals(clientId?.Trim(), AdminScopes.Audience, StringComparison.Ordinal))
+                errors.Add($"'{AdminScopes.Audience}' is the admin API: an API client can't use that id.");
+        }
         else
         {
             if (redirectUris.Count == 0)
@@ -228,7 +251,12 @@ public sealed class ClientService(IOpenIddictApplicationManager applications)
         descriptor.PostLogoutRedirectUris.UnionWith(postLogoutRedirectUris.Select(uri => new Uri(uri, UriKind.Absolute)));
 
         descriptor.Permissions.Clear();
-        descriptor.Permissions.UnionWith(type is ClientType.Service ? ServicePermissions : SignInPermissions);
+        descriptor.Permissions.UnionWith(type switch
+        {
+            ClientType.Service => ServicePermissions,
+            ClientType.Api => ApiPermissions,
+            _ => SignInPermissions,
+        });
         descriptor.Permissions.UnionWith(apiScopes.Select(scope => Permissions.Prefixes.Scope + scope));
 
         if (string.IsNullOrWhiteSpace(homeUri))
@@ -248,8 +276,18 @@ public sealed class ClientService(IOpenIddictApplicationManager applications)
 
     private static ClientType ToClientType(OpenIddictApplicationDescriptor descriptor) =>
         descriptor.Permissions.Contains(Permissions.GrantTypes.ClientCredentials) ? ClientType.Service
+        : descriptor.Permissions.Contains(Permissions.Endpoints.Introspection) ? ClientType.Api
         : descriptor.ClientType == ClientTypes.Confidential ? ClientType.Confidential
         : ClientType.Public;
+
+    // An API scope of this tenant names the audience (its resource): tokens are issued for it.
+    private async Task<bool> IsAudienceAsync(string audience, CancellationToken cancellationToken)
+    {
+        await foreach (var _ in scopes.FindByResourceAsync(audience, cancellationToken))
+            return true;
+
+        return false;
+    }
 
     private static string GenerateSecret() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
 

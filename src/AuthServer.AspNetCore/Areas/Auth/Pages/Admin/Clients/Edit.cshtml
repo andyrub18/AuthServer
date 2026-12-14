@@ -21,7 +21,7 @@
 
         <label asp-for="Input.RedirectUris">Redirect URIs</label>
         <textarea asp-for="Input.RedirectUris"></textarea>
-        <span class="hint">One per line. Required, except for service clients.</span>
+        <span class="hint">One per line. Required, except for service and API clients.</span>
         <span asp-validation-for="Input.RedirectUris" class="field-error"></span>
 
         <label asp-for="Input.PostLogoutRedirectUris">Post-logout redirect URIs</label>

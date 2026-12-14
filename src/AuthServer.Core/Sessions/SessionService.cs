@@ -1,6 +1,8 @@
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
+using OpenIddict.Abstractions;
+using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace AuthServer.Core.Sessions;
 
@@ -12,7 +14,12 @@ public sealed class SessionSettings
 
 /// <summary>Opens, checks and ends server-side sessions (ADR-0002).</summary>
 public sealed class SessionService(
-    ISessionStore sessions, UserManager<User> userManager, TimeProvider timeProvider, IOptions<SessionSettings> settings)
+    ISessionStore sessions,
+    UserManager<User> userManager,
+    IOpenIddictAuthorizationManager authorizations,
+    IOpenIddictTokenManager tokens,
+    TimeProvider timeProvider,
+    IOptions<SessionSettings> settings)
 {
     /// <summary>A live session's last-seen time and expiry are written at most this often.</summary>
     public static readonly TimeSpan TouchInterval = TimeSpan.FromMinutes(1);
@@ -67,8 +74,9 @@ public sealed class SessionService(
     public Task EndAsync(Guid sessionId, CancellationToken cancellationToken = default) => sessions.DeleteAsync(sessionId, cancellationToken);
 
     /// <summary>
-    /// Ends every session of the user, and rotates their security stamp so refresh tokens issued before stop working:
-    /// "sign out everywhere", or an administrator cutting a user off.
+    /// Ends every session of the user, rotates their security stamp so refresh tokens issued before stop working, and revokes their
+    /// grants and tokens so introspection and the admin API agree (ADR-0005): "sign out everywhere", a password set, or an administrator
+    /// cutting a user off.
     /// </summary>
     public async Task<int> EndAllAsync(User user, CancellationToken cancellationToken = default)
     {
@@ -78,7 +86,16 @@ public sealed class SessionService(
             throw new InvalidOperationException(
                 "The security stamp could not be rotated: " + string.Join(", ", result.Errors.Select(error => error.Code)));
 
-        return await sessions.DeleteForUserAsync(user.Id, cancellationToken);
+        var ended = await sessions.DeleteForUserAsync(user.Id, cancellationToken);
+
+        // The grants before the tokens: a token issued in between belongs to a revoked grant, which the server refuses anyway.
+        // Only sign-ins' ad-hoc grants: a permanent authorization records the user's consent to a client, which no session holds.
+        // Both scan the tenant's rows by subject (no index leads with it), as OpenIddict's own stores do. Not cancellable: once the
+        // sessions are gone, the tokens must follow, even if the caller has gone away.
+        var subject = user.Id.ToString();
+        await authorizations.RevokeAsync(subject, client: null, status: null, type: AuthorizationTypes.AdHoc, CancellationToken.None);
+        await tokens.RevokeBySubjectAsync(subject, CancellationToken.None);
+        return ended;
     }
 
     internal static bool IsLive(Session session, Guid userId, DateTimeOffset now) => session.UserId == userId && session.ExpiresAt > now;

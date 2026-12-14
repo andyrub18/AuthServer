@@ -80,7 +80,7 @@ public sealed class EditModel(ClientService clients, ScopeService scopes) : Page
         [Required]
         public string DisplayName { get; set; } = string.Empty;
 
-        // Checked by ClientService: a service client has none, the others at least one.
+        // Checked by ClientService: service and API clients have none, the others at least one.
         public string? RedirectUris { get; set; }
 
         public string? PostLogoutRedirectUris { get; set; }

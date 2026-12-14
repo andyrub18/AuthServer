@@ -49,10 +49,31 @@ public sealed class ClientValidationTests
     [InlineData(ClientType.Service, "0193f6a2-7c1e-7d4b-9a3f-2b6c8e1d4f50")]
     [InlineData(ClientType.Public, "{0193F6A2-7C1E-7D4B-9A3F-2B6C8E1D4F50}")]
     [InlineData(ClientType.Confidential, "0193f6a27c1e7d4b9a3f2b6c8e1d4f50")]
+    [InlineData(ClientType.Api, "0193f6a2-7c1e-7d4b-9a3f-2b6c8e1d4f50")]
     public void A_client_id_can_t_be_a_guid_so_a_service_s_subject_never_matches_a_user_s(ClientType type, string clientId) =>
         Assert.Equal(
             ["A client id can't be a GUID: users' ids are, and a client's id can be the subject of its tokens."],
             Validate(type, clientId: clientId));
+
+    [Fact]
+    public void An_api_client_needs_only_its_id() =>
+        Assert.Empty(Validate(ClientType.Api, clientId: "orders-api"));
+
+    [Fact]
+    public void An_api_client_signs_no_one_in_and_gets_no_tokens()
+    {
+        var errors = Validate(ClientType.Api, redirectUris: ["https://api.example/callback"], apiScopes: ["orders"], homeUri: "https://api.example/");
+
+        Assert.Equal(
+            ["An API client signs no one in, so it has no redirect URIs and no home URL.", "An API client gets no tokens, so it asks for no scopes."],
+            errors);
+    }
+
+    [Fact]
+    public void An_api_client_can_t_take_the_admin_api_s_name() =>
+        Assert.Equal(
+            [$"'{AdminScopes.Audience}' is the admin API: an API client can't use that id."],
+            Validate(ClientType.Api, clientId: AdminScopes.Audience));
 
     [Fact]
     public void Unknown_admin_scopes_are_refused() =>
@@ -82,7 +103,7 @@ public sealed class ClientValidationTests
         ClientService.Validate(
             type,
             clientId,
-            redirectUris ?? (type is ClientType.Service ? [] : ["https://app.example/callback"]),
+            redirectUris ?? (type is ClientType.Service or ClientType.Api ? [] : ["https://app.example/callback"]),
             postLogoutRedirectUris ?? [],
             apiScopes ?? [],
             homeUri);

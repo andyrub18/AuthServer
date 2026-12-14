@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Testcontainers.PostgreSql;
 
@@ -36,6 +37,9 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
 
     public CapturingEmailSender Emails { get; } = new();
 
+    /// <summary>Every log entry the server writes, for tests that check nothing personal reaches the logs.</summary>
+    public CapturingLoggerProvider Logs { get; } = new();
+
     /// <summary>A tenant with open sign-up, shared by the tests that don't need one of their own.</summary>
     public TestTenant Tenant { get; private set; } = null!;
 
@@ -62,11 +66,22 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
     }
 
     /// <summary>A client that keeps cookies and doesn't follow redirects, like a browser driven step by step.</summary>
-    public TestBrowser CreateBrowser()
+    public TestBrowser CreateBrowser() => CreateBrowser(this);
+
+    /// <summary>A browser for <paramref name="host"/>: this server or one made from it, such as <see cref="WithTraceLogging"/>.</summary>
+    public static TestBrowser CreateBrowser(WebApplicationFactory<Program> host)
     {
+        ArgumentNullException.ThrowIfNull(host);
         var cookies = new CookieContainer();
-        return new TestBrowser(CreateDefaultClient(new Uri("https://localhost"), new CookieContainerHandler(cookies)), cookies);
+        return new TestBrowser(host.CreateDefaultClient(new Uri("https://localhost"), new CookieContainerHandler(cookies)), cookies);
     }
+
+    /// <summary>
+    /// A second server on the same database, with OpenIddict logging at Trace (its most talkative level: tokens, payloads, claims) into
+    /// the same <see cref="Logs"/>. Its signing keys are its own: drive a whole flow through it, with <see cref="CreateBrowser(WebApplicationFactory{Program})"/>.
+    /// </summary>
+    public WebApplicationFactory<Program> WithTraceLogging() =>
+        WithWebHostBuilder(builder => builder.ConfigureLogging(logging => logging.AddFilter<CapturingLoggerProvider>("OpenIddict", LogLevel.Trace)));
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -77,6 +92,7 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
         builder.UseSetting("AuthServer:PublicOrigin", PublicOrigin);
         builder.UseSetting("AuthServer:Bootstrap:Email", AdminEmail);
         builder.UseSetting("AuthServer:Bootstrap:Password", AdminPassword);
+        builder.ConfigureLogging(logging => logging.AddProvider(Logs));
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IEmailSender>(Emails);
@@ -121,6 +137,35 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
     {
         await base.DisposeAsync();
         await _database.DisposeAsync();
+    }
+}
+
+/// <summary>Keeps each log entry's text, its structured values and its exception, at the levels the server's settings let through.</summary>
+public sealed class CapturingLoggerProvider : ILoggerProvider
+{
+    private readonly ConcurrentQueue<string> _entries = new();
+
+    public ILogger CreateLogger(string categoryName) => new Logger(categoryName, _entries);
+
+    public bool Contains(string text) => _entries.Any(entry => entry.Contains(text, StringComparison.OrdinalIgnoreCase));
+
+    public void Dispose()
+    {
+    }
+
+    private sealed class Logger(string category, ConcurrentQueue<string> entries) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            var values = state is IEnumerable<KeyValuePair<string, object?>> pairs
+                ? string.Join(" ", pairs.Select(pair => $"{pair.Key}={pair.Value}"))
+                : string.Empty;
+            entries.Enqueue($"{category}[{eventId.Id}]: {formatter(state, exception)} {values} {exception}");
+        }
     }
 }
 
