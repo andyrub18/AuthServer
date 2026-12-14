@@ -2,6 +2,7 @@ using AuthServer.AspNetCore;
 using AuthServer.AspNetCore.AdminApi;
 using AuthServer.AspNetCore.Endpoints;
 using AuthServer.AspNetCore.Tenancy;
+using AuthServer.Core.Audit;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Http;
@@ -77,6 +78,9 @@ public static class AuthServerApplicationExtensions
         };
 
         ThrowIfFailed(await userManager.CreateAsync(user, bootstrap.Password));
+
+        // Outside a request, the actor is the system (ADR-0006).
+        await provider.GetRequiredService<AuditService>().RecordAsync(new AuditRecord(AuditActions.UserCreated, AuditSubject.User(user.Id)));
 
         provider.GetRequiredService<ILoggerFactory>().CreateLogger("AuthServer.Bootstrap").LogWarning(
             "Created the bootstrap administrator {UserId} in the system tenant. Remove AuthServer:Bootstrap from the configuration.", user.Id);

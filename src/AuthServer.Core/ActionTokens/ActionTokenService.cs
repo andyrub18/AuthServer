@@ -1,3 +1,4 @@
+using AuthServer.Core.Audit;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Identity;
@@ -33,6 +34,7 @@ public sealed class ActionTokenService(
     IActionTokenStore tokens,
     UserManager<User> userManager,
     SessionService sessions,
+    AuditService audit,
     TimeProvider timeProvider,
     IOptions<ActionTokenSettings> settings)
 {
@@ -106,6 +108,8 @@ public sealed class ActionTokenService(
             ExpiresAt = now + lifetime,
         }, cancellationToken);
 
+        await audit.RecordAsync(new AuditRecord(AuditActions.UserLinkIssued, AuditSubject.User(user.Id), ClientId: options.ClientId,
+            Data: new Dictionary<string, string> { ["purpose"] = PurposeCode(purpose), ["actions"] = string.Join(' ', ActionsFor(purpose)) }));
         return secret;
     }
 
@@ -152,12 +156,14 @@ public sealed class ActionTokenService(
         if (!await tokens.MarkUsedAsync(pending.Token.Id, timeProvider.GetUtcNow(), cancellationToken))
             return AdminResult<ActionToken>.Failure(InvalidLinkError);
 
+        // Whoever holds the link acts as its user from here on (ADR-0006).
+        audit.Identify(AuditActor.User(pending.User.Id));
         foreach (var action in pending.Token.Actions)
         {
             var result = action switch
             {
-                UserActions.VerifyEmail => await VerifyEmailAsync(pending.User),
-                UserActions.SetPassword => await SetPasswordAsync(pending.User, newPassword!, cancellationToken),
+                UserActions.VerifyEmail => await VerifyEmailAsync(pending),
+                UserActions.SetPassword => await SetPasswordAsync(pending, newPassword!, cancellationToken),
                 _ => throw new InvalidOperationException($"Unknown action '{action}'."),
             };
 
@@ -185,19 +191,24 @@ public sealed class ActionTokenService(
         return errors;
     }
 
-    private async Task<IdentityResult> VerifyEmailAsync(User user)
+    private async Task<IdentityResult> VerifyEmailAsync(PendingAction pending)
     {
+        var user = pending.User;
         if (user.EmailConfirmed)
             return IdentityResult.Success;
 
         user.EmailConfirmed = true;
-        return await userManager.UpdateAsync(user);
+        var result = await userManager.UpdateAsync(user);
+        if (result.Succeeded)
+            await RecordAsync(AuditActions.UserEmailVerified, pending);
+        return result;
     }
 
     // Identity hashes the password, and the hash and a new stamp are saved in one update: a failure leaves the old password in place,
     // never none. Then the user's sessions end, as for any password change (ADR-0002).
-    private async Task<IdentityResult> SetPasswordAsync(User user, string password, CancellationToken cancellationToken)
+    private async Task<IdentityResult> SetPasswordAsync(PendingAction pending, string password, CancellationToken cancellationToken)
     {
+        var user = pending.User;
         var previous = user.PasswordHash;
         user.PasswordHash = userManager.PasswordHasher.HashPassword(user, password);
         var result = await userManager.UpdateSecurityStampAsync(user);
@@ -207,9 +218,24 @@ public sealed class ActionTokenService(
             return result;
         }
 
-        await sessions.EndAllAsync(user, cancellationToken);
+        // The sessions end first: if the event can't be written, whoever else had the account is still signed out.
+        await sessions.EndAllAsync(user, SessionEndCauses.PasswordSet, cancellationToken);
+        await RecordAsync(AuditActions.UserPasswordSet, pending);
         return IdentityResult.Success;
     }
+
+    private Task RecordAsync(string action, PendingAction pending) =>
+        audit.RecordAsync(new AuditRecord(action, AuditSubject.User(pending.User.Id), ClientId: pending.Token.ClientId,
+            Data: new Dictionary<string, string> { ["purpose"] = PurposeCode(pending.Token.Purpose) }));
+
+    // The purpose as audit events name it: snake case, like the rest of their codes.
+    private static string PurposeCode(ActionPurpose purpose) => purpose switch
+    {
+        ActionPurpose.EmailVerification => "email_verification",
+        ActionPurpose.Invitation => "invitation",
+        ActionPurpose.PasswordReset => "password_reset",
+        _ => throw new ArgumentOutOfRangeException(nameof(purpose)),
+    };
 
     private TimeSpan LifetimeFor(ActionPurpose purpose) => purpose switch
     {

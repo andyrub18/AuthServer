@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using AuthServer.AspNetCore.Protocol;
+using AuthServer.Core.Audit;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Authentication;
@@ -8,6 +9,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using static OpenIddict.Abstractions.OpenIddictConstants;
+using IdentitySignInResult = Microsoft.AspNetCore.Identity.SignInResult;
 
 namespace AuthServer.AspNetCore.Identity;
 
@@ -18,6 +20,7 @@ namespace AuthServer.AspNetCore.Identity;
 public sealed class AuthServerSignInManager : SignInManager<User>
 {
     private readonly SessionService _sessions;
+    private readonly AuditService _audit;
 
     public AuthServerSignInManager(
         UserManager<User> userManager,
@@ -27,11 +30,58 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         ILogger<SignInManager<User>> logger,
         IAuthenticationSchemeProvider schemes,
         IUserConfirmation<User> confirmation,
-        SessionService sessions)
+        SessionService sessions,
+        AuditService audit)
         : base(userManager, contextAccessor, claimsFactory, optionsAccessor, logger, schemes, confirmation)
     {
         AuthenticationScheme = AuthServerDefaults.AuthenticationScheme;
         _sessions = sessions;
+        _audit = audit;
+    }
+
+    /// <summary>
+    /// Identity's sign-in with an email and a password, recording a failure for an unknown account too. Its event has no subject and
+    /// nothing of what was typed (ADR-0006).
+    /// </summary>
+    public override async Task<IdentitySignInResult> PasswordSignInAsync(string userName, string password, bool isPersistent, bool lockoutOnFailure)
+    {
+        if (await UserManager.FindByNameAsync(userName) is { } user)
+            return await PasswordSignInAsync(user, password, isPersistent, lockoutOnFailure);
+
+        await _audit.RecordAsync(new AuditRecord(AuditActions.UserSignInFailed, Reason: AuditReasons.UnknownAccount, Actor: AuditActor.Anonymous));
+
+        // Identity's own answer, so its sign-in metrics count the failure too.
+        return await base.PasswordSignInAsync(userName, password, isPersistent, lockoutOnFailure);
+    }
+
+    /// <summary>
+    /// Identity's sign-in with a password, recording why it failed. Identity refuses a disabled or unconfirmed account before it
+    /// checks the password, so those reasons don't say whether the password was right.
+    /// </summary>
+    public override async Task<IdentitySignInResult> PasswordSignInAsync(User user, string password, bool isPersistent, bool lockoutOnFailure)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+
+        var wasLockedOut = await UserManager.IsLockedOutAsync(user);
+        var result = await base.PasswordSignInAsync(user, password, isPersistent, lockoutOnFailure);
+        if (result.Succeeded || result.RequiresTwoFactor)
+            return result;
+
+        var reason = result switch
+        {
+            { IsNotAllowed: true } => user.DisabledAt is null ? AuditReasons.EmailUnconfirmed : AuditReasons.Disabled,
+            { IsLockedOut: true } when wasLockedOut => AuditReasons.LockedOut,
+            _ => AuditReasons.WrongPassword,
+        };
+        // Nobody proved who they are, whoever the browser is signed in as.
+        var subject = AuditSubject.User(user.Id);
+        await _audit.RecordAsync(new AuditRecord(AuditActions.UserSignInFailed, subject, reason, Actor: AuditActor.Anonymous));
+
+        // This attempt is the one that locked the account.
+        if (result.IsLockedOut && !wasLockedOut)
+            await _audit.RecordAsync(new AuditRecord(AuditActions.UserLockedOut, subject, Actor: AuditActor.Anonymous));
+
+        return result;
     }
 
     /// <summary>Whether the user may sign in now: not disabled, email confirmed and not locked out.</summary>
@@ -54,12 +104,20 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         await EndCurrentSessionAsync();
 
         var claims = additionalClaims.ToList();
-        var methods = claims.Where(claim => claim.Type == Claims.AuthenticationMethodReference).Select(claim => claim.Value);
+        var methods = claims.Where(claim => claim.Type == Claims.AuthenticationMethodReference).Select(claim => claim.Value).ToList();
         var session = await _sessions.StartAsync(user, methods, Context.RequestAborted);
 
         claims.RemoveAll(claim => claim.Type is ServerSessions.SessionIdClaim or Claims.AuthenticationTime);
         claims.Add(new Claim(ServerSessions.SessionIdClaim, session.Id.ToString()));
         claims.Add(AuthenticationTime.CreateClaim(session.CreatedAt));
+
+        // Recorded before the cookie is set: a sign-in that couldn't be recorded doesn't happen.
+        _audit.Identify(AuditActor.User(user.Id));
+        await _audit.RecordAsync(new AuditRecord(AuditActions.UserSignedIn, AuditSubject.User(user.Id), Data: new Dictionary<string, string>
+        {
+            ["session_id"] = session.Id.ToString(),
+            ["amr"] = string.Join(' ', methods),
+        }));
 
         await base.SignInWithClaimsAsync(user, authenticationProperties, claims);
     }
@@ -70,16 +128,29 @@ public sealed class AuthServerSignInManager : SignInManager<User>
     /// </summary>
     public override async Task SignOutAsync()
     {
-        await EndCurrentSessionAsync();
+        if (await EndCurrentSessionAsync() is { } ended)
+        {
+            var userId = UserManager.GetUserId(ended.Principal);
+            if (Guid.TryParse(userId, out var id))
+            {
+                _audit.Identify(AuditActor.User(id));
+                await _audit.RecordAsync(new AuditRecord(AuditActions.UserSignedOut, AuditSubject.User(id),
+                    Data: new Dictionary<string, string> { ["session_id"] = ended.SessionId.ToString() }));
+            }
+        }
+
         await Context.SignOutAsync(AuthenticationScheme);
     }
 
     // Authenticates the cookie: never reached from inside the cookie's own validation, where that would wait on itself
-    // (SessionStampValidator ends sessions without signing out through here).
-    private async Task EndCurrentSessionAsync()
+    // (SessionStampValidator ends sessions without signing out through here). Returns the session it ended, if there was one.
+    private async Task<(Guid SessionId, ClaimsPrincipal Principal)?> EndCurrentSessionAsync()
     {
         var current = await Context.AuthenticateAsync(AuthenticationScheme);
-        if (ServerSessions.SessionId(current.Principal) is { } sessionId)
-            await _sessions.EndAsync(sessionId, Context.RequestAborted);
+        if (current.Principal is not { } principal || ServerSessions.SessionId(principal) is not { } sessionId)
+            return null;
+
+        await _sessions.EndAsync(sessionId, Context.RequestAborted);
+        return (sessionId, principal);
     }
 }

@@ -99,7 +99,7 @@ What it needs from an identity provider, and the generic feature that meets each
 | API scope | name, resources (audiences), description | OpenIddict's `scopes`, with `tenant_id` | 1 → 2 |
 | Authorization and token | OpenIddict's own records (refresh tokens, codes, grants) | OpenIddict's tables, with `tenant_id` | 1 → 2 |
 | Identity provider connection | kind, settings, email domains it serves, how accounts are linked or created | own table | 6 |
-| Audit event | time, actor (user or client), action, subject, outcome, IP address | own table, append-only | 3 |
+| Audit event | time, action, outcome and reason, actor (user, client, operator, anonymous or system), subject, client, IP address, small non-personal data | own table `audit_events`, append-only ([ADR-0006](adr/0006-audit-events.md)) | 3 |
 | Email template | message (invitation, email check, password reset…), language, subject, HTML and text bodies | own table | 4 |
 
 ```mermaid
@@ -167,13 +167,13 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Email | One SMTP relay for the whole server. Each tenant may write its own template for each email and language; the server's defaults apply otherwise | Step 4 |
 | Branding | Deeper changes: an embedding app overrides any page (a Razor Class Library rule) | Done, to document |
 | Localization | Pages and emails in the user's language (`ui_locales`, then the user's setting, then the tenant's default). French, Haitian Creole and English shipped | Step 4 |
-| Admin | Admin API v1 (section 7) | Step 3; users slice done |
-| Admin | Admin console: operators manage tenants, each created with its first administrator; tenant administrators manage their own tenant's clients (service clients too), scopes and users, invite users, and end a user's sessions | Done (basic), grows with each step |
+| Admin | Admin API v1 (section 7) | Step 3; users and audit events done |
+| Admin | Admin console: operators manage tenants, each created with its first administrator; tenant administrators manage their own tenant's clients (service clients too), scopes and users, invite users, end a user's sessions, and read the tenant's audit events | Done (basic), grows with each step |
 | Federation | Upstream OpenID Connect per tenant (Entra ID, Google, any OIDC), chosen by email domain | Step 6 |
 | Federation | SAML 2.0 to customers' identity providers | Step 8 |
 | Federation | LDAP and Active Directory | Step 9 |
 | Provisioning | SCIM 2.0 server, per tenant | Step 7 |
-| Security | Audit events for sign-ins, failures, account and admin changes | Step 3 |
+| Security | Audit events for sign-ins, failures, account and admin changes, read in the console and the admin API | Done ([ADR-0006](adr/0006-audit-events.md)); retention with step 5 |
 | Security | Rate limiting on sign-in, reset and token endpoints | Step 5 |
 | Security | Signing keys per tenant | Done |
 | Security | Automatic key rotation | Later |
@@ -188,12 +188,13 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 **Built so far** ([ADR-0004](adr/0004-admin-api-and-service-clients.md)): service clients and the client credentials grant, the
 scopes `admin.users.read` and `admin.users.manage`, and these endpoints: `POST /users`, `GET /users/{id}`, `POST /users/lookup` (by email,
 in the body: no email address in a URL), `disable` and `enable`, the sessions pair, and `action-email`. They don't change AuthServer's own
-administrators. The rest of the table is still a proposal.
+administrators. [ADR-0006](adr/0006-audit-events.md) added `GET /audit-events` and its scope, `admin.audit.read`. The rest of the table
+is still a proposal.
 
 - **What it's for:** products' backends and automation. People use the console, which calls the same Core services.
 - **Who calls it:** a service client of the tenant, with client credentials. The tenant is the caller's: a token never acts on another tenant.
   Service clients of the system tenant also reach `/tenants`.
-- **Scopes:** `admin.users.read`, `admin.users.manage`, `admin.clients.manage`, `admin.tenant.manage`; `admin.tenants.manage` in the system tenant only.
+- **Scopes:** `admin.users.read`, `admin.users.manage`, `admin.audit.read`, `admin.clients.manage`, `admin.tenant.manage`; `admin.tenants.manage` in the system tenant only.
 - **Shape:** JSON under `/api/admin/v1`. Errors are RFC 9457 problem details with stable codes (`user.email_taken`). Lists use keyset paging.
 
 | Method and path | Does | Scope |
@@ -205,6 +206,7 @@ administrators. The rest of the table is still a proposal.
 | `DELETE /users/{id}` | Erase the user; the id stays taken, so a given id never brings back their `sub` | `admin.users.manage` |
 | `POST /users/{id}/action-email` | Send a link: `verify_email`, `set_password` (an invitation is both), with the client to return to and a lifetime. Voids earlier links for the same actions | `admin.users.manage` |
 | `GET /users/{id}/sessions`, `POST /users/{id}/sessions/end` | List and end sessions, revoking the user's tokens | `admin.users.read`, `admin.users.manage` |
+| `GET /audit-events?userId=&action=&since=&cursor=` | The tenant's audit events, newest first | `admin.audit.read` |
 | `GET/POST/PATCH/DELETE /clients…`, `POST /clients/{id}/secret` | Manage clients, rotate a secret (shown once) | `admin.clients.manage` |
 | `GET/POST/PATCH/DELETE /scopes…` | Manage API scopes | `admin.clients.manage` |
 | `GET/PATCH /tenant` | The caller's tenant: settings, branding, languages | `admin.tenant.manage` |
@@ -224,7 +226,7 @@ The order, agreed on 2026-12-12: skeleton, tenancy, admin API, localization and 
 | --- | --- | --- |
 | 1 | **Skeleton** on .NET 10 and OpenIddict 7: the four projects, code flow, sessions, admin pages, tests | Done: 33 tests pass |
 | 2 | **Tenancy:** a spike on M1–M3, then an ADR, then tenants, the system tenant, the issuer and signing keys per tenant, `tenant_id` and row-level security on every table, uniqueness per tenant, sign-up setting. The Initial migration is rebuilt (no production data yet) | Done ([ADR-0001](adr/0001-tenancy-model.md), accepted 2026-12-12): 114 tests pass, including two tenants' users, clients, codes, refresh tokens and sessions refused across the boundary, and row-level security checked in SQL |
-| 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators. In progress: server-side sessions and stored action tokens are done ([ADR-0002](adr/0002-server-side-sessions.md), [ADR-0003](adr/0003-stored-action-tokens.md)); service clients, client credentials, the admin API's users endpoints and invitations are built ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); revocation and introspection, with API clients, are built ([ADR-0005](adr/0005-token-revocation-and-introspection.md)) | SGC's port contract passes against AuthServer |
+| 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators. In progress: server-side sessions and stored action tokens are done ([ADR-0002](adr/0002-server-side-sessions.md), [ADR-0003](adr/0003-stored-action-tokens.md)); service clients, client credentials, the admin API's users endpoints and invitations are built ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); revocation and introspection, with API clients, are built ([ADR-0005](adr/0005-token-revocation-and-introspection.md)); audit events are built ([ADR-0006](adr/0006-audit-events.md)) | SGC's port contract passes against AuthServer |
 | 4 | **Localization and branding:** resources for pages and emails in fr, ht, en; tenant languages; per-tenant branding; tenants' own email templates (an ADR first: the template engine must be sandboxed, since tenants write the text) | An invitation in Creole, in the tenant's look |
 | 5 | **MFA and hardening:** TOTP, recovery codes, passkeys, MFA policy, password policy, rate limiting | A tenant that requires MFA can't be entered without it |
 | 6 | **Upstream OpenID Connect** per tenant: Entra ID, Google, generic; routing by email domain; linking rules | A tenant's users sign in with their Entra ID accounts |
@@ -258,10 +260,16 @@ Still open:
 ## Follow-ups
 
 - The OpenID Foundation's conformance suite was planned from step 2 on and isn't set up yet. It needs a reachable test deployment.
-- ADR-0004's follow-ups: the rest of the admin API (section 7), audit events, the contract suite, "forgot password" requiring
+- ADR-0004's follow-ups: the rest of the admin API (section 7), the contract suite, "forgot password" requiring
   `PublicOrigin`, and the console's disable, enable and resend.
 - ADR-0005's follow-ups: the admin API's client endpoints create API clients too; rate limiting on revocation and introspection
   (step 5); the contract suite checks both; an index on tokens' and authorizations' subject if ending a user's sessions gets slow.
+- ADR-0006's follow-ups: the audit retention setting (one year by default) and its sweep in step 5, which needs its own way past
+  the append-only trigger; an export or stream for a SIEM; a user's view of their recent sign-ins; new events as features land;
+  the contract suite reads the events of the admin calls it makes.
+- Account enumeration on the sign-in page: "Too many failed attempts" only ever shows for an account that exists, so repeated
+  attempts tell which addresses have accounts (CLAUDE.md rule 6). Registration, in tenants with open sign-up, also says when an
+  address is taken. Decide the answers before rate limiting (step 5) (found while reviewing ADR-0006, 2026-12-14).
 - Under the `profile` scope alone, tokens and userinfo carry the user's email address: `preferred_username` is the user name,
   which is the email, and `name` falls back to the email when the user has no full name. Decide what `profile` should reveal
   without the `email` scope (found while reviewing ADR-0005, 2026-12-14).

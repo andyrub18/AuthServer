@@ -94,13 +94,30 @@ AuthServer can share a process, a DI container and a database with an app that h
 - [ADR-0004](../../docs/adr/0004-admin-api-and-service-clients.md): `/t/{slug}/api/admin/v1`, in `AspNetCore/AdminApi`, for service clients'
   client-credentials tokens. Authentication is the `AuthServer.AdminApi` scheme: the bearer header only, validated by OpenIddict's
   `ValidateTokenContext` with the tenant's server options. Never OpenIddict's validation package: it holds one set of keys.
-- Each endpoint requires the policy of its scope (`AdminUsersReadPolicy`, `AdminUsersManagePolicy`). A change needs manage.
+- Each endpoint requires the policy of its scope (`AdminUsersReadPolicy`, `AdminUsersManagePolicy`, `AdminAuditReadPolicy`). A change needs manage.
   A new scope goes into `AdminScopes`, is registered with OpenIddict, and gets its policy.
 - JSON goes through `AdminApiResults`: its own serializer options, explicit body reading, RFC 9457 problems with a stable `code`.
   Never minimal APIs' body binding, `Results.Problem` or `Results.Created`: they use the host app's JSON options.
 - Core services do the work and return `AdminResult` with an `AdminError` code. The console calls the same services.
 - Log who did what by ids: the calling client (`sub`) and the user. Never an email address, nor one in a URL: lookups by email are POSTs.
 - The API reads AuthServer's administrators but doesn't change them (`UserAdminService.Protected`).
+
+## Audit events
+
+- [ADR-0006](../../docs/adr/0006-audit-events.md): `auth.audit_events`, append-only (triggers refuse `UPDATE`, `DELETE`, `TRUNCATE`).
+  Never write code that changes or deletes an event; the retention sweep (step 5) gets its own way through.
+- A security or administration action records its event through `AuditService.RecordAsync`, in the Core service that does it
+  (so the console and the admin API record the same thing), after the change and before the answer that reports it. A new action
+  gets a code in `AuditActions` (and `All`) and a row in the ADR's catalog. Codes never change meaning.
+- An event holds ids and codes only: never an email address, a name, anything a person typed, a secret or a token. `data` is for
+  non-personal values (scopes, a count, a cause).
+- The actor comes from `IAuditContext` (`HttpAuditContext`): the admin API's client, or a session of the current tenant. When the
+  action names someone the request didn't sign in (a password accepted, a link used, a registration), call `AuditService.Identify`.
+  A refused sign-in passes `Actor: AuditActor.Anonymous` on its record. Work in another tenant's scope from the operators' console
+  identifies the operator (`AuditActor.Operator`), whose events there carry no IP address.
+- Never put AuthServer's administrator flag in an event: the admin API reads events, and never returns it (ADR-0004).
+- If a failed write would leave a security action half done, finish the action first (a password set ends sessions, then records).
+- `TenantService` changes tenants only with the operators' tenant current, where their events go.
 
 ## Persistence
 

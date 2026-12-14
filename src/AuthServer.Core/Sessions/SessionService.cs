@@ -1,3 +1,5 @@
+using System.Globalization;
+using AuthServer.Core.Audit;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
@@ -12,12 +14,29 @@ public sealed class SessionSettings
     public TimeSpan Lifetime { get; set; } = TimeSpan.FromHours(8);
 }
 
+/// <summary>Why all of a user's sessions ended, as the <c>user.sessions_ended</c> audit event records it (ADR-0006).</summary>
+public static class SessionEndCauses
+{
+    /// <summary>The user signed out everywhere.</summary>
+    public const string User = "user";
+
+    /// <summary>An administrator ended them, in the console or through the admin API.</summary>
+    public const string Administrator = "administrator";
+
+    /// <summary>The user set a password through an emailed link.</summary>
+    public const string PasswordSet = "password_set";
+
+    /// <summary>The user was disabled.</summary>
+    public const string Disabled = "disabled";
+}
+
 /// <summary>Opens, checks and ends server-side sessions (ADR-0002).</summary>
 public sealed class SessionService(
     ISessionStore sessions,
     UserManager<User> userManager,
     IOpenIddictAuthorizationManager authorizations,
     IOpenIddictTokenManager tokens,
+    AuditService audit,
     TimeProvider timeProvider,
     IOptions<SessionSettings> settings)
 {
@@ -76,10 +95,13 @@ public sealed class SessionService(
     /// <summary>
     /// Ends every session of the user, rotates their security stamp so refresh tokens issued before stop working, and revokes their
     /// grants and tokens so introspection and the admin API agree (ADR-0005): "sign out everywhere", a password set, or an administrator
-    /// cutting a user off.
+    /// cutting a user off. <paramref name="cause"/> is one of <see cref="SessionEndCauses"/>, for the audit event.
     /// </summary>
-    public async Task<int> EndAllAsync(User user, CancellationToken cancellationToken = default)
+    public async Task<int> EndAllAsync(User user, string cause, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentException.ThrowIfNullOrEmpty(cause);
+
         // The stamp first: a sign-in that lands in between gets the new stamp, and its row is then deleted with the others.
         var result = await userManager.UpdateSecurityStampAsync(user);
         if (!result.Succeeded)
@@ -95,6 +117,9 @@ public sealed class SessionService(
         var subject = user.Id.ToString();
         await authorizations.RevokeAsync(subject, client: null, status: null, type: AuthorizationTypes.AdHoc, CancellationToken.None);
         await tokens.RevokeBySubjectAsync(subject, CancellationToken.None);
+
+        await audit.RecordAsync(new AuditRecord(AuditActions.UserSessionsEnded, AuditSubject.User(user.Id),
+            Data: new Dictionary<string, string> { ["count"] = ended.ToString(CultureInfo.InvariantCulture), ["cause"] = cause }));
         return ended;
     }
 

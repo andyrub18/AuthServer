@@ -1,6 +1,7 @@
 using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text.Json;
+using AuthServer.Core.Audit;
 using OpenIddict.Abstractions;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -10,7 +11,7 @@ namespace AuthServer.Core.Clients;
 /// Creates and edits the applications that sign users in through this server, the service clients that call APIs, and the APIs that
 /// check tokens.
 /// </summary>
-public sealed class ClientService(IOpenIddictApplicationManager applications, IOpenIddictScopeManager scopes)
+public sealed class ClientService(IOpenIddictApplicationManager applications, IOpenIddictScopeManager scopes, AuditService audit)
 {
     // Clients that sign users in may ask for the standard identity scopes; API scopes are granted one by one.
     // They revoke their own tokens, as when a user signs out (ADR-0005).
@@ -135,6 +136,7 @@ public sealed class ClientService(IOpenIddictApplicationManager applications, IO
         {
             var application = await applications.CreateAsync(descriptor, cancellationToken);
             var id = await applications.GetIdAsync(application, cancellationToken) ?? string.Empty;
+            await audit.RecordAsync(new AuditRecord(AuditActions.ClientCreated, AuditSubject.Client(clientId), Data: TypeData(input.Type)));
             return AdminResult<CreatedClient>.Success(new CreatedClient(id, clientId, secret));
         }
         catch (OpenIddictExceptions.ValidationException exception)
@@ -164,6 +166,7 @@ public sealed class ClientService(IOpenIddictApplicationManager applications, IO
         try
         {
             await applications.UpdateAsync(application, descriptor, cancellationToken);
+            await audit.RecordAsync(new AuditRecord(AuditActions.ClientUpdated, AuditSubject.Client(descriptor.ClientId!), Data: TypeData(type)));
             return AdminResult.Success();
         }
         catch (OpenIddictExceptions.ValidationException exception)
@@ -171,6 +174,9 @@ public sealed class ClientService(IOpenIddictApplicationManager applications, IO
             return AdminResult.Failure(MessagesOf(exception));
         }
     }
+
+    // The kind of client, as audit events name it (ADR-0006).
+    private static Dictionary<string, string> TypeData(ClientType type) => new() { ["type"] = type.ToString().ToLowerInvariant() };
 
     internal static List<string> Validate(
         ClientType type,

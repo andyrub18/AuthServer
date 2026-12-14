@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using AuthServer.Core.Audit;
 using AuthServer.Core.Sessions;
 using Microsoft.AspNetCore.Identity;
 
@@ -14,7 +15,7 @@ public sealed record NewUser(
 /// Every operation acts in the current tenant only.
 /// </summary>
 public sealed partial class UserAdminService(
-    UserManager<User> userManager, SessionService sessions, TimeProvider timeProvider)
+    UserManager<User> userManager, SessionService sessions, AuditService audit, TimeProvider timeProvider)
 {
     public const int MaxNameLength = 100;
     public const int MaxLanguageLength = 35;
@@ -73,7 +74,11 @@ public sealed partial class UserAdminService(
 
         var result = await userManager.CreateAsync(user);
         if (result.Succeeded)
+        {
+            // Not whether they administer AuthServer: the admin API reads events, and never returns that flag (ADR-0004).
+            await audit.RecordAsync(new AuditRecord(AuditActions.UserCreated, AuditSubject.User(user.Id)));
             return AdminResult<User>.Success(user);
+        }
 
         // Codes, not Identity's descriptions: those can quote the email address. The store reports what the checks above couldn't
         // see: an id taken in another tenant, or a user created by another request in between.
@@ -95,10 +100,14 @@ public sealed partial class UserAdminService(
     /// </summary>
     public async Task DisableAsync(User user, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(user);
+        var wasDisabled = user.DisabledAt is not null;
         user.DisabledAt ??= timeProvider.GetUtcNow();
 
         // Saves DisabledAt with the new stamp, deletes the sessions and revokes the tokens.
-        await sessions.EndAllAsync(user, cancellationToken);
+        await sessions.EndAllAsync(user, SessionEndCauses.Disabled, cancellationToken);
+        if (!wasDisabled)
+            await audit.RecordAsync(new AuditRecord(AuditActions.UserDisabled, AuditSubject.User(user.Id)));
     }
 
     /// <summary>Lets the user sign in again. What disabling ended stays ended: their old links don't come back.</summary>
@@ -109,7 +118,11 @@ public sealed partial class UserAdminService(
 
         user.DisabledAt = null;
         var result = await userManager.UpdateAsync(user);
-        return result.Succeeded ? AdminResult.Success() : AdminResult.Failure(Invalid, "The user couldn't be updated. Try again.");
+        if (!result.Succeeded)
+            return AdminResult.Failure(Invalid, "The user couldn't be updated. Try again.");
+
+        await audit.RecordAsync(new AuditRecord(AuditActions.UserEnabled, AuditSubject.User(user.Id)));
+        return AdminResult.Success();
     }
 
     internal static List<string> Validate(string email, string? firstName, string? lastName, string? language, Guid? id)

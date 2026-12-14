@@ -8,6 +8,7 @@ OpenID Connect, and it ships as a library that runs either as its own service or
 self-registration with email confirmation by single-use links, invitations, lockout, userinfo and logout, plus admin pages
 for clients, API scopes and users. Sessions live on the server: users see theirs and can sign out everywhere, and
 administrators can end a user's sessions. Products' back ends manage their users through an admin API, as service clients.
+Each tenant keeps an append-only record of sign-ins, failures and changes, which its administrators read.
 One server hosts many tenants, each a separate identity provider with its own issuer, users, clients and signing key.
 "Forgot password", the rest of the admin API, MFA and external identity providers are next.
 
@@ -38,7 +39,7 @@ operators, and its administrator, `admin@localhost`, with the password you set. 
 users sign in to, and **Clients** and **API scopes** set up apps.
 
 Creating a tenant names its first administrator, who gets an email to set up their account. A tenant's administrator
-manages its clients, API scopes and users, and invites users from **Users**.
+manages its clients, API scopes and users, and invites users from **Users**. **Audit** lists the tenant's events.
 
 The compose file creates PostgreSQL's `authserver` role on a new volume only. If you have a volume from an earlier
 version, remove it once: `docker compose down -v`.
@@ -82,7 +83,7 @@ A product's back end manages its users through the tenant's admin API, at `https
 ([ADR-0004](docs/adr/0004-admin-api-and-service-clients.md)).
 
 1. In the tenant's **Clients**, create a client of type **Service** with the admin scopes it needs: `admin.users.read`, or
-   `admin.users.manage` (which includes reading). Copy its secret: it's shown once.
+   `admin.users.manage` (which includes reading), and `admin.audit.read` for the audit events. Copy its secret: it's shown once.
 2. Get a token with the client credentials grant:
 
    ```bash
@@ -99,6 +100,7 @@ A product's back end manages its users through the tenant's admin API, at `https
 | `POST /users/lookup` | Finds a user by exact email, sent in the body (`{"email": "..."}`) so it stays out of URLs. Answers `{"items": [...]}` | read |
 | `POST /users/{id}/disable`, `/enable` | Disabling refuses sign-in, ends sessions, revokes tokens and voids links. Enabling restores sign-in only | manage |
 | `GET /users/{id}/sessions`, `POST /users/{id}/sessions/end` | Lists the user's sessions; ends them all and revokes the user's tokens | read, manage |
+| `GET /audit-events` | The tenant's audit events, newest first. Optional: `userId`, `action` (an event code), `since` (ISO 8601), `limit` (1 to 200, default 50) and `cursor` (the previous answer's `next`). Answers `{"items": [...], "next": ...}` | `admin.audit.read` |
 | `POST /users/{id}/action-email` | Emails a link. `actions`: `["verify_email", "set_password"]` (an invitation), `["set_password"]` or `["verify_email"]`. Optional: `clientId` and one of its `redirectUri`s (else its home URL) to return to afterwards, and `lifetimeSeconds` (up to 30 days) | manage |
 
 Users have a `status`: `invited` (no password yet), `active` or `disabled`. Errors are problem details (RFC 9457) with a
@@ -109,6 +111,15 @@ The API's JSON doesn't depend on the host app's settings, and it refuses unknown
 - The API reads AuthServer's own administrators but doesn't change them (`user.protected`): the console does.
 - To invite a user who registered themselves but never verified their address, send both actions, not `verify_email` alone:
   setting the password replaces any password chosen before the address was verified.
+
+### Audit events
+
+Each tenant records what happens to its accounts and settings ([ADR-0006](docs/adr/0006-audit-events.md)): sign-ins and why
+they failed, lockouts, sign-outs, sessions ended, registrations, links issued and used, sign-ins to apps, revocations, and
+changes made through the console or the admin API. Each event says who acted (a user, a service client, an operator,
+`anonymous` or `system`), on what, from which IP address, and with which client. Events hold ids and codes, never an email
+address, a name or anything a person typed. The database refuses to change or delete them. Read them in the console's
+**Audit** page or with `GET /audit-events`. They're kept until retention arrives with roadmap step 5 (one year by default).
 
 A service client can also get tokens for your own APIs: give it their API scopes. Its tokens' `sub` is its client id, and
 AuthServer refuses client ids that are GUIDs, as users' ids are. An API that accepts both tells a service's token by `sub`
@@ -159,7 +170,8 @@ Before production:
 
 - Set `AuthServer:PublicOrigin` (the server won't start without it outside Development), so emailed links never follow a
   forged `Host` header. Set `AllowedHosts` to the server's host name too: the issuer is built from the request's host.
-- Behind a reverse proxy, configure forwarded headers.
+- Behind a reverse proxy, configure forwarded headers: audit events record the client's address as ASP.NET Core sees it
+  (`HttpContext.Connection.RemoteIpAddress`).
 - Connect as a role that owns the `auth` schema but is neither a superuser nor `BYPASSRLS`
   ([deploy/postgres/init](deploy/postgres/init/01-authserver.sql) shows the statements for local runs; use a password of
   your own). PostgreSQL row-level security keeps each tenant's rows apart, and the server refuses to start as a role that

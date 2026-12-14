@@ -1,0 +1,11 @@
+@model AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Audit.IndexModel.AuditPartyRow
+
+@Model.Type
+@if (Model.UserId is { } userId)
+{
+    <a asp-page="./Index" asp-route-userId="@userId">@Model.Email</a>
+}
+else if (Model.Id is not null)
+{
+    <code>@Model.Id</code>
+}

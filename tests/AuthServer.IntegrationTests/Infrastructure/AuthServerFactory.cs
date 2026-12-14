@@ -3,6 +3,7 @@ using System.Net;
 using AuthServer.AspNetCore;
 using AuthServer.Core.Email;
 using AuthServer.Core.Tenancy;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -32,6 +33,12 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
 
     /// <summary>The server's configured public address: emailed links start with it, whatever host a request named.</summary>
     public const string PublicOrigin = "https://localhost";
+
+    /// <summary>
+    /// The address every test request comes from (a documentation range, RFC 5737). The server sees it IPv4-mapped, as Kestrel's
+    /// dual-stack sockets give it; audit events store it as IPv4.
+    /// </summary>
+    public static readonly IPAddress ClientAddress = IPAddress.Parse("203.0.113.10");
 
     private readonly PostgreSqlContainer _database = new PostgreSqlBuilder("postgres:17-alpine").Build();
 
@@ -96,6 +103,7 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IEmailSender>(Emails);
+            services.AddSingleton<IStartupFilter, ClientAddressStartupFilter>();
 
             // An embedding app's own Identity cookies: AuthServer must never sign anyone out of them.
             services.AddAuthentication()
@@ -107,6 +115,20 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
             services.Configure<SecurityStampValidatorOptions>(
                 AuthServerDefaults.AuthenticationScheme, options => options.ValidationInterval = TimeSpan.Zero);
         });
+    }
+
+    // The test server gives requests no remote address; a real server always has one.
+    private sealed class ClientAddressStartupFilter : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((context, nextMiddleware) =>
+            {
+                context.Connection.RemoteIpAddress = ClientAddress.MapToIPv6();
+                return nextMiddleware(context);
+            });
+            next(app);
+        };
     }
 
     /// <summary>The role and database the deployment instructions ask for (deploy/postgres/init).</summary>

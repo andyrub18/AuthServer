@@ -15,10 +15,13 @@ public static class AdminScopes
     /// <summary>Create, disable and enable users, end their sessions, and send them links. Includes <see cref="UsersRead"/>.</summary>
     public const string UsersManage = "admin.users.manage";
 
+    /// <summary>Read the tenant's audit events (ADR-0006).</summary>
+    public const string AuditRead = "admin.audit.read";
+
     /// <summary>The audience of access tokens for the admin API.</summary>
     public const string Audience = "authserver-admin";
 
-    public static IReadOnlyList<string> All { get; } = [UsersRead, UsersManage];
+    public static IReadOnlyList<string> All { get; } = [UsersRead, UsersManage, AuditRead];
 
     /// <summary>Whether <paramref name="scope"/> is in the admin API's reserved namespace, whether it exists or not.</summary>
     public static bool IsReserved(string scope) => scope.StartsWith(Prefix, StringComparison.Ordinal);

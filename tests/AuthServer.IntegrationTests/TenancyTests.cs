@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using AuthServer.Core;
 using AuthServer.Core.Clients;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
@@ -146,12 +147,9 @@ public sealed class TenancyTests(AuthServerFactory factory)
     public async Task Unknown_and_suspended_tenants_are_not_found()
     {
         var suspended = await factory.CreateTenantAsync();
-        await using (var scope = factory.Services.CreateAsyncScope())
-        {
-            var result = await scope.ServiceProvider.GetRequiredService<TenantService>().UpdateAsync(
-                suspended.Id, new TenantUpdate("Test tenant", SignUpMode.Closed, TenantStatus.Suspended), Cancellation);
-            Assert.True(result.Succeeded, string.Join(" ", result.Errors));
-        }
+        var result = await factory.UseAsync<TenantService, AdminResult>(factory.System, tenants =>
+            tenants.UpdateAsync(suspended.Id, new TenantUpdate("Test tenant", SignUpMode.Closed, TenantStatus.Suspended), Cancellation));
+        Assert.True(result.Succeeded, string.Join(" ", result.Errors));
 
         using var browser = factory.CreateBrowser();
         foreach (var url in new[]

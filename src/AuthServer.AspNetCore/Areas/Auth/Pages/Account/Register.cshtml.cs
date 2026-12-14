@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using AuthServer.AspNetCore.Identity;
 using AuthServer.Core.ActionTokens;
+using AuthServer.Core.Audit;
 using AuthServer.Core.Email;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
@@ -13,6 +14,7 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Account;
 public sealed class RegisterModel(
     UserManager<User> userManager,
     ActionTokenService actionTokens,
+    AuditService audit,
     IEmailSender emailSender,
     ITenantContext tenantContext,
     TimeProvider timeProvider) : PageModel
@@ -53,6 +55,10 @@ public sealed class RegisterModel(
                 ModelState.AddModelError(string.Empty, error.Description);
             return Page();
         }
+
+        // The new user registered themselves, and the verification link that follows is theirs too.
+        audit.Identify(AuditActor.User(user.Id));
+        await audit.RecordAsync(new AuditRecord(AuditActions.UserRegistered, AuditSubject.User(user.Id)));
 
         await ActionEmail.SendAsync(
             user, tenantContext.Current!, ActionPurpose.EmailVerification, options: null, actionTokens, emailSender, Request, cancellationToken);

@@ -27,6 +27,10 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
   Check a failure's status and its problem `code` (`AdminApi.ProblemCodeAsync`). Emailed links: `factory.LinkSentTo(email)` and `TestData.SecretOf`.
 - Revocation and introspection: `Oidc.RevokeAsync`, and `Oidc.IntrospectAsync` with an API client (`CreateApiClientAsync` for an API scope's name).
   `Oidc.UserInfoStatusAsync` shows whether the server still accepts an access token that no API can introspect.
+- Audit events: `factory.AuditEventsAboutAsync(tenant, AuditSubject.User(id))` or `factory.AuditEventsAsync(tenant, filter)` read
+  them past the API; events of one request may share a millisecond, so compare sets, or order by `OccurredAt` across requests.
+  Every test request comes from `AuthServerFactory.ClientAddress`. Unit tests build services by hand with `FakeAudit`, which keeps
+  events in memory.
 - Personal data in logs: `factory.Logs` captures every log entry. Check that a test user's email address never appears in it.
   `factory.WithTraceLogging()` is a second server on the same database with OpenIddict at Trace, logging into the same `Logs`:
   drive a whole flow through it with `AuthServerFactory.CreateBrowser(traced)`, since its keys are its own.

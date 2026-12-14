@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using AuthServer.AspNetCore.Identity;
 using AuthServer.AspNetCore.Protocol;
+using AuthServer.Core.Audit;
 using AuthServer.Core.Clients;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore;
@@ -25,6 +26,7 @@ internal static class AuthorizationEndpoint
         IOpenIddictApplicationManager applicationManager,
         IOpenIddictAuthorizationManager authorizationManager,
         IOpenIddictScopeManager scopeManager,
+        AuditService audit,
         TimeProvider timeProvider)
     {
         var request = context.GetOpenIddictServerRequest()
@@ -72,8 +74,9 @@ internal static class AuthorizationEndpoint
         await UserClaims.SetAsync(identity, user, userManager);
         if (authenticationTime is { } time)
             identity.AddClaim(AuthenticationTime.CreateClaim(time));
-        if (ServerSessions.SessionId(session.Principal) is { } sessionId)
-            identity.SetClaim(ServerSessions.SessionIdClaim, sessionId.ToString());
+        var sessionId = ServerSessions.SessionId(session.Principal);
+        if (sessionId is not null)
+            identity.SetClaim(ServerSessions.SessionIdClaim, sessionId.Value.ToString());
 
         identity.SetScopes(request.GetScopes());
         identity.SetResources(await scopeManager.ListResourcesAsync(identity.GetScopes()).ToListAsync());
@@ -81,6 +84,13 @@ internal static class AuthorizationEndpoint
         // No authorization id: OpenIddict gives this sign-in's code an ad-hoc authorization of its own, which its refresh tokens
         // inherit. So each sign-in is one grant, and revoking its refresh token ends that grant only, not the user's other devices (ADR-0005).
         identity.SetDestinations(ClaimDestinations.For);
+
+        // A sign-in to the app (ADR-0006), recorded before its code is issued. The session id ties it to the user's sign-in.
+        var data = new Dictionary<string, string> { ["scopes"] = string.Join(' ', identity.GetScopes()) };
+        if (sessionId is not null)
+            data["session_id"] = sessionId.Value.ToString();
+        audit.Identify(AuditActor.User(user.Id));
+        await audit.RecordAsync(new AuditRecord(AuditActions.AuthorizationGranted, AuditSubject.User(user.Id), ClientId: request.ClientId, Data: data));
 
         return Results.SignIn(new ClaimsPrincipal(identity), properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }

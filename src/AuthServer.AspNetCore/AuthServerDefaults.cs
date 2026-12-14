@@ -25,6 +25,9 @@ public static class AuthServerDefaults
     /// <summary>The admin API's changes to users: <c>admin.users.manage</c>.</summary>
     public const string AdminUsersManagePolicy = "AuthServer.AdminApi.UsersManage";
 
+    /// <summary>The admin API's audit events: <c>admin.audit.read</c> (ADR-0006).</summary>
+    public const string AdminAuditReadPolicy = "AuthServer.AdminApi.AuditRead";
+
     /// <summary>The Razor Pages area holding the server's pages, and the first segment of their URLs.</summary>
     public const string Area = "Auth";
 

@@ -2,11 +2,13 @@ using System.Security.Claims;
 using System.Security.Cryptography.X509Certificates;
 using AuthServer.AspNetCore;
 using AuthServer.AspNetCore.AdminApi;
+using AuthServer.AspNetCore.Audit;
 using AuthServer.AspNetCore.Identity;
 using AuthServer.AspNetCore.Protocol;
 using AuthServer.AspNetCore.Tenancy;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.ApiScopes;
+using AuthServer.Core.Audit;
 using AuthServer.Core.Clients;
 using AuthServer.Core.Email;
 using AuthServer.Core.Sessions;
@@ -91,7 +93,11 @@ public static class AuthServerServiceCollectionExtensions
             .AddPolicy(AuthServerDefaults.AdminUsersManagePolicy, policy => policy
                 .AddAuthenticationSchemes(AuthServerDefaults.AdminApiAuthenticationScheme)
                 .RequireAuthenticatedUser()
-                .RequireAssertion(context => context.User.HasScope(AdminScopes.UsersManage)));
+                .RequireAssertion(context => context.User.HasScope(AdminScopes.UsersManage)))
+            .AddPolicy(AuthServerDefaults.AdminAuditReadPolicy, policy => policy
+                .AddAuthenticationSchemes(AuthServerDefaults.AdminApiAuthenticationScheme)
+                .RequireAuthenticatedUser()
+                .RequireAssertion(context => context.User.HasScope(AdminScopes.AuditRead)));
 
         services.AddRazorPages(pages =>
         {
@@ -122,6 +128,8 @@ public static class AuthServerServiceCollectionExtensions
         services.TryAddScoped<SessionService>();
         services.TryAddScoped<ActionTokenService>();
         services.TryAddScoped<UserAdminService>();
+        services.TryAddScoped<AuditService>();
+        services.TryAddScoped<IAuditContext, HttpAuditContext>();
         services.Configure<SessionSettings>(sessions => sessions.Lifetime = options.SessionLifetime);
         services.Configure<ActionTokenSettings>(tokens =>
         {
@@ -266,7 +274,8 @@ public static class AuthServerServiceCollectionExtensions
                 server.AddEventHandler(AuthorizedParty.IntrospectionAudience.Descriptor)
                     .AddEventHandler(AuthorizedParty.RevocationPresenter.Descriptor)
                     .AddEventHandler(RevokeRefreshTokenGrant.RevokeAuthorization.Descriptor)
-                    .AddEventHandler(RevokeRefreshTokenGrant.RevokeTokens.Descriptor);
+                    .AddEventHandler(RevokeRefreshTokenGrant.RevokeTokens.Descriptor)
+                    .AddEventHandler(AuditRevocation.Descriptor);
 
                 // Client credentials for service clients only: their own permissions allow it, and no other client's do.
                 server.AllowAuthorizationCodeFlow()

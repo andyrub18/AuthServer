@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using AuthServer.AspNetCore.Identity;
 using AuthServer.Core;
 using AuthServer.Core.ActionTokens;
+using AuthServer.Core.Audit;
 using AuthServer.Core.Email;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
@@ -14,7 +15,12 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Tenants;
 /// <summary>
 /// Creates a tenant with its first administrator, invited by email: without one, nobody could manage the new tenant's users or clients.
 /// </summary>
-public sealed class CreateModel(TenantService tenants, UserAdminService users, IServiceScopeFactory scopes, IEmailSender emailSender) : PageModel
+public sealed class CreateModel(
+    TenantService tenants,
+    UserAdminService users,
+    IAuditContext audit,
+    IServiceScopeFactory scopes,
+    IEmailSender emailSender) : PageModel
 {
     [BindProperty]
     public InputModel Input { get; set; } = new();
@@ -28,7 +34,11 @@ public sealed class CreateModel(TenantService tenants, UserAdminService users, I
         if (!ModelState.IsValid)
             return Page();
 
-        // Checked before the tenant exists: a tenant whose administrator couldn't be made would have nobody to manage it.
+        // The new tenant's events name the operator as such: they act from the operators' tenant, not as one of the new tenant's users.
+        // Checked, like the administrator, before the tenant exists: a tenant whose administrator couldn't be made would have nobody
+        // to manage it.
+        if (audit.Actor is not { Type: AuditActorTypes.User, Id: { } operatorId })
+            throw new InvalidOperationException("Only a signed-in operator creates tenants.");
         foreach (var error in users.Check(Administrator()))
             ModelState.AddModelError(string.Empty, error);
         if (!ModelState.IsValid)
@@ -42,7 +52,7 @@ public sealed class CreateModel(TenantService tenants, UserAdminService users, I
             return Page();
         }
 
-        var invited = await InviteAdministratorAsync(CurrentTenant.From(result.Value!), cancellationToken);
+        var invited = await InviteAdministratorAsync(CurrentTenant.From(result.Value!), AuditActor.Operator(operatorId), cancellationToken);
         if (!invited.Succeeded)
         {
             ModelState.AddModelError(string.Empty, $"The tenant was created, but its administrator wasn't: {invited.Errors[0]}");
@@ -53,10 +63,11 @@ public sealed class CreateModel(TenantService tenants, UserAdminService users, I
     }
 
     // The new tenant's own services, on a scope of its own: the user, their link and its URL all belong to that tenant (ADR-0001).
-    private async Task<AdminResult> InviteAdministratorAsync(CurrentTenant tenant, CancellationToken cancellationToken)
+    private async Task<AdminResult> InviteAdministratorAsync(CurrentTenant tenant, AuditActor actor, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<TenantContext>().Use(tenant);
+        scope.ServiceProvider.GetRequiredService<AuditService>().Identify(actor);
 
         var tenantUsers = scope.ServiceProvider.GetRequiredService<UserAdminService>();
         var created = await tenantUsers.CreateAsync(Administrator(), cancellationToken);

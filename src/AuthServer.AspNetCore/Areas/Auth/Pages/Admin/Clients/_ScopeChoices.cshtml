@@ -16,7 +16,7 @@
 }
 
 <label>Admin API</label>
-<span class="hint">For service clients only: what the client's back end may do to this tenant's users. Manage includes read.</span>
+<span class="hint">For service clients only: what the client's back end may do in this tenant. Users manage includes users read; audit read reads the audit events.</span>
 @foreach (var scope in AdminScopes.All)
 {
     <label class="checkbox">
