@@ -66,6 +66,9 @@ dotnet test
 
 The integration tests start PostgreSQL in Docker through Testcontainers.
 
+[CI](.github/workflows/ci.yml) runs on every pull request and on `main`: the build (warnings are errors), `dotnet format
+--verify-no-changes`, a check that the migrations match the model, and the tests.
+
 ## Database migrations
 
 ```bash
