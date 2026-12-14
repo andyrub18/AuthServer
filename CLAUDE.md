@@ -27,6 +27,7 @@ tests/AuthServer.Tests             unit tests
 tests/AuthServer.IntegrationTests  the real Host on a PostgreSQL container (Testcontainers)
 docs/                              vision.md, adr/
 compose.yaml                       PostgreSQL for local runs; deploy/postgres/init creates the server's role (not a superuser)
+.github/workflows/ci.yml           build, format check, migrations check and tests on every pull request and on main
 ```
 
 ## Commands
