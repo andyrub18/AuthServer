@@ -47,17 +47,23 @@ internal sealed class SigningKeyStore(AuthServerDbContext db) : ISigningKeyStore
     {
         var tenantId = db.CurrentTenantId ?? throw new InvalidOperationException("Signing keys belong to a tenant.");
 
-        // Instances creating a tenant's first key queue on its row, and each looks again once it holds the lock.
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM auth.tenants WHERE id = {tenantId} FOR UPDATE", cancellationToken);
-
-        if (!await db.SigningKeys.AnyAsync(cancellationToken))
+        // Tried again whole when PostgreSQL refuses it for a conflict (ConflictRetryStrategy), so an attempt starts with the key untracked.
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async cancellation =>
         {
-            db.SigningKeys.Add(key);
-            await db.SaveChangesAsync(cancellationToken);
             db.Entry(key).State = EntityState.Detached;
-        }
 
-        await transaction.CommitAsync(cancellationToken);
+            // Instances creating a tenant's first key queue on its row, and each looks again once it holds the lock.
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellation);
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM auth.tenants WHERE id = {tenantId} FOR UPDATE", cancellation);
+
+            if (!await db.SigningKeys.AnyAsync(cancellation))
+            {
+                db.SigningKeys.Add(key);
+                await db.SaveChangesAsync(cancellation);
+                db.Entry(key).State = EntityState.Detached;
+            }
+
+            await transaction.CommitAsync(cancellation);
+        }, cancellationToken);
     }
 }

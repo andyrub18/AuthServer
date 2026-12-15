@@ -176,6 +176,22 @@ public sealed class AdminApiClientsTests(AuthServerFactory factory)
         Assert.Contains("invalid_client", await refresh.Content.ReadAsStringAsync(Cancellation));
     }
 
+    // OpenIddict deletes a client with its tokens in a serializable transaction, and PostgreSQL refuses one of two that overlap (40001):
+    // the server tries it again instead of answering 500. Found by the contract suite, which deletes what it made in parallel.
+    [Fact]
+    public async Task Clients_deleted_at_the_same_time_are_all_deleted()
+    {
+        var (_, token) = await ManagerAsync();
+        using var browser = factory.CreateBrowser();
+        var clients = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => factory.CreateServiceClientAsync(factory.Tenant)));
+        await Task.WhenAll(clients.Select(client => Oidc.ClientCredentialsAsync(browser.Http, client, scope: null)));
+        var ids = await Task.WhenAll(clients.Select(client => IdOfAsync(client.ClientId)));
+
+        var deleted = await Task.WhenAll(ids.Select(id => SendAsync(browser, token, HttpMethod.Delete, $"clients/{id}")));
+
+        Assert.All(deleted, response => Assert.Equal(HttpStatusCode.NoContent, response.StatusCode));
+    }
+
     [Fact]
     public async Task A_taken_client_id_answers_409()
     {

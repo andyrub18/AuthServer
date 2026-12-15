@@ -23,6 +23,7 @@ One server hosts many tenants, each a separate identity provider with its own is
 | `src/AuthServer.Host` | The standalone server: configuration and startup only. |
 | `tests/AuthServer.Tests` | Unit tests. |
 | `tests/AuthServer.IntegrationTests` | End-to-end tests against the real host and a PostgreSQL container. |
+| `tests/AuthServer.ContractTests` | The contract suite: what products rely on, over HTTP only. Runs against the real host, or against your server. |
 
 ## Run it locally
 
@@ -178,10 +179,46 @@ being equal to `client_id`.
 dotnet test
 ```
 
-The integration tests start PostgreSQL in Docker through Testcontainers.
+The integration tests and the contract suite start PostgreSQL in Docker through Testcontainers.
 
 [CI](.github/workflows/ci.yml) runs on every pull request and on `main`: the build (warnings are errors), `dotnet format
 --verify-no-changes`, a check that the migrations match the model, and the tests.
+
+## Contract suite
+
+`tests/AuthServer.ContractTests` checks what a product relies on, over HTTP only ([ADR-0008](docs/adr/0008-contract-suite.md)):
+discovery and signing keys, client credentials, revocation and introspection, every admin API endpoint with its status codes,
+problem codes and the members products read, and the audit events of its own calls. It reads the members it needs and ignores the
+others, so a server that only adds passes. `dotnet test` runs it against the real host, started in-process.
+
+To check a server of yours, run it from a checkout of the version you deploy. To check that an upgrade changes nothing your
+product uses, run the suite of the version your product was built against on the version you're moving to.
+
+```bash
+export AUTHSERVER_CONTRACT_URL=https://idp.staging.example.com
+export AUTHSERVER_CONTRACT_TENANT=contract
+export AUTHSERVER_CONTRACT_CLIENT_ID=contract-suite
+export AUTHSERVER_CONTRACT_CLIENT_SECRET=<the client's secret, from your secret store>
+dotnet test --project tests/AuthServer.ContractTests
+```
+
+| Variable | What it is |
+| --- | --- |
+| `AUTHSERVER_CONTRACT_URL` | The server's address. Without it, the suite starts its own server. |
+| `AUTHSERVER_CONTRACT_TENANT` | A tenant for the suite alone. Required with the URL; `system` is refused. |
+| `AUTHSERVER_CONTRACT_CLIENT_ID`, `AUTHSERVER_CONTRACT_CLIENT_SECRET` | A service client of that tenant with `admin.users.manage`, `admin.audit.read` and `admin.clients.manage`, made in its console. |
+| `AUTHSERVER_CONTRACT_OPERATOR_CLIENT_ID`, `AUTHSERVER_CONTRACT_OPERATOR_CLIENT_SECRET` | Optional: a service client of the `system` tenant with `admin.tenants.manage`. Without it, the tenants tests are skipped. |
+
+- **Use a staging server and a tenant of its own.** The suite creates users at `example.test` addresses, and clients and API scopes
+  whose names start with `contract-`. It erases the users and deletes the clients and scopes when each test ends, but erased users
+  keep their row and their audit events stay. With the operators' client, it also creates tenants named `contract-…` and leaves them
+  suspended: tenants aren't deleted.
+- **Emails go to `example.test`,** which never receives mail. Point the server's SMTP settings at a mail sink, such as Mailpit. A server
+  in Development without SMTP settings writes emails, links included, to its log: use that only on your own machine.
+- **Use `https`.** The suite sends its secrets in its requests, so it takes `http` only for a server on the same machine, and it follows
+  no redirects.
+- **Its output holds no secret.** An error about a variable names the variable, never its value, and a failure message that shows a
+  body hides its tokens and client secrets.
 
 ## Database migrations
 
@@ -258,6 +295,10 @@ server refuses `/t/` requests. The server doesn't configure Data Protection, sin
 the key ring to survive restarts, and to be encrypted in production. If the app uses ASP.NET Core Identity for its own users,
 its security stamp validators and their settings stay its own: the server's check uses `SecurityStampValidatorOptions` named
 `AuthServer.Session`, and signing out of the server never touches Identity's other cookies.
+
+AuthServer's database context tries an operation again when PostgreSQL refuses it for a conflict with another transaction (a
+serialization failure or a deadlock). So don't call AuthServer's services inside a transaction of your own on `AuthServerDbContext`,
+or inside a `TransactionScope`: EF Core refuses a retrying strategy's operations there.
 
 Emailed links carry their secret in the URL. Keep `Microsoft.AspNetCore` logging at `Warning` (the standalone server's
 default): at `Information`, ASP.NET Core logs every request's URL. HTTP logging, tracing and proxies that record full URLs

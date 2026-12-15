@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\AuthServer.AspNetCore\AuthServer.AspNetCore.csproj" />
+    <ProjectReference Include="..\..\src\AuthServer.EntityFrameworkCore\AuthServer.EntityFrameworkCore.csproj" />
   </ItemGroup>
 
   <ItemGroup>

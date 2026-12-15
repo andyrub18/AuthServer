@@ -59,9 +59,11 @@ public static class AuthServerEntityFrameworkCoreExtensions
 
 internal static class AuthServerDatabase
 {
+    /// <remarks>Conflicts between transactions are tried again (<see cref="ConflictRetryStrategy"/>, ADR-0008).</remarks>
     public static DbContextOptionsBuilder UseNpgsql(DbContextOptionsBuilder options, string connectionString) =>
-        options.UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable(
-            AuthServerDbContext.MigrationsHistoryTable, AuthServerDbContext.Schema));
+        options.UseNpgsql(connectionString, npgsql => npgsql
+            .MigrationsHistoryTable(AuthServerDbContext.MigrationsHistoryTable, AuthServerDbContext.Schema)
+            .ExecutionStrategy(dependencies => new ConflictRetryStrategy(dependencies)));
 }
 
 /// <summary>Used only by <c>dotnet ef</c> to create migrations; it never opens a connection.</summary>

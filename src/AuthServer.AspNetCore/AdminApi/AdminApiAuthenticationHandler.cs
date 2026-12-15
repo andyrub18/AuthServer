@@ -74,6 +74,8 @@ internal sealed class AdminApiAuthenticationHandler(
         }
 
         var result = await HandleAuthenticateOnceSafeAsync();
+        // Every answer of the admin API, refusals included (ADR-0007): the endpoints' own filter never runs for these.
+        Response.Headers.CacheControl = "no-store";
         Response.Headers.Append(HeaderNames.WWWAuthenticate, result.Failure is null ? "Bearer" : "Bearer error=\"invalid_token\"");
         await AdminApiResults.Problem(StatusCodes.Status401Unauthorized, "unauthorized", "A valid bearer access token for the admin API is required.")
             .ExecuteAsync(Context);
@@ -87,6 +89,7 @@ internal sealed class AdminApiAuthenticationHandler(
             return;
         }
 
+        Response.Headers.CacheControl = "no-store";
         Response.Headers.Append(HeaderNames.WWWAuthenticate, "Bearer error=\"insufficient_scope\"");
         await AdminApiResults.Problem(StatusCodes.Status403Forbidden, "insufficient_scope", "The access token lacks the scope this operation needs.")
             .ExecuteAsync(Context);

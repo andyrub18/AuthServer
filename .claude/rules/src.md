@@ -160,6 +160,9 @@ AuthServer can share a process, a DI container and a database with an app that h
   own routes on the same path keep working. Inside a tenant it drops every route without that metadata, except the library's static
   assets. The Auth area's pages get it through the convention in `AddAuthServer` (the error page gets `AlsoOutsideTenants`).
 - Reads: `AsNoTracking()` and project to DTOs. No lazy loading.
+- **Transactions** run inside `db.Database.CreateExecutionStrategy().ExecuteAsync(...)`: `ConflictRetryStrategy` tries an operation again
+  on a serialization failure or a deadlock (ADR-0008), and EF Core refuses a transaction begun outside it. The whole lambda runs again
+  on a retry: start it from a clean state (detach what an earlier attempt tracked), and do nothing in it outside the database.
 
 ## Dependencies
 
