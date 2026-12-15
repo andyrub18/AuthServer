@@ -100,6 +100,20 @@ public sealed class AdminApiTests(AuthServerFactory factory)
         Assert.Equal("unauthorized", await AdminApi.ProblemCodeAsync(response));
     }
 
+    // ADR-0007: every answer of the admin API, refusals included. The authentication handler writes these, not the endpoints.
+    [Fact]
+    public async Task Refusals_are_never_cached_either()
+    {
+        var reader = await ServiceTokenAsync(factory.Tenant, AdminScopes.UsersRead);
+        using var browser = factory.CreateBrowser();
+
+        var anonymous = await AdminApi.SendAsync(browser.Http, factory.Tenant, token: null, HttpMethod.Get, $"users/{Guid.NewGuid()}");
+        var forbidden = await AdminApi.SendAsync(browser.Http, factory.Tenant, reader, HttpMethod.Post, $"users/{Guid.NewGuid()}/disable");
+
+        Assert.Equal((HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden), (anonymous.StatusCode, forbidden.StatusCode));
+        Assert.All([anonymous, forbidden], response => Assert.True(response.Headers.CacheControl?.NoStore));
+    }
+
     [Fact]
     public async Task A_malformed_token_is_refused()
     {

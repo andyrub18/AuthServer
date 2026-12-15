@@ -12,6 +12,19 @@ internal sealed class UserErasureStore(AuthServerDbContext db) : IUserErasureSto
 {
     public async Task<bool> EraseAsync(Guid userId, DateTimeOffset erasedAt, CancellationToken cancellationToken = default)
     {
+        // Tried again whole when PostgreSQL refuses it for a conflict, which means nothing in it was committed (ConflictRetryStrategy).
+        var wiped = await db.Database.CreateExecutionStrategy().ExecuteAsync(
+            (userId, erasedAt), (_, state, cancellation) => WipeAsync(state.userId, state.erasedAt, cancellation), null, cancellationToken);
+
+        // The statements bypassed the change tracker: forget the user's tracked copy, so no later save in this scope writes it back.
+        foreach (var entry in db.ChangeTracker.Entries<User>().Where(entry => entry.Entity.Id == userId).ToList())
+            entry.State = EntityState.Detached;
+
+        return wiped == 1;
+    }
+
+    private async Task<int> WipeAsync(Guid userId, DateTimeOffset erasedAt, CancellationToken cancellationToken)
+    {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
         await db.UserClaims.Where(claim => claim.UserId == userId).ExecuteDeleteAsync(cancellationToken);
@@ -46,11 +59,6 @@ internal sealed class UserErasureStore(AuthServerDbContext db) : IUserErasureSto
             .SetProperty(user => user.DeletedAt, erasedAt), cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
-
-        // The statements bypassed the change tracker: forget the user's tracked copy, so no later save in this scope writes it back.
-        foreach (var entry in db.ChangeTracker.Entries<User>().Where(entry => entry.Entity.Id == userId).ToList())
-            entry.State = EntityState.Detached;
-
-        return wiped == 1;
+        return wiped;
     }
 }
