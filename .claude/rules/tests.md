@@ -6,13 +6,14 @@ paths:
 # Test conventions
 
 xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert`. No assertion or mocking library: write a small fake.
-`dotnet test` runs both projects; the integration tests need Docker.
+`dotnet test` runs the three projects; the integration tests and the contract suite need Docker.
 
 ## Where a test goes
 
 - `tests/AuthServer.Tests`: pure logic (claim destinations, validation, time rules). Internal types are visible to it.
 - `tests/AuthServer.IntegrationTests`: anything that touches the database, the pipeline, a page or the protocol. It runs the real
   `AuthServer.Host` (`Program`) on a PostgreSQL container.
+- `tests/AuthServer.ContractTests`: what a consumer relies on in the admin API and the protocol, checked over HTTP only (see below).
 
 ## Integration tests
 
@@ -41,6 +42,21 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
 - Every security behavior has a test that would fail if it regressed: lockout, the same answer for unknown users,
   local redirects only, revocation on a security stamp change, admin pages refused to non-administrators, admin API calls refused
   without the right token, scope or tenant.
+
+## Contract suite
+
+`tests/AuthServer.ContractTests` (ADR-0008) checks what consumers rely on, as a consumer does: over HTTP only.
+
+- Only `Hosting/` touches the server's code: it starts the Host in-process and creates the suite's tenant and service clients, as an
+  operator would. Tests never reference a server type: they use `Consumer` and `ContractServer`, and write scope names, problem codes
+  and members out as literals, since those are the contract.
+- Read the members a test needs, with their types, and nothing else: never compare a whole body or the list of members, so a server
+  that adds a member still passes.
+- Each test makes its own data with unique names (`Consumer.Unique`, `Consumer.NewEmail`) and registers it with `Consumer.Cleanup()`,
+  which erases users and deletes clients and scopes when the test ends. Never rely on another test's data or on a tenant being empty.
+- A test must also pass against a remote server: no emails read, no logs, no database, no clock assumptions. Tenants tests need the
+  operators' client and skip without it (`Assert.SkipUnless`).
+- A behavior the suite checks also has an integration test, which can look past the API (events, rows, logs).
 
 ## Names
 

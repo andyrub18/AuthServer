@@ -7,7 +7,8 @@ library inside an app. Meant to be reused by several products, so **nothing in i
 **Status:** roadmap step 2 (tenancy, ADR-0001) is done. Step 3 is under way: server-side sessions and stored action tokens
 (ADR-0002, ADR-0003) are built, and so are service clients, the admin API's users endpoints and invitations (ADR-0004), token
 revocation and introspection with API clients (ADR-0005), audit events (ADR-0006), and the rest of the admin API: user search,
-changes and erasure, clients, API scopes and tenants (ADR-0007), with the console's matching pages. The contract suite is next.
+changes and erasure, clients, API scopes and tenants (ADR-0007), with the console's matching pages, and the contract suite (ADR-0008).
+A container image and startup seeding are next, in their own ADR.
 See `docs/vision.md`, section 8.
 
 ## Read before working
@@ -28,6 +29,7 @@ src/AuthServer.AspNetCore          OpenIddict server, tenant resolution (/t/{slu
 src/AuthServer.Host                the standalone server: Program.cs and configuration only
 tests/AuthServer.Tests             unit tests
 tests/AuthServer.IntegrationTests  the real Host on a PostgreSQL container (Testcontainers)
+tests/AuthServer.ContractTests     the contract suite (ADR-0008): HTTP only, against the Host in-process or a server given by environment variables
 docs/                              vision.md, adr/
 compose.yaml                       PostgreSQL for local runs; deploy/postgres/init creates the server's role (not a superuser)
 .github/workflows/ci.yml           build, format check, migrations check and tests on every pull request and on main
@@ -39,7 +41,7 @@ compose.yaml                       PostgreSQL for local runs; deploy/postgres/in
 - Local database: `docker compose up -d`. The Host's bootstrap password: `dotnet user-secrets set "AuthServer:Bootstrap:Password" "<pwd>" --project src/AuthServer.Host`.
 - Run: `dotnet run --project src/AuthServer.Host` (https://localhost:7028; migrates and creates `admin@localhost` in Development).
 - `dotnet build` from the repository root (warnings are errors).
-- `dotnet test` runs both test projects on Microsoft Testing Platform. The integration tests need Docker.
+- `dotnet test` runs the three test projects on Microsoft Testing Platform. The integration tests and the contract suite need Docker.
   One project: `dotnet test --project tests/AuthServer.Tests`.
 - `dotnet format --verify-no-changes` (the format hook only fixes whitespace; this also checks style and naming).
 - New migration: `dotnet ef migrations add <Name> --project src/AuthServer.EntityFrameworkCore --output-dir Migrations`.

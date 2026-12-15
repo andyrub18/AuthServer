@@ -16,5 +16,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/AuthServer.Tests/AuthServer.Tests.csproj" />
     <Project Path="tests/AuthServer.IntegrationTests/AuthServer.IntegrationTests.csproj" />
+    <Project Path="tests/AuthServer.ContractTests/AuthServer.ContractTests.csproj" />
   </Folder>
 </Solution>
