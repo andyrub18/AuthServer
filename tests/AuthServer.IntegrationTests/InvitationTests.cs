@@ -235,7 +235,9 @@ public sealed class InvitationTests(AuthServerFactory factory)
         Assert.Equal(UserStatus.Invited, invited!.Status);
         Assert.False(invited.IsAdministrator);
         Assert.StartsWith(factory.Tenant.Url("Auth/Account/Action?token="), factory.LinkSentTo(email));
-        Assert.Contains("Invited", await browser.Http.GetStringAsync(factory.Tenant.Url("Auth/Admin/Users"), Cancellation));
+        var listed = await ReadAsync(await browser.SubmitFormAsync(factory.Tenant.Url("Auth/Admin/Users"), ("Search.Query", email)));
+        Assert.Contains($"{email}</a></td>", listed);
+        Assert.Contains("<td>Invited</td>", listed);
     }
 
     private async Task<string> ServiceTokenAsync()

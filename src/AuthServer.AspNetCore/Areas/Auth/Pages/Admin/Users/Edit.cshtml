@@ -1,0 +1,134 @@
+@page "{id:guid}"
+@using AuthServer.Core.ActionTokens
+@model AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Users.EditModel
+@{
+    ViewData["Title"] = "Edit user";
+}
+
+<section class="card">
+    <h1>Edit user</h1>
+    @if (Model.Notice is { } notice)
+    {
+        <p class="notice">@notice</p>
+    }
+    <div asp-validation-summary="ModelOnly" class="errors"></div>
+
+    <dl class="details">
+        <dt>Email</dt>
+        <dd>@Model.Email</dd>
+        <dt>Status</dt>
+        <dd>@Model.Status</dd>
+        <dt>Email confirmed</dt>
+        <dd>@(Model.EmailConfirmed ? "Yes" : "No")</dd>
+        <dt>Locked out</dt>
+        <dd>@(Model.LockedOut ? "Yes" : "No")</dd>
+        <dt>Administrator</dt>
+        <dd>@(Model.Administrator ? "Yes, of this tenant" : "No")</dd>
+        <dt>Created</dt>
+        <dd>@Model.CreatedAt.ToString("yyyy-MM-dd HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture)</dd>
+        <dt>Active sessions</dt>
+        <dd>@Model.ActiveSessions</dd>
+        <dt>Id</dt>
+        <dd><code>@Model.Id</code></dd>
+    </dl>
+
+    <form method="post" class="stacked">
+        <label asp-for="Input.Email"></label>
+        @if (Model.IsSelf)
+        {
+            <input asp-for="Input.Email" readonly />
+            <span class="hint">You can't change your own email address: another administrator can.</span>
+        }
+        else
+        {
+            <input asp-for="Input.Email" autocomplete="off" />
+            <span class="hint">A new address is unverified: the user's sessions end now, and they sign in again once they verify it.</span>
+        }
+        <span asp-validation-for="Input.Email" class="field-error"></span>
+
+        <label asp-for="Input.FirstName"></label>
+        <input asp-for="Input.FirstName" autocomplete="off" />
+        <span asp-validation-for="Input.FirstName" class="field-error"></span>
+
+        <label asp-for="Input.LastName"></label>
+        <input asp-for="Input.LastName" autocomplete="off" />
+        <span asp-validation-for="Input.LastName" class="field-error"></span>
+
+        <label asp-for="Input.Language"></label>
+        <input asp-for="Input.Language" autocomplete="off" />
+        <span class="hint">Optional. A language tag such as <code>fr</code>, <code>ht</code> or <code>en-US</code>.</span>
+        <span asp-validation-for="Input.Language" class="field-error"></span>
+
+        <div class="actions">
+            <button type="submit">Save</button>
+            <a asp-page="./Index">Back to users</a>
+            <a asp-page="/Admin/Audit/Index" asp-route-userId="@Model.Id">Audit</a>
+        </div>
+    </form>
+</section>
+
+<section class="card">
+    <h2>Emailed links</h2>
+    @if (Model.Links.Count == 0)
+    {
+        <p class="muted">A disabled user gets no links: enable them first.</p>
+    }
+    else
+    {
+        <p class="hint">Each link works once, for a limited time. Sending one stops the user's earlier unused link of the same kind.
+            @if (Model.Status is UserStatus.Active && !Model.EmailConfirmed)
+            {
+                <text>Unless you changed the address yourself, send the link that also sets a new password: someone else may have
+                    registered the address, and verifying alone would keep their password.</text>
+            }
+        </p>
+        <div class="actions">
+            @foreach (var purpose in Model.Links)
+            {
+                <form method="post" asp-page-handler="SendLink" asp-route-id="@Model.Id" class="inline-block">
+                    <input type="hidden" name="purpose" value="@purpose" />
+                    <button type="submit" class="secondary">@(purpose switch
+                    {
+                        ActionPurpose.Invitation when Model.Status is UserStatus.Invited => "Send the invitation again",
+                        ActionPurpose.Invitation => "Send a link to verify the address and set a new password",
+                        ActionPurpose.EmailVerification => "Send a link to verify the email address",
+                        _ => "Send a link to set a new password",
+                    })</button>
+                </form>
+            }
+        </div>
+    }
+</section>
+
+<section class="card">
+    <h2>Access</h2>
+    <div class="actions">
+        <form method="post" asp-page-handler="EndSessions" asp-route-id="@Model.Id" class="inline-block">
+            <button type="submit" class="secondary">Sign out everywhere</button>
+        </form>
+        @if (Model.Status is UserStatus.Disabled)
+        {
+            <form method="post" asp-page-handler="Enable" asp-route-id="@Model.Id" class="inline-block">
+                <button type="submit" class="secondary">Enable</button>
+            </form>
+        }
+        else if (!Model.IsSelf)
+        {
+            <form method="post" asp-page-handler="Disable" asp-route-id="@Model.Id" class="inline-block">
+                <button type="submit" class="danger">Disable</button>
+            </form>
+        }
+        @if (!Model.IsSelf)
+        {
+            <a class="button danger" asp-page="./Erase" asp-route-id="@Model.Id">Erase…</a>
+        }
+    </div>
+    <p class="hint">
+        Signing out everywhere ends the user's sessions and revokes their tokens. Disabling also refuses them at sign-in until they are
+        enabled again. Erasing removes their personal data for good.
+        @if (Model.IsSelf)
+        {
+            <text>You can't disable or erase your own account: another administrator can.</text>
+        }
+    </p>
+</section>

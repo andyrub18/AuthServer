@@ -51,3 +51,17 @@
         </form>
     }
 </section>
+
+@if (Model.NewSecret is null)
+{
+    <section class="card">
+        <h2>Secret and deletion</h2>
+        <div class="actions">
+            @if (Model.Type is not AuthServer.Core.Clients.ClientType.Public)
+            {
+                <a class="button secondary" asp-page="./Secret" asp-route-id="@Model.Id">Replace the secret…</a>
+            }
+            <a class="button danger" asp-page="./Delete" asp-route-id="@Model.Id">Delete…</a>
+        </div>
+    </section>
+}

@@ -89,6 +89,11 @@ AuthServer can share a process, a DI container and a database with an app that h
   request's `Host` alone.
 - A disabled user (`DisabledAt`) is refused in `AuthServerSignInManager.CanSignInAsync`, so every sign-in and refresh path refuses them.
   Disabling goes through `UserAdminService.DisableAsync`.
+- **Console pages** (`Admin/`) call the same Core services as the admin API, without its limits on administrators and admin
+  scopes (`forAdminApi: false`). They find records only through the current tenant's services and answer 404 otherwise. Search
+  terms are posted, never put in a URL. After an action, a page redirects with a fixed `done` code that it maps to its own text.
+  Erasing, deleting and replacing a secret go through a confirmation page. An administrator can't disable or erase themselves,
+  or change their own email address: each would lock them out.
 - UI text is English for now. Localization comes in one step for pages and emails (resx). Don't add another mechanism before it.
 
 ## Admin API

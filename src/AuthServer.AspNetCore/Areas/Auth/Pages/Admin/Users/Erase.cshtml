@@ -1,0 +1,37 @@
+@page "{id:guid}"
+@model AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Users.EraseModel
+@{
+    ViewData["Title"] = "Erase user";
+}
+
+<section class="card">
+    <h1>Erase user</h1>
+    <div asp-validation-summary="ModelOnly" class="errors"></div>
+    <dl class="details">
+        <dt>Email</dt>
+        <dd>@Model.Email</dd>
+        <dt>Name</dt>
+        <dd>@Model.Name</dd>
+    </dl>
+    @if (Model.IsSelf)
+    {
+        <p>You can't erase your own account: another administrator can.</p>
+        <p><a asp-page="./Edit" asp-route-id="@Model.Id">Back to the user</a></p>
+    }
+    else
+    {
+        <p>Erasing the user can't be undone:</p>
+        <ul>
+            <li>their sessions end, and their grants, tokens and emailed links stop working at once;</li>
+            <li>their email address, names, password and language are wiped, and the address is free for a new account;</li>
+            <li>their id stays taken, so no one else ever gets it, and audit events keep it.</li>
+        </ul>
+        <p class="hint">Apps keep what they stored under the user's id: erase it there too.</p>
+        <form method="post" class="stacked">
+            <div class="actions">
+                <button type="submit" class="danger">Erase the user</button>
+                <a asp-page="./Edit" asp-route-id="@Model.Id">Cancel</a>
+            </div>
+        </form>
+    }
+</section>

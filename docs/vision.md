@@ -1,7 +1,7 @@
 # AuthServer: vision and offering
 
 - **Status:** Draft, under discussion with the project owner. Sections marked **Proposed** aren't decided; section 9 lists what is.
-- **Last reviewed:** 2026-12-14
+- **Last reviewed:** 2026-12-15
 - **Name:** "AuthServer" is a placeholder.
 
 ## 1. What it is
@@ -156,7 +156,7 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Accounts | Sign-up limited to email domains | Later |
 | Accounts | Invitations: one link verifies the email and sets the password, then offers the way back to the client | Done (admin API and console) |
 | Accounts | Disabling and enabling users | Done (admin API) |
-| Accounts | Changing a user's names, language and email, and erasing a user, by administrators (the id stays taken) | Done (admin API, [ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)); the console's pages next |
+| Accounts | Changing a user's names, language and email, and erasing a user, by administrators (the id stays taken) | Done (admin API and console, [ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)) |
 | Accounts | Forgot password; changing one's own password and email | Step 3 |
 | Accounts | Account page: sessions with "sign out everywhere" | Done |
 | Accounts | Account page: profile, password, MFA | Steps 3–5 |
@@ -169,7 +169,7 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Branding | Deeper changes: an embedding app overrides any page (a Razor Class Library rule) | Done, to document |
 | Localization | Pages and emails in the user's language (`ui_locales`, then the user's setting, then the tenant's default). French, Haitian Creole and English shipped | Step 4 |
 | Admin | Admin API v1 (section 7) | Done ([ADR-0004](adr/0004-admin-api-and-service-clients.md), [ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)), except `/tenant` and email templates (step 4) |
-| Admin | Admin console: operators manage tenants, each created with its first administrator; tenant administrators manage their own tenant's clients (service clients too), scopes and users, invite users, end a user's sessions, and read the tenant's audit events | Done (basic), grows with each step |
+| Admin | Admin console: operators manage tenants, each created with its first administrator; tenant administrators manage their own tenant's clients (service clients too, secrets replaced and clients deleted), scopes and users (search, changes, links, disabling, erasure), invite users, end a user's sessions, and read the tenant's audit events | Done (basic), grows with each step |
 | Federation | Upstream OpenID Connect per tenant (Entra ID, Google, any OIDC), chosen by email domain | Step 6 |
 | Federation | SAML 2.0 to customers' identity providers | Step 8 |
 | Federation | LDAP and Active Directory | Step 9 |
@@ -226,7 +226,7 @@ The order, agreed on 2026-12-12: skeleton, tenancy, admin API, localization and 
 | --- | --- | --- |
 | 1 | **Skeleton** on .NET 10 and OpenIddict 7: the four projects, code flow, sessions, admin pages, tests | Done: 33 tests pass |
 | 2 | **Tenancy:** a spike on M1–M3, then an ADR, then tenants, the system tenant, the issuer and signing keys per tenant, `tenant_id` and row-level security on every table, uniqueness per tenant, sign-up setting. The Initial migration is rebuilt (no production data yet) | Done ([ADR-0001](adr/0001-tenancy-model.md), accepted 2026-12-12): 114 tests pass, including two tenants' users, clients, codes, refresh tokens and sessions refused across the boundary, and row-level security checked in SQL |
-| 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators. In progress: server-side sessions and stored action tokens are done ([ADR-0002](adr/0002-server-side-sessions.md), [ADR-0003](adr/0003-stored-action-tokens.md)); service clients, client credentials, the admin API's users endpoints and invitations are built ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); revocation and introspection, with API clients, are built ([ADR-0005](adr/0005-token-revocation-and-introspection.md)); audit events are built ([ADR-0006](adr/0006-audit-events.md)); the rest of the admin API, users, clients, API scopes and tenants, is built ([ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)) | SGC's port contract passes against AuthServer |
+| 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators. In progress: server-side sessions and stored action tokens are done ([ADR-0002](adr/0002-server-side-sessions.md), [ADR-0003](adr/0003-stored-action-tokens.md)); service clients, client credentials, the admin API's users endpoints and invitations are built ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); revocation and introspection, with API clients, are built ([ADR-0005](adr/0005-token-revocation-and-introspection.md)); audit events are built ([ADR-0006](adr/0006-audit-events.md)); the rest of the admin API, users, clients, API scopes and tenants, is built, with the console's matching pages ([ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)) | SGC's port contract passes against AuthServer |
 | 4 | **Localization and branding:** resources for pages and emails in fr, ht, en; tenant languages; per-tenant branding; tenants' own email templates (an ADR first: the template engine must be sandboxed, since tenants write the text) | An invitation in Creole, in the tenant's look |
 | 5 | **MFA and hardening:** TOTP, recovery codes, passkeys, MFA policy, password policy, rate limiting | A tenant that requires MFA can't be entered without it |
 | 6 | **Upstream OpenID Connect** per tenant: Entra ID, Google, generic; routing by email domain; linking rules | A tenant's users sign in with their Entra ID accounts |
@@ -260,14 +260,19 @@ Still open:
 ## Follow-ups
 
 - The OpenID Foundation's conformance suite was planned from step 2 on and isn't set up yet. It needs a reachable test deployment.
-- ADR-0004's follow-ups: the contract suite, "forgot password" requiring `PublicOrigin`, and the console's disable, enable and resend.
+- ADR-0004's follow-ups: the contract suite, and "forgot password" requiring `PublicOrigin`.
 - ADR-0005's follow-ups: rate limiting on revocation and introspection (step 5); the contract suite checks both; an index on
   tokens' and authorizations' subject if ending a user's sessions gets slow.
-- ADR-0007's follow-ups: the console's matching pages (edit, erase, disable and enable users; delete clients and replace secrets;
-  delete scopes); `/tenant`, its settings and the email templates (step 4), with an email to the old address when an
+- ADR-0007's follow-ups: `/tenant`, its settings and the email templates (step 4), with an email to the old address when an
   administrator changes a user's address; re-inviting a tenant's first administrator from the
   operators' tenant; a trigram index for user search when a tenant needs it; the contract suite covers these endpoints; rate
   limiting on the admin API (step 5).
+- The console can't yet make an existing user an administrator of their tenant, or take that away: only an invitation sets it.
+  An administrator can't disable or erase themselves, or change their own email address, so a tenant keeps one, unless two
+  administrators remove each other at once. An administrator can change another administrator's address and then send them a
+  password link, which takes over their account: administrators of a tenant are equals, and the audit events record both steps.
+  Decide whether that needs more, such as an email to the old address (step 4) (found while building the console's user pages,
+  2026-12-15).
 - ADR-0006's follow-ups: the audit retention setting (one year by default) and its sweep in step 5, which needs its own way past
   the append-only trigger; an export or stream for a SIEM; a user's view of their recent sign-ins; new events as features land;
   the contract suite reads the events of the admin calls it makes.

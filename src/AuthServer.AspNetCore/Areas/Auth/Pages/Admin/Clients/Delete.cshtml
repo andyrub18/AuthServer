@@ -1,0 +1,26 @@
+@page "{id:guid}"
+@model DeleteModel
+@{
+    ViewData["Title"] = "Delete client";
+}
+
+<section class="card">
+    <h1>Delete client</h1>
+    <div asp-validation-summary="ModelOnly" class="errors"></div>
+    <dl class="details">
+        <dt>Client id</dt>
+        <dd><code>@Model.ClientId</code></dd>
+        <dt>Name</dt>
+        <dd>@Model.DisplayName</dd>
+        <dt>Type</dt>
+        <dd>@Model.Type</dd>
+    </dl>
+    <p>Deleting the client can't be undone. Its grants and tokens are deleted with it: no one signs in through it any more, and the
+        tokens it holds stop working at once.</p>
+    <form method="post" class="stacked">
+        <div class="actions">
+            <button type="submit" class="danger">Delete the client</button>
+            <a asp-page="./Edit" asp-route-id="@Model.Id">Cancel</a>
+        </div>
+    </form>
+</section>
