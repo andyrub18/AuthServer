@@ -16,7 +16,8 @@ internal sealed record AdminProblem(
     string Code,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Detail = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Errors = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? UserId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? UserId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? ClientIds = null);
 
 /// <summary>
 /// The admin API's JSON, in and out. Its own serializer options, never the host app's: an app embedding AuthServer may name or
@@ -38,9 +39,15 @@ internal static class AdminApiResults
     public static IResult Ok<T>(T value, int statusCode = StatusCodes.Status200OK) =>
         Results.Json(value, Json, "application/json", statusCode);
 
-    public static IResult Problem(int statusCode, string code, string? detail = null, IReadOnlyList<string>? errors = null, Guid? userId = null) =>
+    public static IResult Problem(
+        int statusCode,
+        string code,
+        string? detail = null,
+        IReadOnlyList<string>? errors = null,
+        Guid? userId = null,
+        IReadOnlyList<string>? clientIds = null) =>
         Results.Json(
-            new AdminProblem("about:blank", ReasonPhrases.GetReasonPhrase(statusCode), statusCode, code, detail, errors, userId),
+            new AdminProblem("about:blank", ReasonPhrases.GetReasonPhrase(statusCode), statusCode, code, detail, errors, userId, clientIds),
             Json,
             ProblemContentType,
             statusCode);
@@ -52,6 +59,9 @@ internal static class AdminApiResults
 
     public static IResult NotFound(string code, string detail) => Problem(StatusCodes.Status404NotFound, code, detail);
 
+    /// <summary>An expected failure from Core with a known error, such as a conflict: its own message is the detail.</summary>
+    public static IResult Problem(int statusCode, AdminError error) => Problem(statusCode, error.Code, error.Message);
+
     public static IResult Invalid(params IReadOnlyList<string> errors) =>
         Problem(StatusCodes.Status400BadRequest, ValidationFailed, "The request is not valid.", errors);
 
@@ -62,7 +72,8 @@ internal static class AdminApiResults
         where T : class
     {
         if (!request.HasJsonContentType())
-            return (null, Problem(StatusCodes.Status415UnsupportedMediaType, "unsupported_media_type", "Send the body as application/json."));
+            return (null, Problem(StatusCodes.Status415UnsupportedMediaType, "unsupported_media_type",
+                "Send the body as application/json (or application/merge-patch+json for a PATCH)."));
 
         try
         {

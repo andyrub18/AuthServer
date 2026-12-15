@@ -6,8 +6,12 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 namespace AuthServer.Core.ApiScopes;
 
 /// <summary>Creates and edits API scopes: what an access token lets a client do, and for which API.</summary>
-public sealed class ScopeService(IOpenIddictScopeManager scopes, AuditService audit)
+public sealed class ScopeService(IOpenIddictScopeManager scopes, IOpenIddictApplicationManager applications, AuditService audit)
 {
+    public static readonly AdminError NotFound = new("api_scope.not_found", "No API scope has this id in this tenant.");
+    public static readonly AdminError NameTaken = new("api_scope.name_taken", "An API scope with this name already exists.");
+    public static readonly AdminError InUse = new("api_scope.in_use", "Clients are allowed this scope: remove it from them first.");
+
     // Standard OpenID Connect scopes are built into the server and can't be redefined.
     internal static readonly HashSet<string> ReservedNames =
     [
@@ -33,6 +37,21 @@ public sealed class ScopeService(IOpenIddictScopeManager scopes, AuditService au
         return [.. result.OrderBy(scope => scope.Name, StringComparer.Ordinal)];
     }
 
+    /// <summary>Every API scope of the tenant, with its resources, by name.</summary>
+    public async Task<IReadOnlyList<ScopeDetails>> ListDetailsAsync(CancellationToken cancellationToken = default)
+    {
+        var result = new List<ScopeDetails>();
+
+        await foreach (var scope in scopes.ListAsync(count: null, offset: null, cancellationToken))
+        {
+            var descriptor = new OpenIddictScopeDescriptor();
+            await scopes.PopulateAsync(descriptor, scope, cancellationToken);
+            result.Add(Details(await scopes.GetIdAsync(scope, cancellationToken) ?? string.Empty, descriptor));
+        }
+
+        return [.. result.OrderBy(scope => scope.Name, StringComparer.Ordinal)];
+    }
+
     public async Task<ScopeDetails?> FindAsync(string id, CancellationToken cancellationToken = default)
     {
         var scope = await scopes.FindByIdAsync(id, cancellationToken);
@@ -41,9 +60,40 @@ public sealed class ScopeService(IOpenIddictScopeManager scopes, AuditService au
 
         var descriptor = new OpenIddictScopeDescriptor();
         await scopes.PopulateAsync(descriptor, scope, cancellationToken);
+        return Details(id, descriptor);
+    }
 
-        return new ScopeDetails(
-            id, descriptor.Name ?? string.Empty, descriptor.DisplayName, descriptor.Description, [.. descriptor.Resources.Order()]);
+    /// <summary>The client ids of the tenant's clients allowed the scope <paramref name="name"/>, in order.</summary>
+    public async Task<IReadOnlyList<string>> ClientsAllowedAsync(string name, CancellationToken cancellationToken = default)
+    {
+        var clientIds = new List<string>();
+
+        await foreach (var application in applications.ListAsync(count: null, offset: null, cancellationToken))
+        {
+            if (await applications.HasPermissionAsync(application, Permissions.Prefixes.Scope + name, cancellationToken))
+                clientIds.Add(await applications.GetClientIdAsync(application, cancellationToken) ?? string.Empty);
+        }
+
+        return [.. clientIds.Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// Deletes an API scope that no client is allowed (<see cref="InUse"/> otherwise): deleting it from under a client would change
+    /// clients the caller didn't name (ADR-0007).
+    /// </summary>
+    public async Task<AdminResult> DeleteAsync(string id, CancellationToken cancellationToken = default)
+    {
+        var scope = await scopes.FindByIdAsync(id, cancellationToken);
+        if (scope is null)
+            return AdminResult.Failure(NotFound);
+
+        var name = await scopes.GetNameAsync(scope, cancellationToken) ?? string.Empty;
+        if ((await ClientsAllowedAsync(name, cancellationToken)).Count > 0)
+            return AdminResult.Failure(InUse);
+
+        await scopes.DeleteAsync(scope, cancellationToken);
+        await audit.RecordAsync(new AuditRecord(AuditActions.ApiScopeDeleted, AuditSubject.ApiScope(name)));
+        return AdminResult.Success();
     }
 
     public async Task<AdminResult<string>> CreateAsync(ScopeInput input, CancellationToken cancellationToken = default)
@@ -64,7 +114,7 @@ public sealed class ScopeService(IOpenIddictScopeManager scopes, AuditService au
             return AdminResult<string>.Failure(ReservedAudience);
 
         if (await scopes.FindByNameAsync(name, cancellationToken) is not null)
-            return AdminResult<string>.Failure($"A scope named '{name}' already exists.");
+            return AdminResult<string>.Failure(NameTaken);
 
         var descriptor = new OpenIddictScopeDescriptor
         {
@@ -93,7 +143,7 @@ public sealed class ScopeService(IOpenIddictScopeManager scopes, AuditService au
 
         var scope = await scopes.FindByIdAsync(id, cancellationToken);
         if (scope is null)
-            return AdminResult.Failure("The scope no longer exists.");
+            return AdminResult.Failure(NotFound);
 
         var descriptor = new OpenIddictScopeDescriptor();
         await scopes.PopulateAsync(descriptor, scope, cancellationToken);
@@ -114,4 +164,7 @@ public sealed class ScopeService(IOpenIddictScopeManager scopes, AuditService au
             return AdminResult.Failure(exception.Results.Select(result => result.ErrorMessage ?? "The scope is not valid."));
         }
     }
+
+    private static ScopeDetails Details(string id, OpenIddictScopeDescriptor descriptor) =>
+        new(id, descriptor.Name ?? string.Empty, descriptor.DisplayName, descriptor.Description, [.. descriptor.Resources.Order()]);
 }

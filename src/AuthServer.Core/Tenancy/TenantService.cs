@@ -10,8 +10,25 @@ namespace AuthServer.Core.Tenancy;
 public sealed partial class TenantService(ITenantStore tenants, ITenantContext tenantContext, AuditService audit, TimeProvider timeProvider)
 {
     public const int MaxDisplayNameLength = 200;
+    public const int DefaultPageSize = 50;
+    public const int MaxPageSize = 200;
+
+    public static readonly AdminError NotFound = new("tenant.not_found", "No tenant has this id.");
+    public static readonly AdminError SlugTaken = new("tenant.slug_taken", "A tenant with this slug already exists.");
 
     public Task<IReadOnlyList<Tenant>> ListAsync(CancellationToken cancellationToken = default) => tenants.ListAsync(cancellationToken);
+
+    /// <summary>Tenants by id (version 7, so creation order), <paramref name="limit"/> at a time.</summary>
+    public async Task<TenantPage> ListPageAsync(Guid? cursor, int limit, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, MaxPageSize);
+
+        var found = await tenants.ListPageAsync(cursor, limit + 1, cancellationToken);
+        var more = found.Count > limit;
+        IReadOnlyList<Tenant> items = more ? [.. found.Take(limit)] : found;
+        return new TenantPage(items, more ? items[^1].Id : null);
+    }
 
     public Task<Tenant?> FindAsync(Guid id, CancellationToken cancellationToken = default) => tenants.FindAsync(id, cancellationToken);
 
@@ -25,11 +42,11 @@ public sealed partial class TenantService(ITenantStore tenants, ITenantContext t
         if (!Enum.IsDefined(input.SignUp))
             errors.Add("Unknown sign-up mode.");
 
-        if (errors.Count == 0 && await tenants.FindBySlugAsync(slug, cancellationToken) is not null)
-            errors.Add($"A tenant with the slug '{slug}' already exists.");
-
         if (errors.Count > 0)
             return AdminResult<Tenant>.Failure(errors);
+
+        if (await tenants.FindBySlugAsync(slug, cancellationToken) is not null)
+            return AdminResult<Tenant>.Failure(SlugTaken);
 
         var tenant = new Tenant
         {
@@ -52,7 +69,7 @@ public sealed partial class TenantService(ITenantStore tenants, ITenantContext t
 
         var tenant = await tenants.FindAsync(id, cancellationToken);
         if (tenant is null)
-            return AdminResult.Failure("The tenant no longer exists.");
+            return AdminResult.Failure(NotFound);
 
         var errors = ValidateDisplayName(update.DisplayName);
         if (!Enum.IsDefined(update.SignUp))

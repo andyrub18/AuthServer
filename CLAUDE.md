@@ -5,9 +5,9 @@ PostgreSQL through EF Core. Products send their users here to sign in and get st
 library inside an app. Meant to be reused by several products, so **nothing in it belongs to one product**. "AuthServer" is a placeholder name.
 
 **Status:** roadmap step 2 (tenancy, ADR-0001) is done. Step 3 is under way: server-side sessions and stored action tokens
-(ADR-0002, ADR-0003) are built, and so are service clients, the admin API's users endpoints and invitations (ADR-0004), and token
-revocation and introspection with API clients (ADR-0005), and audit events (ADR-0006). The rest of the admin API and the contract
-suite are next.
+(ADR-0002, ADR-0003) are built, and so are service clients, the admin API's users endpoints and invitations (ADR-0004), token
+revocation and introspection with API clients (ADR-0005), audit events (ADR-0006), and the rest of the admin API: user search,
+changes and erasure, clients, API scopes and tenants (ADR-0007). The console's matching pages and the contract suite are next.
 See `docs/vision.md`, section 8.
 
 ## Read before working

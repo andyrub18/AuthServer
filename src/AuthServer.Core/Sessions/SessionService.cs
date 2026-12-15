@@ -28,6 +28,12 @@ public static class SessionEndCauses
 
     /// <summary>The user was disabled.</summary>
     public const string Disabled = "disabled";
+
+    /// <summary>An administrator changed the user's email address, which they must now verify (ADR-0007).</summary>
+    public const string EmailChanged = "email_changed";
+
+    /// <summary>The user is being erased (ADR-0007).</summary>
+    public const string Deleted = "deleted";
 }
 
 /// <summary>Opens, checks and ends server-side sessions (ADR-0002).</summary>

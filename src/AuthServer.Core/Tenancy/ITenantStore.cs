@@ -9,6 +9,9 @@ public interface ITenantStore
 
     Task<IReadOnlyList<Tenant>> ListAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>Up to <paramref name="count"/> tenants by id, after the tenant <paramref name="after"/> when it's given.</summary>
+    Task<IReadOnlyList<Tenant>> ListPageAsync(Guid? after, int count, CancellationToken cancellationToken = default);
+
     Task AddAsync(Tenant tenant, CancellationToken cancellationToken = default);
 
     Task UpdateAsync(Tenant tenant, CancellationToken cancellationToken = default);

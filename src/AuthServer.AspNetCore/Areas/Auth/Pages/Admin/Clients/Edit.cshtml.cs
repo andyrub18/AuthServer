@@ -17,6 +17,9 @@ public sealed class EditModel(ClientService clients, ScopeService scopes) : Page
 
     public IReadOnlyList<ScopeSummary> AvailableScopes { get; private set; } = [];
 
+    /// <summary>Set when this change gave the client its first admin scope, which replaced its secret (ADR-0007). Shown once.</summary>
+    public string? NewSecret { get; private set; }
+
     public async Task<IActionResult> OnGetAsync(string id, CancellationToken cancellationToken)
     {
         if (!await LoadAsync(id, cancellationToken, populateInput: true))
@@ -43,8 +46,14 @@ public sealed class EditModel(ClientService clients, ScopeService scopes) : Page
                 Input.HomeUri),
             cancellationToken);
 
-        if (result.Succeeded)
+        if (result.Succeeded && result.Value is null)
             return RedirectToPage("./Index");
+
+        if (result.Succeeded)
+        {
+            NewSecret = result.Value;
+            return Page();
+        }
 
         foreach (var error in result.Errors)
             ModelState.AddModelError(string.Empty, error);

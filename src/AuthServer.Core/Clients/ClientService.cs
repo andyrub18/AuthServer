@@ -2,6 +2,7 @@ using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text.Json;
 using AuthServer.Core.Audit;
+using AuthServer.Core.Tenancy;
 using OpenIddict.Abstractions;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -11,8 +12,23 @@ namespace AuthServer.Core.Clients;
 /// Creates and edits the applications that sign users in through this server, the service clients that call APIs, and the APIs that
 /// check tokens.
 /// </summary>
-public sealed class ClientService(IOpenIddictApplicationManager applications, IOpenIddictScopeManager scopes, AuditService audit)
+public sealed class ClientService(
+    IOpenIddictApplicationManager applications,
+    IOpenIddictScopeManager scopes,
+    IOpenIddictTokenManager tokens,
+    ITenantContext tenantContext,
+    AuditService audit)
 {
+    public static readonly AdminError NotFound = new("client.not_found", "No client has this id in this tenant.");
+    public static readonly AdminError IdTaken = new("client.id_taken", "A client with this client id already exists.");
+    public static readonly AdminError NoSecret = new("client.no_secret", "A public client has no secret.");
+
+    /// <summary>The admin API leaves clients that hold admin scopes to the console (ADR-0007).</summary>
+    public static readonly AdminError Protected = new("client.protected", "This client holds admin API scopes: manage it in the console.");
+
+    /// <summary>The admin API grants no admin scope: a leaked secret must not mint admin credentials (ADR-0007).</summary>
+    public const string AdminScopesRefused = "The admin API grants no admin scope: the console does.";
+
     // Clients that sign users in may ask for the standard identity scopes; API scopes are granted one by one.
     // They revoke their own tokens, as when a user signs out (ADR-0005).
     private static readonly string[] SignInPermissions =
@@ -63,6 +79,21 @@ public sealed class ClientService(IOpenIddictApplicationManager applications, IO
         return clients;
     }
 
+    /// <summary>Every client of the tenant, with its details, by client id: a tenant has few.</summary>
+    public async Task<IReadOnlyList<ClientDetails>> ListDetailsAsync(CancellationToken cancellationToken = default)
+    {
+        var clients = new List<ClientDetails>();
+
+        await foreach (var application in applications.ListAsync(count: null, offset: null, cancellationToken))
+        {
+            var descriptor = new OpenIddictApplicationDescriptor();
+            await applications.PopulateAsync(descriptor, application, cancellationToken);
+            clients.Add(Details(await applications.GetIdAsync(application, cancellationToken) ?? string.Empty, descriptor));
+        }
+
+        return [.. clients.OrderBy(client => client.ClientId, StringComparer.Ordinal)];
+    }
+
     public async Task<ClientDetails?> FindAsync(string id, CancellationToken cancellationToken = default)
     {
         var application = await applications.FindByIdAsync(id, cancellationToken);
@@ -71,17 +102,11 @@ public sealed class ClientService(IOpenIddictApplicationManager applications, IO
 
         var descriptor = new OpenIddictApplicationDescriptor();
         await applications.PopulateAsync(descriptor, application, cancellationToken);
-
-        return new ClientDetails(
-            id,
-            descriptor.ClientId ?? string.Empty,
-            descriptor.DisplayName,
-            ToClientType(descriptor),
-            [.. descriptor.RedirectUris.Select(uri => uri.OriginalString).Order()],
-            [.. descriptor.PostLogoutRedirectUris.Select(uri => uri.OriginalString).Order()],
-            [.. ApiScopesOf(descriptor).Order()],
-            HomeUriOf(descriptor));
+        return Details(id, descriptor);
     }
+
+    /// <summary>Whether the client holds an admin API scope, which puts it out of the admin API's reach (ADR-0007).</summary>
+    public static bool HoldsAdminScope(IEnumerable<string> apiScopes) => apiScopes.Any(AdminScopes.IsReserved);
 
     /// <summary>
     /// Where a person goes back to after following a link sent for the client <paramref name="clientId"/>: <paramref name="redirectUri"/>,
@@ -110,15 +135,26 @@ public sealed class ClientService(IOpenIddictApplicationManager applications, IO
             : new ClientReturn(descriptor.ClientId ?? clientId, descriptor.DisplayName ?? clientId, uri);
     }
 
-    public async Task<AdminResult<CreatedClient>> CreateAsync(ClientInput input, CancellationToken cancellationToken = default)
+    public Task<AdminResult<CreatedClient>> CreateAsync(ClientInput input, CancellationToken cancellationToken = default) =>
+        CreateAsync(input, forAdminApi: false, cancellationToken);
+
+    /// <param name="forAdminApi">The admin API's rules (ADR-0007): no admin scope.</param>
+    public async Task<AdminResult<CreatedClient>> CreateAsync(ClientInput input, bool forAdminApi, CancellationToken cancellationToken = default)
     {
+        if (forAdminApi && HoldsAdminScope(input.ApiScopes))
+            return AdminResult<CreatedClient>.Failure(AdminScopesRefused);
+
         var errors = Validate(input.Type, input.ClientId, input.RedirectUris, input.PostLogoutRedirectUris, input.ApiScopes, input.HomeUri);
+        errors.AddRange(MoreErrors(input.DisplayName, input.ApiScopes));
         if (errors.Count == 0 && input.Type is ClientType.Api && !await IsAudienceAsync(input.ClientId.Trim(), cancellationToken))
             errors.Add($"An API client's id is the audience it checks tokens for: first create an API scope whose API is '{input.ClientId.Trim()}'.");
         if (errors.Count > 0)
             return AdminResult<CreatedClient>.Failure(errors);
 
         var clientId = input.ClientId.Trim();
+        if (await applications.FindByClientIdAsync(clientId, cancellationToken) is not null)
+            return AdminResult<CreatedClient>.Failure(IdTaken);
+
         var secret = input.Type is ClientType.Public ? null : GenerateSecret();
 
         var descriptor = new OpenIddictApplicationDescriptor
@@ -145,19 +181,38 @@ public sealed class ClientService(IOpenIddictApplicationManager applications, IO
         }
     }
 
-    public async Task<AdminResult> UpdateAsync(string id, ClientUpdate update, CancellationToken cancellationToken = default)
+    public Task<AdminResult<string?>> UpdateAsync(string id, ClientUpdate update, CancellationToken cancellationToken = default) =>
+        UpdateAsync(id, update, forAdminApi: false, cancellationToken);
+
+    /// <summary>
+    /// Changes a client. A client given its first admin scope gets a new secret, returned and shown once: a secret someone learned
+    /// before, such as the admin API caller that created the client, must not call the admin API (ADR-0007). Null otherwise.
+    /// </summary>
+    /// <param name="forAdminApi">
+    /// The admin API's rules (ADR-0007): no admin scope, and no change to a client that holds one. Checked on the stored client this
+    /// call writes, so a grant made in between fails OpenIddict's concurrency check instead of slipping through.
+    /// </param>
+    public async Task<AdminResult<string?>> UpdateAsync(
+        string id, ClientUpdate update, bool forAdminApi, CancellationToken cancellationToken = default)
     {
         var application = await applications.FindByIdAsync(id, cancellationToken);
         if (application is null)
-            return AdminResult.Failure("The client no longer exists.");
+            return AdminResult<string?>.Failure(NotFound);
 
         var descriptor = new OpenIddictApplicationDescriptor();
         await applications.PopulateAsync(descriptor, application, cancellationToken);
         var type = ToClientType(descriptor);
+        var heldAdminScope = HoldsAdminScope(ApiScopesOf(descriptor));
+
+        if (forAdminApi && heldAdminScope)
+            return AdminResult<string?>.Failure(Protected);
+        if (forAdminApi && HoldsAdminScope(update.ApiScopes))
+            return AdminResult<string?>.Failure(AdminScopesRefused);
 
         var errors = Validate(type, descriptor.ClientId, update.RedirectUris, update.PostLogoutRedirectUris, update.ApiScopes, update.HomeUri);
+        errors.AddRange(MoreErrors(update.DisplayName, update.ApiScopes));
         if (errors.Count > 0)
-            return AdminResult.Failure(errors);
+            return AdminResult<string?>.Failure(errors);
 
         // The descriptor still carries the stored (hashed) secret, so OpenIddict keeps it unchanged.
         descriptor.DisplayName = update.DisplayName.Trim();
@@ -166,14 +221,99 @@ public sealed class ClientService(IOpenIddictApplicationManager applications, IO
         try
         {
             await applications.UpdateAsync(application, descriptor, cancellationToken);
-            await audit.RecordAsync(new AuditRecord(AuditActions.ClientUpdated, AuditSubject.Client(descriptor.ClientId!), Data: TypeData(type)));
-            return AdminResult.Success();
         }
         catch (OpenIddictExceptions.ValidationException exception)
         {
-            return AdminResult.Failure(MessagesOf(exception));
+            return AdminResult<string?>.Failure(MessagesOf(exception));
         }
+
+        await audit.RecordAsync(new AuditRecord(AuditActions.ClientUpdated, AuditSubject.Client(descriptor.ClientId!), Data: TypeData(type)));
+
+        if (heldAdminScope || !HoldsAdminScope(update.ApiScopes))
+            return AdminResult<string?>.Success(null);
+
+        return AdminResult<string?>.Success(await ReplaceSecretAsync(application, descriptor.ClientId!, id, type, cancellationToken));
     }
+
+    /// <summary>
+    /// Deletes a client. OpenIddict deletes its grants and tokens with it, in one transaction, so nothing it was given keeps working.
+    /// </summary>
+    /// <param name="forAdminApi">The admin API's rules (ADR-0007): a client that holds an admin scope stays.</param>
+    public async Task<AdminResult> DeleteAsync(string id, bool forAdminApi, CancellationToken cancellationToken = default)
+    {
+        var application = await applications.FindByIdAsync(id, cancellationToken);
+        if (application is null)
+            return AdminResult.Failure(NotFound);
+
+        var descriptor = new OpenIddictApplicationDescriptor();
+        await applications.PopulateAsync(descriptor, application, cancellationToken);
+        if (forAdminApi && HoldsAdminScope(ApiScopesOf(descriptor)))
+            return AdminResult.Failure(Protected);
+
+        await applications.DeleteAsync(application, cancellationToken);
+        await audit.RecordAsync(new AuditRecord(AuditActions.ClientDeleted, AuditSubject.Client(descriptor.ClientId!),
+            Data: TypeData(ToClientType(descriptor))));
+        return AdminResult.Success();
+    }
+
+    /// <summary>
+    /// Replaces a client's secret at once: OpenIddict keeps one, hashed. The client's own tokens (a service client's, whose subject is
+    /// its client id) are revoked with the old secret. Users' tokens stay; refreshing them needs the new secret. Returns the new
+    /// secret, shown once.
+    /// </summary>
+    /// <param name="forAdminApi">The admin API's rules (ADR-0007): a client that holds an admin scope keeps its secret.</param>
+    public async Task<AdminResult<string>> RotateSecretAsync(string id, bool forAdminApi, CancellationToken cancellationToken = default)
+    {
+        var application = await applications.FindByIdAsync(id, cancellationToken);
+        if (application is null)
+            return AdminResult<string>.Failure(NotFound);
+
+        var descriptor = new OpenIddictApplicationDescriptor();
+        await applications.PopulateAsync(descriptor, application, cancellationToken);
+        if (forAdminApi && HoldsAdminScope(ApiScopesOf(descriptor)))
+            return AdminResult<string>.Failure(Protected);
+
+        var type = ToClientType(descriptor);
+        if (type is ClientType.Public)
+            return AdminResult<string>.Failure(NoSecret);
+
+        return AdminResult<string>.Success(await ReplaceSecretAsync(application, descriptor.ClientId!, id, type, cancellationToken));
+    }
+
+    // A new secret, hashed by OpenIddict on the same tracked client (its concurrency check applies), and the client's own tokens
+    // revoked with the old one.
+    private async Task<string> ReplaceSecretAsync(object application, string clientId, string id, ClientType type, CancellationToken cancellationToken)
+    {
+        var secret = GenerateSecret();
+        await applications.UpdateAsync(application, secret, cancellationToken);
+
+        // Not cancellable: once the secret has changed, what the old one got must stop with it.
+        await tokens.RevokeAsync(subject: clientId, client: id, status: null, type: null, CancellationToken.None);
+
+        await audit.RecordAsync(new AuditRecord(AuditActions.ClientSecretRotated, AuditSubject.Client(clientId), Data: TypeData(type)));
+        return secret;
+    }
+
+    // Rules beyond the static ones: the display name, which only the console's form checked before the admin API, and the tenant.
+    private List<string> MoreErrors(string? displayName, IReadOnlyCollection<string> apiScopes)
+    {
+        var errors = new List<string>();
+        if (string.IsNullOrWhiteSpace(displayName))
+            errors.Add("A display name is required.");
+        if (apiScopes.Contains(AdminScopes.TenantsManage) && tenantContext.Current?.IsSystem != true)
+            errors.Add($"'{AdminScopes.TenantsManage}' manages tenants: only the operators' service clients may hold it.");
+        return errors;
+    }
+
+    private static ClientDetails Details(string id, OpenIddictApplicationDescriptor descriptor) => new(
+        id,
+        descriptor.ClientId ?? string.Empty,
+        descriptor.DisplayName,
+        ToClientType(descriptor),
+        [.. descriptor.RedirectUris.Select(uri => uri.OriginalString).Order()],
+        [.. descriptor.PostLogoutRedirectUris.Select(uri => uri.OriginalString).Order()],
+        [.. ApiScopesOf(descriptor).Order()],
+        HomeUriOf(descriptor));
 
     // The kind of client, as audit events name it (ADR-0006).
     private static Dictionary<string, string> TypeData(ClientType type) => new() { ["type"] = type.ToString().ToLowerInvariant() };
@@ -228,6 +368,8 @@ public sealed class ClientService(IOpenIddictApplicationManager applications, IO
         {
             if (!IsAbsolute(uri))
                 errors.Add($"'{uri}' is not an absolute URI.");
+            else if (!IsRedirectScheme(uri))
+                errors.Add($"'{uri}' must use https, http, or an app's own scheme with a dot in it, such as com.example.app:/callback.");
         }
 
         if (!string.IsNullOrWhiteSpace(homeUri) && !IsWebUri(homeUri.Trim()))
@@ -238,6 +380,12 @@ public sealed class ClientService(IOpenIddictApplicationManager applications, IO
 
     // On Linux and macOS, .NET reads "/callback" as an absolute file:///callback URI, hence the IsFile check.
     private static bool IsAbsolute(string uri) => Uri.TryCreate(uri, UriKind.Absolute, out var parsed) && !parsed.IsFile;
+
+    // OpenIddict's form_post page posts to the redirect URI from AuthServer's own origin: a javascript: or data: URI would run there.
+    // Web addresses, and an app's private-use scheme (RFC 8252, section 7.1: a reversed domain name, so it has a dot), nothing else.
+    private static bool IsRedirectScheme(string uri) =>
+        Uri.TryCreate(uri, UriKind.Absolute, out var parsed)
+        && (parsed.Scheme == Uri.UriSchemeHttps || parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme.Contains('.', StringComparison.Ordinal));
 
     private static bool IsWebUri(string uri) =>
         Uri.TryCreate(uri, UriKind.Absolute, out var parsed) && (parsed.Scheme == Uri.UriSchemeHttps || parsed.Scheme == Uri.UriSchemeHttp);

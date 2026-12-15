@@ -62,11 +62,29 @@ public sealed partial class AdminTests(AuthServerFactory factory)
 
         var id = await factory.UseAsync<IOpenIddictApplicationManager, string?>(factory.Tenant, async applications =>
             await applications.GetIdAsync((await applications.FindByClientIdAsync(clientId))!));
-        var update = await factory.UseAsync<ClientService, AdminResult>(factory.Tenant, clients => clients.UpdateAsync(
+        var update = await factory.UseAsync<ClientService, AdminResult<string?>>(factory.Tenant, clients => clients.UpdateAsync(
             id!, new ClientUpdate("Renamed web app", [$"https://{clientId}.test/callback"], [], []), TestContext.Current.CancellationToken));
 
         Assert.True(update.Succeeded, string.Join(" ", update.Errors));
         Assert.True(await SecretIsValidAsync(clientId, secret.Groups[1].Value));
+    }
+
+    [Fact]
+    public async Task The_console_refuses_a_redirect_uri_that_runs_script()
+    {
+        using var administrator = await SignInAsAdministratorAsync(factory.Tenant);
+        var clientId = TestData.Unique("spa");
+
+        var response = await administrator.SubmitFormAsync(factory.Tenant.Url("Auth/Admin/Clients/Create"),
+            ("Input.ClientId", clientId),
+            ("Input.DisplayName", "Single-page app"),
+            ("Input.Type", nameof(ClientType.Public)),
+            ("Input.RedirectUris", "javascript:alert(document.domain)"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("must use https, http, or an app&#x27;s own scheme", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.Null(await factory.UseAsync<IOpenIddictApplicationManager, object?>(factory.Tenant, async applications =>
+            await applications.FindByClientIdAsync(clientId)));
     }
 
     [Fact]
@@ -113,6 +131,20 @@ public sealed partial class AdminTests(AuthServerFactory factory)
     private Task<bool> SecretIsValidAsync(string clientId, string secret) =>
         factory.UseAsync<IOpenIddictApplicationManager, bool>(factory.Tenant, async applications =>
             await applications.ValidateClientSecretAsync((await applications.FindByClientIdAsync(clientId))!, secret));
+
+    [Fact]
+    public async Task The_tenants_scope_is_offered_only_in_the_operators_tenant()
+    {
+        using var administrator = await SignInAsAdministratorAsync(factory.Tenant);
+        using var operatorBrowser = await SignInAsAdministratorAsync(factory.System);
+
+        var inTenant = await (await administrator.GetAsync(factory.Tenant.Url("Auth/Admin/Clients/Create"))).Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var inSystem = await (await operatorBrowser.GetAsync(factory.System.Url("Auth/Admin/Clients/Create"))).Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        Assert.Contains($"value=\"{AdminScopes.ClientsManage}\"", inTenant);
+        Assert.DoesNotContain(AdminScopes.TenantsManage, inTenant);
+        Assert.Contains($"value=\"{AdminScopes.TenantsManage}\"", inSystem);
+    }
 
     private async Task<TestBrowser> SignInAsAdministratorAsync(TestTenant tenant)
     {

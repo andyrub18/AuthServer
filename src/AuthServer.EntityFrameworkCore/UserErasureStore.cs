@@ -1,0 +1,56 @@
+using System.Security.Cryptography;
+using AuthServer.Core.Users;
+using Microsoft.EntityFrameworkCore;
+
+namespace AuthServer.EntityFrameworkCore;
+
+/// <summary>
+/// Wipes an erased user's personal data in one transaction (ADR-0007). The query filters apply to these statements too: only the current
+/// tenant's rows, and only a user not erased yet.
+/// </summary>
+internal sealed class UserErasureStore(AuthServerDbContext db) : IUserErasureStore
+{
+    public async Task<bool> EraseAsync(Guid userId, DateTimeOffset erasedAt, CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        await db.UserClaims.Where(claim => claim.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await db.UserLogins.Where(login => login.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await db.UserTokens.Where(token => token.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await db.ActionTokens.Where(token => token.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+
+        // EndAllAsync deleted them; a password sign-in that landed since may have opened one.
+        await db.Sessions.Where(session => session.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+
+        // New stamps, so nothing issued under the old ones could ever match again. The id, the tenant and the creation time stay.
+        var securityStamp = Convert.ToHexString(RandomNumberGenerator.GetBytes(20));
+        var concurrencyStamp = Guid.NewGuid().ToString();
+        var wiped = await db.Users.Where(user => user.Id == userId).ExecuteUpdateAsync(set => set
+            .SetProperty(user => user.Email, (string?)null)
+            .SetProperty(user => user.NormalizedEmail, (string?)null)
+            .SetProperty(user => user.EmailConfirmed, false)
+            .SetProperty(user => user.UserName, (string?)null)
+            .SetProperty(user => user.NormalizedUserName, (string?)null)
+            .SetProperty(user => user.FirstName, string.Empty)
+            .SetProperty(user => user.LastName, string.Empty)
+            .SetProperty(user => user.PhoneNumber, (string?)null)
+            .SetProperty(user => user.PhoneNumberConfirmed, false)
+            .SetProperty(user => user.PasswordHash, (string?)null)
+            .SetProperty(user => user.Language, (string?)null)
+            .SetProperty(user => user.IsAdministrator, false)
+            .SetProperty(user => user.LockoutEnd, (DateTimeOffset?)null)
+            .SetProperty(user => user.AccessFailedCount, 0)
+            .SetProperty(user => user.TwoFactorEnabled, false)
+            .SetProperty(user => user.SecurityStamp, securityStamp)
+            .SetProperty(user => user.ConcurrencyStamp, concurrencyStamp)
+            .SetProperty(user => user.DeletedAt, erasedAt), cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+
+        // The statements bypassed the change tracker: forget the user's tracked copy, so no later save in this scope writes it back.
+        foreach (var entry in db.ChangeTracker.Entries<User>().Where(entry => entry.Entity.Id == userId).ToList())
+            entry.State = EntityState.Detached;
+
+        return wiped == 1;
+    }
+}

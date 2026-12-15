@@ -37,6 +37,14 @@ public sealed class UserRulesTests
             ["The language must be a language tag such as 'fr', 'ht' or 'en-US'."],
             UserAdminService.Validate("a@example.test", null, null, language, null));
 
+    [Theory]
+    [InlineData("not-an-address")]
+    [InlineData("@example.test")]
+    [InlineData("user@")]
+    [InlineData("a@b@example.test")]
+    public void Malformed_email_addresses_are_refused(string email) =>
+        Assert.Equal(["The email address is not valid."], UserAdminService.Validate(email, null, null, null, null));
+
     [Fact]
     public void A_user_needs_an_email_short_names_and_a_real_id()
     {

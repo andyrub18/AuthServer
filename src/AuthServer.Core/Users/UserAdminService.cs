@@ -1,7 +1,9 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.RegularExpressions;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Sessions;
 using Microsoft.AspNetCore.Identity;
+using OpenIddict.Abstractions;
 
 namespace AuthServer.Core.Users;
 
@@ -11,14 +13,37 @@ public sealed record NewUser(
     string Email, string? FirstName, string? LastName, string? Language = null, Guid? Id = null, bool IsAdministrator = false);
 
 /// <summary>
-/// What administrators and the admin API do to a tenant's users (ADR-0004): create them, without a password, disable and enable them.
-/// Every operation acts in the current tenant only.
+/// What to change on a user (ADR-0007). A null member stays as it is; an empty name or language clears it. The email address can't be
+/// cleared.
+/// </summary>
+public sealed record UserChanges(string? Email = null, string? FirstName = null, string? LastName = null, string? Language = null);
+
+/// <param name="Query">Matched anywhere in the email address, the first name or the last name, ignoring case.</param>
+/// <param name="Cursor">The previous page's <see cref="UserPage.Next"/>.</param>
+public sealed record UserSearch(
+    string? Query = null, UserStatus? Status = null, Guid? Cursor = null, int Limit = UserAdminService.DefaultPageSize);
+
+/// <param name="Next">The cursor for the next page; null on the last one.</param>
+public sealed record UserPage(IReadOnlyList<User> Items, Guid? Next);
+
+/// <summary>
+/// What administrators and the admin API do to a tenant's users (ADR-0004, ADR-0007): create them, without a password, search, change,
+/// disable, enable and erase them. Every operation acts in the current tenant only.
 /// </summary>
 public sealed partial class UserAdminService(
-    UserManager<User> userManager, SessionService sessions, AuditService audit, TimeProvider timeProvider)
+    UserManager<User> userManager,
+    SessionService sessions,
+    IOpenIddictAuthorizationManager authorizations,
+    IOpenIddictTokenManager tokens,
+    IUserErasureStore erasure,
+    AuditService audit,
+    TimeProvider timeProvider)
 {
     public const int MaxNameLength = 100;
     public const int MaxLanguageLength = 35;
+    public const int MaxSearchLength = 100;
+    public const int DefaultPageSize = 50;
+    public const int MaxPageSize = 200;
 
     /// <summary>The store's error code when a given id is taken, in any tenant: ids are unique on the whole server.</summary>
     public const string DuplicateIdErrorCode = "DuplicateUserId";
@@ -36,12 +61,7 @@ public sealed partial class UserAdminService(
         ArgumentNullException.ThrowIfNull(input);
         var email = input.Email?.Trim() ?? string.Empty;
         var errors = Validate(email, input.FirstName, input.LastName, input.Language, input.Id);
-
-        // The email is the user name too: Identity allows only some characters in user names.
-        var allowed = userManager.Options.User.AllowedUserNameCharacters;
-        if (!string.IsNullOrEmpty(allowed) && email.Any(character => !allowed.Contains(character)))
-            errors.Add("The email address has characters that aren't allowed.");
-
+        errors.AddRange(UserNameErrors(email));
         return errors;
     }
 
@@ -95,6 +115,166 @@ public sealed partial class UserAdminService(
     public Task<User?> FindByEmailAsync(string email) => userManager.FindByEmailAsync(email.Trim());
 
     /// <summary>
+    /// The tenant's users, oldest first (ids are version 7), optionally filtered. A page holds at most <see cref="UserSearch.Limit"/>
+    /// users; erased users never appear.
+    /// </summary>
+    public async Task<AdminResult<UserPage>> SearchAsync(UserSearch search, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(search);
+        var errors = new List<string>();
+        var term = search.Query?.Trim();
+        if (term?.Length > MaxSearchLength)
+            errors.Add($"A search is at most {MaxSearchLength} characters long.");
+        if (search.Status is { } status && !Enum.IsDefined(status))
+            errors.Add("Unknown status.");
+        if (search.Limit is < 1 or > MaxPageSize)
+            errors.Add($"The limit is between 1 and {MaxPageSize}.");
+        if (errors.Count > 0)
+            return AdminResult<UserPage>.Failure(Invalid, errors);
+
+        var users = userManager.Users;
+        users = search.Status switch
+        {
+            UserStatus.Disabled => users.Where(user => user.DisabledAt != null),
+            UserStatus.Invited => users.Where(user => user.DisabledAt == null && user.PasswordHash == null),
+            UserStatus.Active => users.Where(user => user.DisabledAt == null && user.PasswordHash != null),
+            _ => users,
+        };
+
+        if (!string.IsNullOrEmpty(term))
+        {
+            // The stored normalized email is upper case (Identity's normalizer); names are compared in upper case too.
+            var upper = term.ToUpperInvariant();
+            users = users.Where(user => user.NormalizedEmail!.Contains(upper)
+                || user.FirstName.ToUpper().Contains(upper)
+                || user.LastName.ToUpper().Contains(upper));
+        }
+
+        if (search.Cursor is { } cursor)
+            users = users.Where(user => user.Id.CompareTo(cursor) > 0);
+
+        var query = users.OrderBy(user => user.Id).Take(search.Limit + 1);
+        // The EF Core store's queries are async-enumerable; this keeps the call off a blocking database read.
+        var found = query is IAsyncEnumerable<User> asyncQuery ? await asyncQuery.ToListAsync(cancellationToken) : [.. query];
+
+        var more = found.Count > search.Limit;
+        var items = more ? found.GetRange(0, search.Limit) : found;
+        return AdminResult<UserPage>.Success(new UserPage(items, more ? items[^1].Id : null));
+    }
+
+    /// <summary>
+    /// Changes a user's names, language or email address. A new address is unverified, and the user name follows it: the user signs in
+    /// again only after verifying it, and their sessions, tokens and pending links end now (ADR-0007). The same address in another case
+    /// changes nothing.
+    /// </summary>
+    public async Task<AdminResult<User>> UpdateAsync(User user, UserChanges changes, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentNullException.ThrowIfNull(changes);
+
+        var email = changes.Email?.Trim();
+        var errors = Validate(email ?? user.Email ?? string.Empty, changes.FirstName, changes.LastName, changes.Language, id: null);
+        if (email is not null)
+            errors.AddRange(UserNameErrors(email));
+        if (errors.Count > 0)
+            return AdminResult<User>.Failure(Invalid, errors);
+
+        // The members that change, by name: the audit event lists them, never their values.
+        var fields = new List<string>();
+        var emailChanged = email is not null
+            && !string.Equals(userManager.NormalizeEmail(email), userManager.NormalizeEmail(user.Email), StringComparison.Ordinal);
+        if (emailChanged)
+            fields.Add("email");
+
+        var firstName = changes.FirstName?.Trim() ?? user.FirstName;
+        if (firstName != user.FirstName)
+            fields.Add("first_name");
+
+        var lastName = changes.LastName?.Trim() ?? user.LastName;
+        if (lastName != user.LastName)
+            fields.Add("last_name");
+
+        var language = changes.Language is null ? user.Language : string.IsNullOrWhiteSpace(changes.Language) ? null : changes.Language.Trim();
+        if (language != user.Language)
+            fields.Add("language");
+
+        if (fields.Count == 0)
+            return AdminResult<User>.Success(user);
+
+        if (emailChanged && await userManager.FindByEmailAsync(email!) is { } other && other.Id != user.Id)
+            return AdminResult<User>.Failure(EmailTaken);
+
+        var before = Snapshot.Of(user);
+        user.FirstName = firstName;
+        user.LastName = lastName;
+        user.Language = language;
+
+        IdentityResult result;
+        if (emailChanged)
+        {
+            // One save: the address, unverified, the user name and a new security stamp, checked by Identity's validators.
+            user.UserName = email;
+            result = await userManager.SetEmailAsync(user, email);
+        }
+        else
+        {
+            result = await userManager.UpdateAsync(user);
+        }
+
+        if (!result.Succeeded)
+        {
+            // The user stays tracked: put it back, so no later save in this scope writes the refused values.
+            before.Restore(user);
+            return result.Errors.Any(error => error.Code is "DuplicateEmail" or "DuplicateUserName")
+                ? AdminResult<User>.Failure(EmailTaken)
+                : AdminResult<User>.Failure(Invalid, "The user couldn't be updated. Try again.");
+        }
+
+        // The stamp rotated with the address; this ends the sessions and revokes the grants and tokens issued under the old one.
+        if (emailChanged)
+            await sessions.EndAllAsync(user, SessionEndCauses.EmailChanged, cancellationToken);
+
+        await audit.RecordAsync(new AuditRecord(AuditActions.UserUpdated, AuditSubject.User(user.Id),
+            Data: new Dictionary<string, string> { ["fields"] = string.Join(' ', fields) }));
+        return AdminResult<User>.Success(user);
+    }
+
+    /// <summary>
+    /// Erases a user (ADR-0007): ends their sessions, deletes their grants, tokens, links, claims and logins, and wipes their row, which
+    /// stays to hold their id so it never becomes anyone else's <c>sub</c>. Each step can run again: a failure leaves the user in place
+    /// until the row is wiped, and a retry finishes the job. False when the user was already erased by another request.
+    /// </summary>
+    public async Task<bool> EraseAsync(User user, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+
+        // Stamp, sessions, and revocation first: whatever happens next, nothing the user holds works any more.
+        await sessions.EndAllAsync(user, SessionEndCauses.Deleted, cancellationToken);
+
+        var subject = user.Id.ToString();
+        await DeleteGrantsAndTokensAsync(subject, cancellationToken);
+
+        if (!await erasure.EraseAsync(user.Id, timeProvider.GetUtcNow(), cancellationToken))
+            return false;
+
+        // A password sign-in that landed before the wipe may have left a grant. Nobody can sign in as the user now: this sweep is the
+        // last. Not cancellable, as the row is already wiped and a retry would find no user.
+        await DeleteGrantsAndTokensAsync(subject, CancellationToken.None);
+
+        await audit.RecordAsync(new AuditRecord(AuditActions.UserDeleted, AuditSubject.User(user.Id)));
+        return true;
+    }
+
+    // Every grant, the user's recorded consent included; deleting one deletes its tokens. Then any token without a grant.
+    private async Task DeleteGrantsAndTokensAsync(string subject, CancellationToken cancellationToken)
+    {
+        foreach (var authorization in await authorizations.FindBySubjectAsync(subject, cancellationToken).ToListAsync(cancellationToken))
+            await authorizations.DeleteAsync(authorization, cancellationToken);
+        foreach (var token in await tokens.FindBySubjectAsync(subject, cancellationToken).ToListAsync(cancellationToken))
+            await tokens.DeleteAsync(token, cancellationToken);
+    }
+
+    /// <summary>
     /// Refuses the user at sign-in from now on, ends their sessions, revokes their tokens, and voids their pending links (their security
     /// stamp changes). Disabling a disabled user ends whatever they still have.
     /// </summary>
@@ -131,6 +311,9 @@ public sealed partial class UserAdminService(
 
         if (string.IsNullOrEmpty(email))
             errors.Add("An email address is required.");
+        else if (!new EmailAddressAttribute().IsValid(email))
+            // Identity's own check, made before anything is stored.
+            errors.Add("The email address is not valid.");
 
         if (firstName?.Trim().Length > MaxNameLength || lastName?.Trim().Length > MaxNameLength)
             errors.Add($"Names are at most {MaxNameLength} characters long.");
@@ -142,6 +325,53 @@ public sealed partial class UserAdminService(
             errors.Add("A given id can't be empty.");
 
         return errors;
+    }
+
+    // The email is the user name too: Identity allows only some characters in user names.
+    private IEnumerable<string> UserNameErrors(string email)
+    {
+        var allowed = userManager.Options.User.AllowedUserNameCharacters;
+        if (!string.IsNullOrEmpty(allowed) && email.Any(character => !allowed.Contains(character)))
+            yield return "The email address has characters that aren't allowed.";
+    }
+
+    private sealed record Snapshot(
+        string? Email,
+        string? NormalizedEmail,
+        bool EmailConfirmed,
+        string? UserName,
+        string? NormalizedUserName,
+        string? SecurityStamp,
+        string? ConcurrencyStamp,
+        string FirstName,
+        string LastName,
+        string? Language)
+    {
+        public static Snapshot Of(User user) => new(
+            user.Email,
+            user.NormalizedEmail,
+            user.EmailConfirmed,
+            user.UserName,
+            user.NormalizedUserName,
+            user.SecurityStamp,
+            user.ConcurrencyStamp,
+            user.FirstName,
+            user.LastName,
+            user.Language);
+
+        public void Restore(User user)
+        {
+            user.Email = Email;
+            user.NormalizedEmail = NormalizedEmail;
+            user.EmailConfirmed = EmailConfirmed;
+            user.UserName = UserName;
+            user.NormalizedUserName = NormalizedUserName;
+            user.SecurityStamp = SecurityStamp;
+            user.ConcurrencyStamp = ConcurrencyStamp;
+            user.FirstName = FirstName;
+            user.LastName = LastName;
+            user.Language = Language;
+        }
     }
 
     // A BCP 47 tag's shape: a primary language, then subtags. Which languages are offered is the tenant's setting (step 4).
