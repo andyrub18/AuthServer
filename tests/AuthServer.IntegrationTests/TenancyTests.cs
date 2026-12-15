@@ -304,14 +304,19 @@ public sealed class TenancyTests(AuthServerFactory factory)
         var theirClient = await factory.CreateClientAsync(other, ClientType.Public);
         var theirUser = await factory.CreateUserAsync(other);
         var myClient = await factory.CreateClientAsync(factory.Tenant, ClientType.Public);
+        var myUser = await factory.CreateUserAsync(factory.Tenant);
         using var browser = await SignInAsync(factory.Tenant, isAdministrator: true);
+        var usersPage = factory.Tenant.Url("Auth/Admin/Users");
 
         var clients = await browser.Http.GetStringAsync(factory.Tenant.Url("Auth/Admin/Clients"), Cancellation);
-        var users = await browser.Http.GetStringAsync(factory.Tenant.Url("Auth/Admin/Users"), Cancellation);
+        var mine = await (await browser.SubmitFormAsync(usersPage, ("Search.Query", myUser.Email!))).Content.ReadAsStringAsync(Cancellation);
+        var theirs = await (await browser.SubmitFormAsync(usersPage, ("Search.Query", theirUser.Email!))).Content.ReadAsStringAsync(Cancellation);
 
         Assert.Contains(myClient.ClientId, clients);
         Assert.DoesNotContain(theirClient.ClientId, clients);
-        Assert.DoesNotContain(theirUser.Email!, users);
+        Assert.Contains($"{myUser.Email}</a>", mine);
+        Assert.Contains("No users found.", theirs);
+        Assert.DoesNotContain($"{theirUser.Email}</a>", theirs);
     }
 
     [Fact]

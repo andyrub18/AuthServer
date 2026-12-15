@@ -1,0 +1,35 @@
+@page "{id:guid}"
+@model DeleteModel
+@{
+    ViewData["Title"] = "Delete API scope";
+}
+
+<section class="card">
+    <h1>Delete API scope</h1>
+    <div asp-validation-summary="ModelOnly" class="errors"></div>
+    <dl class="details">
+        <dt>Name</dt>
+        <dd><code>@Model.Name</code></dd>
+    </dl>
+    @if (Model.ClientIds.Count > 0)
+    {
+        <p>These clients are allowed the scope. Take it off them first:</p>
+        <ul id="clients-allowed">
+            @foreach (var clientId in Model.ClientIds)
+            {
+                <li><code>@clientId</code></li>
+            }
+        </ul>
+        <p><a asp-page="/Admin/Clients/Index">Clients</a> · <a asp-page="./Edit" asp-route-id="@Model.Id">Back to the scope</a></p>
+    }
+    else
+    {
+        <p>Deleting the scope can't be undone. Tokens already issued with it keep it until they expire.</p>
+        <form method="post" class="stacked">
+            <div class="actions">
+                <button type="submit" class="danger">Delete the scope</button>
+                <a asp-page="./Edit" asp-route-id="@Model.Id">Cancel</a>
+            </div>
+        </form>
+    }
+</section>

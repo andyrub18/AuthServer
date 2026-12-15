@@ -11,6 +11,8 @@ public sealed class EditModel(ClientService clients, ScopeService scopes) : Page
     [BindProperty]
     public InputModel Input { get; set; } = new();
 
+    public string Id { get; private set; } = string.Empty;
+
     public string ClientId { get; private set; } = string.Empty;
 
     public ClientType Type { get; private set; }
@@ -52,6 +54,8 @@ public sealed class EditModel(ClientService clients, ScopeService scopes) : Page
         if (result.Succeeded)
         {
             NewSecret = result.Value;
+            // The answer shows the new secret: no cache keeps it.
+            Response.Headers.CacheControl = "no-store";
             return Page();
         }
 
@@ -65,6 +69,7 @@ public sealed class EditModel(ClientService clients, ScopeService scopes) : Page
         if (await clients.FindAsync(id, cancellationToken) is not { } client)
             return false;
 
+        Id = client.Id;
         ClientId = client.ClientId;
         Type = client.Type;
         AvailableScopes = await scopes.ListAsync(cancellationToken);

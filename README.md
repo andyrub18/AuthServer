@@ -42,6 +42,16 @@ users sign in to, and **Clients** and **API scopes** set up apps.
 Creating a tenant names its first administrator, who gets an email to set up their account. A tenant's administrator
 manages its clients, API scopes and users, and invites users from **Users**. **Audit** lists the tenant's events.
 
+- **Users** searches by email address or name (the terms are posted, never put in the URL) and by status. A user's page
+  changes their names, language and email address, sends them an invitation, a password link or a verification link,
+  signs them out everywhere, disables or enables them, and erases them. A new email address is unverified until the user
+  verifies it. For an unverified account, send the link that verifies the address and sets a new password: someone else
+  may have registered the address. Administrators manage the other administrators of their tenant, but can't disable or
+  erase themselves, or change their own email address.
+- A client's page replaces its secret (the old one stops at once, with the tokens the client got for itself) and
+  deletes it (with its grants and tokens). An API scope's page deletes it once no client is allowed it. The console
+  manages clients that hold admin API scopes; the admin API doesn't.
+
 The compose file creates PostgreSQL's `authserver` role on a new volume only. If you have a volume from an earlier
 version, remove it once: `docker compose down -v`.
 

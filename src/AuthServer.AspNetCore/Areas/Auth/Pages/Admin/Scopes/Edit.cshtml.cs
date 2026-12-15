@@ -9,6 +9,8 @@ public sealed class EditModel(ScopeService scopes) : PageModel
     [BindProperty]
     public InputModel Input { get; set; } = new();
 
+    public string Id { get; private set; } = string.Empty;
+
     public string Name { get; private set; } = string.Empty;
 
     public async Task<IActionResult> OnGetAsync(string id, CancellationToken cancellationToken)
@@ -16,6 +18,7 @@ public sealed class EditModel(ScopeService scopes) : PageModel
         if (await scopes.FindAsync(id, cancellationToken) is not { } scope)
             return NotFound();
 
+        Id = scope.Id;
         Name = scope.Name;
         Input = new InputModel
         {
@@ -31,6 +34,7 @@ public sealed class EditModel(ScopeService scopes) : PageModel
         if (await scopes.FindAsync(id, cancellationToken) is not { } scope)
             return NotFound();
 
+        Id = scope.Id;
         Name = scope.Name;
 
         var result = await scopes.UpdateAsync(

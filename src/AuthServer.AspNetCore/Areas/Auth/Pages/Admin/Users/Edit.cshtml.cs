@@ -1,0 +1,222 @@
+using System.ComponentModel.DataAnnotations;
+using AuthServer.AspNetCore.Identity;
+using AuthServer.Core.ActionTokens;
+using AuthServer.Core.Email;
+using AuthServer.Core.Sessions;
+using AuthServer.Core.Tenancy;
+using AuthServer.Core.Users;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+
+namespace AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Users;
+
+/// <summary>
+/// One user: their names, language and email address (ADR-0007), the links they can be sent, and disabling, enabling and signing them
+/// out everywhere (ADR-0004). The console manages AuthServer's administrators too, but an administrator can't disable themselves or
+/// change their own email address: either would lock them out, and the tenant might have no other administrator.
+/// </summary>
+public sealed class EditModel(
+    UserAdminService users,
+    UserManager<User> userManager,
+    SessionService sessions,
+    ActionTokenService actionTokens,
+    IEmailSender emailSender,
+    ITenantContext tenantContext,
+    TimeProvider timeProvider) : PageModel
+{
+    // What a redirect after an action reports: a fixed code in the URL, never anything the user typed.
+    private static readonly Dictionary<string, string> Notices = new(StringComparer.Ordinal)
+    {
+        ["saved"] = "Saved.",
+        ["email_changed"] = "Saved. The new address is unverified: the user's sessions ended, and they sign in again once they verify it. "
+            + "Send them a verification link.",
+        ["disabled"] = "The user is disabled: their sessions ended, their tokens were revoked and their links stopped working.",
+        ["enabled"] = "The user can sign in again.",
+        ["signed_out"] = "The user's sessions ended and their tokens were revoked.",
+        ["link_sent"] = "The link was sent to the user's email address.",
+    };
+
+    [BindProperty]
+    public InputModel Input { get; set; } = new();
+
+    public Guid Id { get; private set; }
+
+    public string? Email { get; private set; }
+
+    public UserStatus Status { get; private set; }
+
+    public bool EmailConfirmed { get; private set; }
+
+    public bool LockedOut { get; private set; }
+
+    public bool Administrator { get; private set; }
+
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    public int ActiveSessions { get; private set; }
+
+    /// <summary>The signed-in administrator is looking at their own account.</summary>
+    public bool IsSelf { get; private set; }
+
+    /// <summary>The links this user can be sent now: none while disabled.</summary>
+    public IReadOnlyList<ActionPurpose> Links { get; private set; } = [];
+
+    public string? Notice { get; private set; }
+
+    public async Task<IActionResult> OnGetAsync(Guid id, string? done, CancellationToken cancellationToken)
+    {
+        if (await LoadAsync(id, cancellationToken) is not { } user)
+            return NotFound();
+
+        Input = InputModel.From(user);
+        Notice = done is not null ? Notices.GetValueOrDefault(done) : null;
+        return Page();
+    }
+
+    public async Task<IActionResult> OnPostAsync(Guid id, CancellationToken cancellationToken)
+    {
+        if (await LoadAsync(id, cancellationToken) is not { } user)
+            return NotFound();
+
+        if (!ModelState.IsValid)
+            return Page();
+
+        // A new address is unverified and ends the user's sessions: their own, here, with no way back in.
+        if (IsSelf && !string.Equals(userManager.NormalizeEmail(Input.Email?.Trim()), user.NormalizedEmail, StringComparison.Ordinal))
+            return Refused(user, ["You can't change your own email address: ask another administrator."], keepInput: true);
+
+        var before = user.Email;
+        // Every field is on the form: an empty one clears that value, and the service refuses an empty email address.
+        var result = await users.UpdateAsync(
+            user,
+            new UserChanges(Input.Email ?? string.Empty, Input.FirstName ?? string.Empty, Input.LastName ?? string.Empty, Input.Language ?? string.Empty),
+            cancellationToken);
+        if (!result.Succeeded)
+            return Refused(user, result.Errors, keepInput: true);
+
+        var emailChanged = !string.Equals(before, result.Value!.Email, StringComparison.Ordinal);
+        return RedirectToPage(new { id, done = emailChanged ? "email_changed" : "saved" });
+    }
+
+    public async Task<IActionResult> OnPostDisableAsync(Guid id, CancellationToken cancellationToken)
+    {
+        if (await LoadAsync(id, cancellationToken) is not { } user)
+            return NotFound();
+
+        if (IsSelf)
+            return Refused(user, ["You can't disable your own account: ask another administrator."]);
+
+        await users.DisableAsync(user, cancellationToken);
+        return RedirectToPage(new { id, done = "disabled" });
+    }
+
+    public async Task<IActionResult> OnPostEnableAsync(Guid id, CancellationToken cancellationToken)
+    {
+        if (await LoadAsync(id, cancellationToken) is not { } user)
+            return NotFound();
+
+        var result = await users.EnableAsync(user);
+        return result.Succeeded ? RedirectToPage(new { id, done = "enabled" }) : Refused(user, result.Errors);
+    }
+
+    /// <summary>Ends every session of the user and revokes their tokens (ADR-0002). For one's own account, this session ends too.</summary>
+    public async Task<IActionResult> OnPostEndSessionsAsync(Guid id, CancellationToken cancellationToken)
+    {
+        if (await LoadAsync(id, cancellationToken) is not { } user)
+            return NotFound();
+
+        await sessions.EndAllAsync(user, SessionEndCauses.Administrator, cancellationToken);
+        return RedirectToPage(new { id, done = "signed_out" });
+    }
+
+    /// <summary>Emails the user a link (ADR-0003): their earlier unused links for the same purpose stop working.</summary>
+    public async Task<IActionResult> OnPostSendLinkAsync(Guid id, string? purpose, CancellationToken cancellationToken)
+    {
+        if (await LoadAsync(id, cancellationToken) is not { } user)
+            return NotFound();
+
+        if (Status is UserStatus.Disabled)
+            return Refused(user, ["The user is disabled: enable them first."]);
+
+        // Parsed here: a value that doesn't bind must not fall back to the enum's first member.
+        if (!Enum.TryParse<ActionPurpose>(purpose, out var parsed) || !Links.Contains(parsed))
+            return Refused(user, ["This link doesn't fit the user's account as it is now."]);
+
+        await ActionEmail.SendAsync(user, tenantContext.Current!, parsed, options: null, actionTokens, emailSender, Request, cancellationToken);
+        return RedirectToPage(new { id, done = "link_sent" });
+    }
+
+    /// <summary>
+    /// The links that fit the account: an invitation until a password is set, then a new password. While the address is unconfirmed,
+    /// a link that verifies it and sets a new password comes first: someone else may have registered the address with a password of
+    /// their own, which verifying alone would keep (ADR-0004). Verifying alone fits an address an administrator changed. None while
+    /// disabled.
+    /// </summary>
+    public static IReadOnlyList<ActionPurpose> LinksFor(User user) => user.Status switch
+    {
+        UserStatus.Invited => [ActionPurpose.Invitation],
+        UserStatus.Active when !user.EmailConfirmed => [ActionPurpose.Invitation, ActionPurpose.EmailVerification],
+        UserStatus.Active => [ActionPurpose.PasswordReset],
+        _ => [],
+    };
+
+    // Only the current tenant's users are found, and erased users aren't.
+    private async Task<User?> LoadAsync(Guid id, CancellationToken cancellationToken)
+    {
+        if (await users.FindAsync(id) is not { } user)
+            return null;
+
+        Id = user.Id;
+        Email = user.Email;
+        Status = user.Status;
+        EmailConfirmed = user.EmailConfirmed;
+        LockedOut = user.LockoutEnd > timeProvider.GetUtcNow();
+        Administrator = user.IsAdministrator;
+        CreatedAt = user.CreatedAt;
+        ActiveSessions = (await sessions.CountActiveAsync([user.Id], cancellationToken)).GetValueOrDefault(user.Id);
+        IsSelf = userManager.GetUserId(User) == user.Id.ToString();
+        Links = LinksFor(user);
+        return user;
+    }
+
+    // The actions other than saving post no form fields: their page shows the user as stored, without the form's validation.
+    private PageResult Refused(User user, IEnumerable<string> errors, bool keepInput = false)
+    {
+        if (!keepInput)
+        {
+            ModelState.Clear();
+            Input = InputModel.From(user);
+        }
+
+        foreach (var error in errors)
+            ModelState.AddModelError(string.Empty, error);
+        return Page();
+    }
+
+    public sealed class InputModel
+    {
+        [Required]
+        [EmailAddress]
+        public string Email { get; set; } = string.Empty;
+
+        [StringLength(UserAdminService.MaxNameLength)]
+        [Display(Name = "First name")]
+        public string? FirstName { get; set; }
+
+        [StringLength(UserAdminService.MaxNameLength)]
+        [Display(Name = "Last name")]
+        public string? LastName { get; set; }
+
+        [StringLength(UserAdminService.MaxLanguageLength)]
+        public string? Language { get; set; }
+
+        public static InputModel From(User user) => new()
+        {
+            Email = user.Email ?? string.Empty,
+            FirstName = user.FirstName,
+            LastName = user.LastName,
+            Language = user.Language,
+        };
+    }
+}

@@ -43,6 +43,8 @@ public sealed class CreateModel(ClientService clients, ScopeService scopes) : Pa
         }
 
         Created = result.Value;
+        // The answer shows the new secret: no cache keeps it.
+        Response.Headers.CacheControl = "no-store";
         return Page();
     }
 

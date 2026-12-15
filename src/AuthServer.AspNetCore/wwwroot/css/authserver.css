@@ -80,6 +80,29 @@ button, .button {
 
 button.link { background: none; color: var(--accent); padding: 0; }
 form.inline { display: inline; margin-left: 0.75rem; }
+form.inline-block { display: inline-block; margin: 0; }
+
+button.secondary, .button.secondary { background: var(--surface); color: var(--accent); border: 1px solid var(--border); }
+button.danger, .button.danger { background: var(--danger); color: var(--accent-text); }
+
+.card + .card { margin-top: 1.25rem; }
+.card .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+
+h2 { font-size: 1.15rem; margin: 0 0 0.75rem; }
+
+form.search { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 1rem; }
+form.search input { flex: 1 1 16rem; width: auto; }
+form.search select { width: auto; }
+form.search .errors { flex-basis: 100%; }
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
 
 .hint, .muted { color: var(--muted); font-size: 0.9rem; }
 

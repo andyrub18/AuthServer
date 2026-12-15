@@ -9,32 +9,58 @@
     <a class="button" asp-page="./Invite">Invite user</a>
 </div>
 
-<table>
-    <thead>
-    <tr><th>Email</th><th>Name</th><th>Status</th><th>Email confirmed</th><th>Locked out</th><th>Administrator</th><th>Sessions</th><th></th></tr>
-    </thead>
-    <tbody>
-    @foreach (var user in Model.Users)
-    {
-        <tr>
-            <td>@user.Email</td>
-            <td>@user.Name</td>
-            <td>@user.Status</td>
-            <td>@(user.EmailConfirmed ? "Yes" : "No")</td>
-            <td>@(user.LockedOut ? "Yes" : "No")</td>
-            <td>@(user.Administrator ? "Yes" : "No")</td>
-            <td>
-                @user.ActiveSessions
-                <form method="post" asp-page-handler="EndSessions" asp-route-userId="@user.Id" class="inline">
-                    <button type="submit" class="link">Sign out everywhere</button>
-                </form>
-            </td>
-            <td><a asp-page="/Admin/Audit/Index" asp-route-userId="@user.Id">Audit</a></td>
-        </tr>
-    }
-    </tbody>
-</table>
-@if (Model.Users.Count == IndexModel.PageSize)
+@if (Model.Notice is { } notice)
 {
-    <p class="muted">Showing the first @IndexModel.PageSize users.</p>
+    <p class="notice">@notice</p>
+}
+
+<form method="post" class="search">
+    <div asp-validation-summary="ModelOnly" class="errors"></div>
+    <label asp-for="Search.Query" class="visually-hidden">Search</label>
+    <input asp-for="Search.Query" placeholder="Email address or name" autocomplete="off" />
+    <label asp-for="Search.Status" class="visually-hidden">Status</label>
+    <select asp-for="Search.Status">
+        <option value="">Any status</option>
+        <option value="@UserStatus.Invited">Invited</option>
+        <option value="@UserStatus.Active">Active</option>
+        <option value="@UserStatus.Disabled">Disabled</option>
+    </select>
+    <button type="submit">Search</button>
+    @if (Model.Next is { } next)
+    {
+        <button type="submit" name="Search.Cursor" value="@next" class="secondary">Next page</button>
+    }
+</form>
+
+@if (Model.Users.Count == 0)
+{
+    <p class="muted">No users found.</p>
+}
+else
+{
+    <table>
+        <thead>
+        <tr><th>Email</th><th>Name</th><th>Status</th><th>Email confirmed</th><th>Locked out</th><th>Administrator</th><th>Sessions</th><th></th></tr>
+        </thead>
+        <tbody>
+        @foreach (var user in Model.Users)
+        {
+            <tr>
+                <td><a asp-page="./Edit" asp-route-id="@user.Id">@user.Email</a></td>
+                <td>@user.Name</td>
+                <td>@user.Status</td>
+                <td>@(user.EmailConfirmed ? "Yes" : "No")</td>
+                <td>@(user.LockedOut ? "Yes" : "No")</td>
+                <td>@(user.Administrator ? "Yes" : "No")</td>
+                <td>
+                    @user.ActiveSessions
+                    <form method="post" asp-page-handler="EndSessions" asp-route-userId="@user.Id" class="inline">
+                        <button type="submit" class="link">Sign out everywhere</button>
+                    </form>
+                </td>
+                <td><a asp-page="/Admin/Audit/Index" asp-route-userId="@user.Id">Audit</a></td>
+            </tr>
+        }
+        </tbody>
+    </table>
 }
