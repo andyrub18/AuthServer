@@ -28,6 +28,12 @@ public class User : IdentityUser<Guid>, ITenantOwned
     /// <summary>When the user was disabled: they can't sign in, and their sessions, refresh tokens and links ended then. Null: not disabled.</summary>
     public DateTimeOffset? DisabledAt { get; set; }
 
+    /// <summary>
+    /// When the user was erased (ADR-0007): their personal data is gone, and the row only holds their id, so it is never reused.
+    /// A named query filter hides erased users from every query. Null: not erased.
+    /// </summary>
+    public DateTimeOffset? DeletedAt { get; set; }
+
     public string FullName => $"{FirstName} {LastName}".Trim();
 
     /// <summary>Derived, never stored: disabled, else invited until the user has a password, else active.</summary>

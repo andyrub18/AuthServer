@@ -59,6 +59,8 @@ AuthServer can share a process, a DI container and a database with an app that h
 - **Identity only.** No roles, permissions or groups in tokens for apps to authorize with. `User.IsAdministrator` (the session's
   `authserver_admin` claim) is AuthServer's own administrator flag, and `authserver_tenant` ties a session to its tenant: neither leaves the server.
 - Redirects: clients' URIs match exactly (OpenIddict). Pages redirect only to local URLs (`LocalRedirect`, `Url.IsLocalUrl`).
+  A client's redirect URIs use `https`, `http` or a private-use scheme with a dot (`ClientService.Validate`): OpenIddict's
+  form_post page posts to them from AuthServer's origin, so a `javascript:` or `data:` URI would run there.
 - **Revocation and introspection** ([ADR-0005](../../docs/adr/0005-token-revocation-and-introspection.md)) are OpenIddict's own endpoints.
   `AuthorizedParty` narrows OpenIddict's checks: a client revokes only tokens it's the presenter of, and an API client
   (`ClientType.Api`, whose id is an API scope's resource and which holds no other permission) introspects only access tokens it's
@@ -94,13 +96,30 @@ AuthServer can share a process, a DI container and a database with an app that h
 - [ADR-0004](../../docs/adr/0004-admin-api-and-service-clients.md): `/t/{slug}/api/admin/v1`, in `AspNetCore/AdminApi`, for service clients'
   client-credentials tokens. Authentication is the `AuthServer.AdminApi` scheme: the bearer header only, validated by OpenIddict's
   `ValidateTokenContext` with the tenant's server options. Never OpenIddict's validation package: it holds one set of keys.
-- Each endpoint requires the policy of its scope (`AdminUsersReadPolicy`, `AdminUsersManagePolicy`, `AdminAuditReadPolicy`). A change needs manage.
-  A new scope goes into `AdminScopes`, is registered with OpenIddict, and gets its policy.
+- Each endpoint requires the policy of its scope (`AdminUsersReadPolicy`, `AdminUsersManagePolicy`, `AdminAuditReadPolicy`,
+  `AdminClientsManagePolicy`, `AdminTenantsManagePolicy`). A change needs manage. A new scope goes into `AdminScopes`, is registered
+  with OpenIddict, and gets its policy. `admin.tenants.manage` lives in the operators' tenant only: `ClientService` grants it nowhere
+  else, and its policy checks the tenant too ([ADR-0007](../../docs/adr/0007-admin-api-users-clients-scopes-tenants.md)).
 - JSON goes through `AdminApiResults`: its own serializer options, explicit body reading, RFC 9457 problems with a stable `code`.
   Never minimal APIs' body binding, `Results.Problem` or `Results.Created`: they use the host app's JSON options.
 - Core services do the work and return `AdminResult` with an `AdminError` code. The console calls the same services.
 - Log who did what by ids: the calling client (`sub`) and the user. Never an email address, nor one in a URL: lookups by email are POSTs.
-- The API reads AuthServer's administrators but doesn't change them (`UserAdminService.Protected`).
+- The API reads AuthServer's administrators but doesn't change or erase them (`UserAdminService.Protected`). It never grants an
+  admin scope, and a client that holds one gets `ClientService.Protected` for every change: a leaked `admin.clients.manage` secret
+  must not mint admin credentials. `ClientService` checks both (`forAdminApi`) on the client it changes, never the endpoint beforehand,
+  and a client's first admin scope replaces its secret. Every answer is `Cache-Control: no-store`.
+- `PATCH` bodies are JSON merge patches: a `MergePatch` class whose setters record the members present, so `null` (clear) and
+  absent (leave) differ. Lists are replaced whole. Search terms travel in a POST body, never a query string.
+- Paths use OpenIddict's ids for clients and scopes, `{id:guid}`: client ids and scope names may hold awkward characters.
+
+## Erased users
+
+- [ADR-0007](../../docs/adr/0007-admin-api-users-clients-scopes-tenants.md): erasing a user (`UserAdminService.EraseAsync`) ends
+  everything they hold, deletes their grants, tokens, links, claims and logins, and wipes their row through `IUserErasureStore`.
+  The row stays, holding the id server-wide.
+- The named query filter `AuthServerDbContext.ErasedUsersFilter` hides erased users from every query, Identity's included.
+  A query that must see them ignores that filter by name, never `IgnoreQueryFilters()` whole (the tenant filter must stay).
+- Both filters on users are named; a new filter on any tenant-owned entity is named too, as EF Core can't mix named and unnamed ones.
 
 ## Audit events
 

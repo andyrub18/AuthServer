@@ -240,7 +240,7 @@ public sealed class IntrospectionTests(AuthServerFactory factory)
         var id = await factory.UseAsync<IOpenIddictApplicationManager, string>(factory.Tenant, async applications =>
             (await applications.GetIdAsync((await applications.FindByClientIdAsync(signIn.Api.ClientId, Cancellation))!, Cancellation))!);
 
-        var update = await factory.UseAsync<ClientService, AdminResult>(factory.Tenant, clients =>
+        var update = await factory.UseAsync<ClientService, AdminResult<string?>>(factory.Tenant, clients =>
             clients.UpdateAsync(id, new ClientUpdate("Renamed API", [], [], []), Cancellation));
 
         Assert.True(update.Succeeded, string.Join(" ", update.Errors));

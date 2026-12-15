@@ -1,6 +1,13 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization;
+using AuthServer.AspNetCore.Tenancy;
+using AuthServer.Core.ApiScopes;
 using AuthServer.Core.Audit;
+using AuthServer.Core.Clients;
 using AuthServer.Core.Sessions;
+using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
+using Microsoft.AspNetCore.Http;
 
 namespace AuthServer.AspNetCore.AdminApi;
 
@@ -43,6 +50,140 @@ internal sealed record SessionResponse(
 
 /// <summary>A list, in an object so it can gain paging members later without breaking anyone.</summary>
 internal sealed record ItemsResponse<T>(IReadOnlyList<T> Items);
+
+/// <param name="Next">The <c>cursor</c> for the next page; null on the last one.</param>
+internal sealed record PageResponse<T>(IReadOnlyList<T> Items, Guid? Next);
+
+/// <summary>
+/// A JSON merge patch body (RFC 7396, ADR-0007): a member present replaces the value, <c>null</c> included; a member absent leaves it.
+/// Each property's setter records that its member was present, as the serializer sets only the members it reads.
+/// </summary>
+internal abstract class MergePatch
+{
+    private readonly HashSet<string> _present = new(StringComparer.Ordinal);
+
+    /// <summary>Whether the body had the member of the property <paramref name="property"/> (its C# name).</summary>
+    public bool Has(string property) => _present.Contains(property);
+
+    protected T Present<T>(T value, [CallerMemberName] string property = "")
+    {
+        _present.Add(property);
+        return value;
+    }
+}
+
+/// <summary>Terms in the body, never in the URL: a term is often an email address (CLAUDE.md, rule 7).</summary>
+/// <param name="Query">Matched anywhere in the email address, the first name or the last name, ignoring case.</param>
+/// <param name="Cursor">The previous page's <c>next</c>.</param>
+internal sealed record UserSearchRequest(string? Query = null, UserStatus? Status = null, Guid? Cursor = null, int? Limit = null);
+
+/// <summary>A user's changes. <c>null</c> clears a name or the language; the email address can't be cleared.</summary>
+internal sealed class UserPatchRequest : MergePatch
+{
+    public string? Email { get; set => field = Present(value); }
+
+    public string? FirstName { get; set => field = Present(value); }
+
+    public string? LastName { get; set => field = Present(value); }
+
+    public string? Language { get; set => field = Present(value); }
+}
+
+/// <param name="Scopes">API scopes the client may ask for. Never an admin scope: the console grants those (ADR-0007).</param>
+internal sealed record CreateClientRequest(
+    string ClientId,
+    string DisplayName,
+    ClientType Type,
+    IReadOnlyList<string>? RedirectUris = null,
+    IReadOnlyList<string>? PostLogoutRedirectUris = null,
+    string? HomeUri = null,
+    IReadOnlyList<string>? Scopes = null);
+
+/// <summary>A client's changes. The client id and type are fixed. <c>null</c> clears the home URL; lists are replaced whole.</summary>
+internal sealed class ClientPatchRequest : MergePatch
+{
+    public string? DisplayName { get; set => field = Present(value); }
+
+    public IReadOnlyList<string>? RedirectUris { get; set => field = Present(value); }
+
+    public IReadOnlyList<string>? PostLogoutRedirectUris { get; set => field = Present(value); }
+
+    public string? HomeUri { get; set => field = Present(value); }
+
+    public IReadOnlyList<string>? Scopes { get; set => field = Present(value); }
+}
+
+/// <summary>A client as the admin API shows it. Its secret only in the answer that made it, shown once.</summary>
+/// <param name="Id">OpenIddict's id, used in paths: a client id may hold characters awkward in a path.</param>
+internal sealed record ClientResponse(
+    string Id,
+    string ClientId,
+    string? DisplayName,
+    ClientType Type,
+    IReadOnlyList<string> RedirectUris,
+    IReadOnlyList<string> PostLogoutRedirectUris,
+    string? HomeUri,
+    IReadOnlyList<string> Scopes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ClientSecret = null)
+{
+    public static ClientResponse From(ClientDetails client, string? secret = null) => new(
+        client.Id,
+        client.ClientId,
+        client.DisplayName,
+        client.Type,
+        client.RedirectUris,
+        client.PostLogoutRedirectUris,
+        client.HomeUri,
+        client.ApiScopes,
+        secret);
+}
+
+/// <param name="Resources">The APIs (audiences) its tokens are for; without them, the scope's name.</param>
+internal sealed record CreateScopeRequest(
+    string Name, string? DisplayName = null, string? Description = null, IReadOnlyList<string>? Resources = null);
+
+/// <summary>An API scope's changes. The name is fixed. <c>null</c> clears the display name or description.</summary>
+internal sealed class ScopePatchRequest : MergePatch
+{
+    public string? DisplayName { get; set => field = Present(value); }
+
+    public string? Description { get; set => field = Present(value); }
+
+    public IReadOnlyList<string>? Resources { get; set => field = Present(value); }
+}
+
+internal sealed record ScopeResponse(string Id, string Name, string? DisplayName, string? Description, IReadOnlyList<string> Resources)
+{
+    public static ScopeResponse From(ScopeDetails scope) => new(scope.Id, scope.Name, scope.DisplayName, scope.Description, scope.Resources);
+}
+
+/// <param name="Administrator">The tenant's first administrator, invited by email.</param>
+internal sealed record CreateTenantRequest(
+    string Slug, string DisplayName, TenantAdministratorRequest Administrator, SignUpMode SignUp = SignUpMode.Closed);
+
+/// <param name="Language">A BCP 47 tag; null for the tenant's default.</param>
+internal sealed record TenantAdministratorRequest(string Email, string? FirstName = null, string? LastName = null, string? Language = null)
+{
+    public TenantAdministrator ToAdministrator() => new(Email, FirstName, LastName, Language);
+}
+
+/// <summary>A tenant's changes. The slug is fixed: it is the tenant's issuer.</summary>
+internal sealed class TenantPatchRequest : MergePatch
+{
+    public string? DisplayName { get; set => field = Present(value); }
+
+    public SignUpMode? SignUp { get; set => field = Present(value); }
+
+    public TenantStatus? Status { get; set => field = Present(value); }
+}
+
+/// <param name="Issuer">The tenant's issuer, as this request reaches the server.</param>
+internal sealed record TenantResponse(
+    Guid Id, string Slug, string DisplayName, SignUpMode SignUp, TenantStatus Status, DateTimeOffset CreatedAt, string Issuer)
+{
+    public static TenantResponse From(Tenant tenant, HttpRequest request) => new(
+        tenant.Id, tenant.Slug, tenant.DisplayName, tenant.SignUp, tenant.Status, tenant.CreatedAt, TenantPaths.Issuer(request, tenant.Slug));
+}
 
 /// <summary>An audit event (ADR-0006): ids and codes, never a name or an email address.</summary>
 internal sealed record AuditEventResponse(

@@ -22,8 +22,9 @@ internal sealed class HttpAuditContext(IHttpContextAccessor accessor, ITenantCon
     public AuditActor Actor => _identified ?? FromRequest();
 
     // As the host app's forwarded-headers settings give it; IPv4 clients of a dual-stack server read as IPv4. None for an operator
-    // acting in another tenant: their address is the operators' business, not that tenant's (their own events keep it).
-    public IPAddress? IpAddress => _identified?.Type != AuditActorTypes.Operator
+    // or an operators' service client acting in another tenant: their address is the operators' business, not that tenant's (their
+    // own events keep it).
+    public IPAddress? IpAddress => _identified?.Type is not (AuditActorTypes.Operator or AuditActorTypes.OperatorClient)
         && accessor.HttpContext?.Connection.RemoteIpAddress is { } address
             ? address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address
             : null;

@@ -15,6 +15,14 @@ internal sealed class TenantStore(AuthServerDbContext db) : ITenantStore
     public async Task<IReadOnlyList<Tenant>> ListAsync(CancellationToken cancellationToken = default) =>
         await db.Tenants.AsNoTracking().OrderBy(tenant => tenant.Slug).ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<Tenant>> ListPageAsync(Guid? after, int count, CancellationToken cancellationToken = default)
+    {
+        var tenants = db.Tenants.AsNoTracking();
+        if (after is { } cursor)
+            tenants = tenants.Where(tenant => tenant.Id.CompareTo(cursor) > 0);
+        return await tenants.OrderBy(tenant => tenant.Id).Take(count).ToListAsync(cancellationToken);
+    }
+
     public async Task AddAsync(Tenant tenant, CancellationToken cancellationToken = default)
     {
         db.Tenants.Add(tenant);

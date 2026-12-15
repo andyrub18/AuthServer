@@ -18,10 +18,19 @@ public static class AdminScopes
     /// <summary>Read the tenant's audit events (ADR-0006).</summary>
     public const string AuditRead = "admin.audit.read";
 
+    /// <summary>
+    /// Read, create, change and delete the tenant's clients and API scopes, and replace clients' secrets (ADR-0007). It never reaches
+    /// a client that holds an admin scope, and never grants one.
+    /// </summary>
+    public const string ClientsManage = "admin.clients.manage";
+
+    /// <summary>Read, create and change tenants, creating each one's first administrator. Only in the operators' tenant (ADR-0007).</summary>
+    public const string TenantsManage = "admin.tenants.manage";
+
     /// <summary>The audience of access tokens for the admin API.</summary>
     public const string Audience = "authserver-admin";
 
-    public static IReadOnlyList<string> All { get; } = [UsersRead, UsersManage, AuditRead];
+    public static IReadOnlyList<string> All { get; } = [UsersRead, UsersManage, AuditRead, ClientsManage, TenantsManage];
 
     /// <summary>Whether <paramref name="scope"/> is in the admin API's reserved namespace, whether it exists or not.</summary>
     public static bool IsReserved(string scope) => scope.StartsWith(Prefix, StringComparison.Ordinal);

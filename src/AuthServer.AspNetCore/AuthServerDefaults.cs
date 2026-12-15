@@ -28,6 +28,12 @@ public static class AuthServerDefaults
     /// <summary>The admin API's audit events: <c>admin.audit.read</c> (ADR-0006).</summary>
     public const string AdminAuditReadPolicy = "AuthServer.AdminApi.AuditRead";
 
+    /// <summary>The admin API's clients and API scopes: <c>admin.clients.manage</c> (ADR-0007).</summary>
+    public const string AdminClientsManagePolicy = "AuthServer.AdminApi.ClientsManage";
+
+    /// <summary>The admin API's tenants: <c>admin.tenants.manage</c>, in the operators' tenant only (ADR-0007).</summary>
+    public const string AdminTenantsManagePolicy = "AuthServer.AdminApi.TenantsManage";
+
     /// <summary>The Razor Pages area holding the server's pages, and the first segment of their URLs.</summary>
     public const string Area = "Auth";
 

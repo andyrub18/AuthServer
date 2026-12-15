@@ -12,32 +12,42 @@
         <dt>Type</dt>
         <dd>@Model.Type</dd>
     </dl>
-    <form method="post" class="stacked">
-        <div asp-validation-summary="ModelOnly" class="errors"></div>
+    @if (Model.NewSecret is { } secret)
+    {
+        <p>The client now holds admin API scopes, so its secret was replaced: a secret known before can't call the admin API.
+            Copy the new secret now. It is stored hashed and can't be shown again.</p>
+        <code class="secret" id="client-secret">@secret</code>
+        <p><a asp-page="./Index">Back to clients</a></p>
+    }
+    else
+    {
+        <form method="post" class="stacked">
+            <div asp-validation-summary="ModelOnly" class="errors"></div>
 
-        <label asp-for="Input.DisplayName">Name</label>
-        <input asp-for="Input.DisplayName" />
-        <span asp-validation-for="Input.DisplayName" class="field-error"></span>
+            <label asp-for="Input.DisplayName">Name</label>
+            <input asp-for="Input.DisplayName" />
+            <span asp-validation-for="Input.DisplayName" class="field-error"></span>
 
-        <label asp-for="Input.RedirectUris">Redirect URIs</label>
-        <textarea asp-for="Input.RedirectUris"></textarea>
-        <span class="hint">One per line. Required, except for service and API clients.</span>
-        <span asp-validation-for="Input.RedirectUris" class="field-error"></span>
+            <label asp-for="Input.RedirectUris">Redirect URIs</label>
+            <textarea asp-for="Input.RedirectUris"></textarea>
+            <span class="hint">One per line. Required, except for service and API clients.</span>
+            <span asp-validation-for="Input.RedirectUris" class="field-error"></span>
 
-        <label asp-for="Input.PostLogoutRedirectUris">Post-logout redirect URIs</label>
-        <textarea asp-for="Input.PostLogoutRedirectUris"></textarea>
-        <span class="hint">One per line. Optional.</span>
+            <label asp-for="Input.PostLogoutRedirectUris">Post-logout redirect URIs</label>
+            <textarea asp-for="Input.PostLogoutRedirectUris"></textarea>
+            <span class="hint">One per line. Optional.</span>
 
-        <label asp-for="Input.HomeUri">Home URL</label>
-        <input asp-for="Input.HomeUri" />
-        <span class="hint">Optional. Where emailed links send people back to, after they set their password.</span>
-        <span asp-validation-for="Input.HomeUri" class="field-error"></span>
+            <label asp-for="Input.HomeUri">Home URL</label>
+            <input asp-for="Input.HomeUri" />
+            <span class="hint">Optional. Where emailed links send people back to, after they set their password.</span>
+            <span asp-validation-for="Input.HomeUri" class="field-error"></span>
 
-        <partial name="_ScopeChoices" model="(Model.AvailableScopes, (IReadOnlyCollection<string>)Model.Input.Scopes)" />
+            <partial name="_ScopeChoices" model="(Model.AvailableScopes, (IReadOnlyCollection<string>)Model.Input.Scopes)" />
 
-        <div class="actions">
-            <button type="submit">Save</button>
-            <a asp-page="./Index">Cancel</a>
-        </div>
-    </form>
+            <div class="actions">
+                <button type="submit">Save</button>
+                <a asp-page="./Index">Cancel</a>
+            </div>
+        </form>
+    }
 </section>

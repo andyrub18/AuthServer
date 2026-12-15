@@ -97,7 +97,18 @@ public static class AuthServerServiceCollectionExtensions
             .AddPolicy(AuthServerDefaults.AdminAuditReadPolicy, policy => policy
                 .AddAuthenticationSchemes(AuthServerDefaults.AdminApiAuthenticationScheme)
                 .RequireAuthenticatedUser()
-                .RequireAssertion(context => context.User.HasScope(AdminScopes.AuditRead)));
+                .RequireAssertion(context => context.User.HasScope(AdminScopes.AuditRead)))
+            .AddPolicy(AuthServerDefaults.AdminClientsManagePolicy, policy => policy
+                .AddAuthenticationSchemes(AuthServerDefaults.AdminApiAuthenticationScheme)
+                .RequireAuthenticatedUser()
+                .RequireAssertion(context => context.User.HasScope(AdminScopes.ClientsManage)))
+            // ClientService grants the scope only in the operators' tenant; the policy checks the tenant too (ADR-0007).
+            .AddPolicy(AuthServerDefaults.AdminTenantsManagePolicy, policy => policy
+                .AddAuthenticationSchemes(AuthServerDefaults.AdminApiAuthenticationScheme)
+                .RequireAuthenticatedUser()
+                .RequireAssertion(context => context.User.HasScope(AdminScopes.TenantsManage)
+                    && context.Resource is HttpContext http
+                    && http.RequestServices.GetRequiredService<ITenantContext>().Current?.IsSystem == true));
 
         services.AddRazorPages(pages =>
         {
@@ -130,6 +141,7 @@ public static class AuthServerServiceCollectionExtensions
         services.TryAddScoped<UserAdminService>();
         services.TryAddScoped<AuditService>();
         services.TryAddScoped<IAuditContext, HttpAuditContext>();
+        services.TryAddScoped<TenantProvisioning>();
         services.Configure<SessionSettings>(sessions => sessions.Lifetime = options.SessionLifetime);
         services.Configure<ActionTokenSettings>(tokens =>
         {

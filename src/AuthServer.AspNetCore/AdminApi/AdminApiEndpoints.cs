@@ -19,10 +19,11 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 namespace AuthServer.AspNetCore.AdminApi;
 
 /// <summary>
-/// The admin API (ADR-0004), at <c>/t/{slug}/api/admin/v1</c>: what a product's back end does to the tenant's users. Each call acts
-/// in the tenant of its URL, with a service client's token from that tenant. Bearer tokens only, so no antiforgery and no cookies.
+/// The admin API (ADR-0004, ADR-0007), at <c>/t/{slug}/api/admin/v1</c>: what a product's back end does to the tenant's users,
+/// clients and API scopes, and what the operators' service clients do to tenants. Each call acts in the tenant of its URL, with a
+/// service client's token from that tenant. Bearer tokens only, so no antiforgery and no cookies.
 /// </summary>
-internal static class AdminApiEndpoints
+internal static partial class AdminApiEndpoints
 {
     internal const string BasePath = "api/admin/v1";
 
@@ -30,12 +31,16 @@ internal static class AdminApiEndpoints
     {
         var api = endpoints.MapGroup(BasePath)
             .WithMetadata(TenantEndpointMetadata.Instance)
-            .AddEndpointFilter(TenantRequired.EndpointFilter);
+            .AddEndpointFilter(TenantRequired.EndpointFilter)
+            .AddEndpointFilter(NoStore);
 
         var users = api.MapGroup("users");
         users.MapPost("", CreateUserAsync).RequireAuthorization(AuthServerDefaults.AdminUsersManagePolicy);
         users.MapPost("lookup", LookupUsersAsync).RequireAuthorization(AuthServerDefaults.AdminUsersReadPolicy);
+        users.MapPost("search", SearchUsersAsync).RequireAuthorization(AuthServerDefaults.AdminUsersReadPolicy);
         users.MapGet("{id:guid}", GetUserAsync).RequireAuthorization(AuthServerDefaults.AdminUsersReadPolicy);
+        users.MapPatch("{id:guid}", UpdateUserAsync).RequireAuthorization(AuthServerDefaults.AdminUsersManagePolicy);
+        users.MapDelete("{id:guid}", DeleteUserAsync).RequireAuthorization(AuthServerDefaults.AdminUsersManagePolicy);
         users.MapPost("{id:guid}/disable", DisableUserAsync).RequireAuthorization(AuthServerDefaults.AdminUsersManagePolicy);
         users.MapPost("{id:guid}/enable", EnableUserAsync).RequireAuthorization(AuthServerDefaults.AdminUsersManagePolicy);
         users.MapGet("{id:guid}/sessions", ListSessionsAsync).RequireAuthorization(AuthServerDefaults.AdminUsersReadPolicy);
@@ -43,6 +48,9 @@ internal static class AdminApiEndpoints
         users.MapPost("{id:guid}/action-email", SendActionEmailAsync).RequireAuthorization(AuthServerDefaults.AdminUsersManagePolicy);
 
         api.MapGet("audit-events", ListAuditEventsAsync).RequireAuthorization(AuthServerDefaults.AdminAuditReadPolicy);
+
+        MapClientsAndScopes(api);
+        MapTenants(api);
     }
 
     private static async Task<IResult> CreateUserAsync(
@@ -72,7 +80,7 @@ internal static class AdminApiEndpoints
     }
 
     // An exact email lookup: what a product needs to link its own records to a user. A POST, so the address stays out of the URL
-    // and every log that keeps URLs (CLAUDE.md, rule 7). Listing and searching come later.
+    // and every log that keeps URLs (CLAUDE.md, rule 7).
     private static async Task<IResult> LookupUsersAsync(
         HttpContext context, [FromServices] UserAdminService users, CancellationToken cancellationToken)
     {
@@ -87,8 +95,80 @@ internal static class AdminApiEndpoints
         return AdminApiResults.Ok(new ItemsResponse<UserResponse>(user is null ? [] : [UserResponse.From(user)]));
     }
 
+    // Listing and searching, a page at a time (ADR-0007). A POST for the same reason as the lookup: its terms are often addresses.
+    private static async Task<IResult> SearchUsersAsync(
+        HttpContext context, [FromServices] UserAdminService users, CancellationToken cancellationToken)
+    {
+        var (body, problem) = await AdminApiResults.ReadAsync<UserSearchRequest>(context.Request, cancellationToken);
+        if (body is null)
+            return problem!;
+
+        var result = await users.SearchAsync(
+            new UserSearch(body.Query, body.Status, body.Cursor, body.Limit ?? UserAdminService.DefaultPageSize), cancellationToken);
+        if (!result.Succeeded)
+            return AdminApiResults.Problem(StatusCodes.Status400BadRequest, result);
+
+        var page = result.Value!;
+        return AdminApiResults.Ok(new PageResponse<UserResponse>([.. page.Items.Select(UserResponse.From)], page.Next));
+    }
+
     private static async Task<IResult> GetUserAsync(Guid id, [FromServices] UserAdminService users) =>
         await users.FindAsync(id) is { } user ? AdminApiResults.Ok(UserResponse.From(user)) : UserNotFound();
+
+    // A merge patch (ADR-0007). A new email address is unverified: the user verifies it before signing in again.
+    private static async Task<IResult> UpdateUserAsync(
+        HttpContext context, Guid id, [FromServices] UserAdminService users, CancellationToken cancellationToken)
+    {
+        var (body, problem) = await AdminApiResults.ReadAsync<UserPatchRequest>(context.Request, cancellationToken);
+        if (body is null)
+            return problem!;
+
+        if (body.Has(nameof(UserPatchRequest.Email)) && body.Email is null)
+            return AdminApiResults.Invalid("'email' can't be cleared.");
+
+        if (await users.FindAsync(id) is not { } user)
+            return UserNotFound();
+
+        if (user.IsAdministrator)
+            return UserProtected();
+
+        // Null clears a name or the language: Core reads an empty value as cleared, and a missing one as unchanged.
+        var changes = new UserChanges(
+            body.Email,
+            body.Has(nameof(UserPatchRequest.FirstName)) ? body.FirstName ?? string.Empty : null,
+            body.Has(nameof(UserPatchRequest.LastName)) ? body.LastName ?? string.Empty : null,
+            body.Has(nameof(UserPatchRequest.Language)) ? body.Language ?? string.Empty : null);
+
+        var result = await users.UpdateAsync(user, changes, cancellationToken);
+        if (result.Succeeded)
+        {
+            AdminApiLog.UserUpdated(Logger(context), Caller(context), user.Id);
+            return AdminApiResults.Ok(UserResponse.From(result.Value!));
+        }
+
+        if (result.Code == UserAdminService.EmailTaken.Code)
+        {
+            var existing = await users.FindByEmailAsync(body.Email!);
+            return AdminApiResults.Problem(StatusCodes.Status409Conflict, result.Code, UserAdminService.EmailTaken.Message, userId: existing?.Id);
+        }
+
+        return AdminApiResults.Problem(StatusCodes.Status400BadRequest, result);
+    }
+
+    // Erasure (ADR-0007): the row stays to hold the id, wiped, and the user is gone from every answer.
+    private static async Task<IResult> DeleteUserAsync(
+        HttpContext context, Guid id, [FromServices] UserAdminService users, CancellationToken cancellationToken)
+    {
+        if (await users.FindAsync(id) is not { } user)
+            return UserNotFound();
+
+        if (user.IsAdministrator)
+            return UserProtected();
+
+        await users.EraseAsync(user, cancellationToken);
+        AdminApiLog.UserDeleted(Logger(context), Caller(context), id);
+        return Results.NoContent();
+    }
 
     private static async Task<IResult> DisableUserAsync(
         HttpContext context, Guid id, [FromServices] UserAdminService users, CancellationToken cancellationToken)
@@ -212,14 +292,7 @@ internal static class AdminApiEndpoints
         var query = context.Request.Query;
         var errors = new List<string>();
 
-        Guid? cursor = null;
-        if (query["cursor"].ToString() is { Length: > 0 } cursorText)
-        {
-            if (Guid.TryParse(cursorText, out var value))
-                cursor = value;
-            else
-                errors.Add("'cursor' must be the 'next' of a previous page.");
-        }
+        var cursor = ReadCursor(query, errors);
 
         Guid? userId = null;
         if (query["userId"].ToString() is { Length: > 0 } userText)
@@ -243,10 +316,7 @@ internal static class AdminApiEndpoints
                 errors.Add("'since' must be a date and time, as ISO 8601.");
         }
 
-        var limit = AuditService.DefaultPageSize;
-        if (query["limit"].ToString() is { Length: > 0 } limitText
-            && (!int.TryParse(limitText, NumberStyles.None, CultureInfo.InvariantCulture, out limit) || limit is < 1 or > AuditService.MaxPageSize))
-            errors.Add($"'limit' must be between 1 and {AuditService.MaxPageSize}.");
+        var limit = ReadLimit(query, AuditService.DefaultPageSize, AuditService.MaxPageSize, errors);
 
         if (errors.Count > 0)
             return AdminApiResults.Invalid(errors);
@@ -254,6 +324,38 @@ internal static class AdminApiEndpoints
         var page = await audit.ListAsync(
             new AuditQuery(cursor, userId is { } id ? AuditSubject.User(id) : null, action, since, limit), cancellationToken);
         return AdminApiResults.Ok(new AuditPageResponse([.. page.Items.Select(AuditEventResponse.From)], page.Next));
+    }
+
+    // A page's position: the 'next' of the previous page.
+    private static Guid? ReadCursor(IQueryCollection query, List<string> errors)
+    {
+        if (query["cursor"].ToString() is not { Length: > 0 } text)
+            return null;
+
+        if (Guid.TryParse(text, out var cursor))
+            return cursor;
+
+        errors.Add("'cursor' must be the 'next' of a previous page.");
+        return null;
+    }
+
+    private static int ReadLimit(IQueryCollection query, int defaultLimit, int maxLimit, List<string> errors)
+    {
+        if (query["limit"].ToString() is not { Length: > 0 } text)
+            return defaultLimit;
+
+        if (int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var limit) && limit is >= 1 && limit <= maxLimit)
+            return limit;
+
+        errors.Add($"'limit' must be between 1 and {maxLimit}.");
+        return defaultLimit;
+    }
+
+    // Answers carry personal data and, once, client secrets: no cache along the way keeps them. On the API's own group only.
+    private static ValueTask<object?> NoStore(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        context.HttpContext.Response.Headers.CacheControl = "no-store";
+        return next(context);
     }
 
     private static IResult UserNotFound() => AdminApiResults.NotFound("user.not_found", "No user has this id in this tenant.");
@@ -286,4 +388,37 @@ internal static partial class AdminApiLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} sent a {Purpose} link to user {UserId}.")]
     public static partial void ActionEmailSent(ILogger logger, string? clientId, ActionPurpose purpose, Guid userId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} updated user {UserId}.")]
+    public static partial void UserUpdated(ILogger logger, string? clientId, Guid userId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} erased user {UserId}.")]
+    public static partial void UserDeleted(ILogger logger, string? clientId, Guid userId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} created client {TargetClientId}.")]
+    public static partial void ClientCreated(ILogger logger, string? clientId, string targetClientId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} updated client {TargetClientId}.")]
+    public static partial void ClientUpdated(ILogger logger, string? clientId, string targetClientId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} deleted client {TargetClientId}.")]
+    public static partial void ClientDeleted(ILogger logger, string? clientId, string targetClientId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} replaced the secret of client {TargetClientId}.")]
+    public static partial void ClientSecretRotated(ILogger logger, string? clientId, string targetClientId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} created API scope {ScopeName}.")]
+    public static partial void ApiScopeCreated(ILogger logger, string? clientId, string scopeName);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} updated API scope {ScopeName}.")]
+    public static partial void ApiScopeUpdated(ILogger logger, string? clientId, string scopeName);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} deleted API scope {ScopeName}.")]
+    public static partial void ApiScopeDeleted(ILogger logger, string? clientId, string scopeName);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} created tenant {TenantId}.")]
+    public static partial void TenantCreated(ILogger logger, string? clientId, Guid tenantId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} updated tenant {TenantId}.")]
+    public static partial void TenantUpdated(ILogger logger, string? clientId, Guid tenantId);
 }

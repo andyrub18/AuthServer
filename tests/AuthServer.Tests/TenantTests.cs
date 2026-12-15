@@ -49,7 +49,7 @@ public sealed class TenantTests
 
         var duplicate = await service.CreateAsync(new TenantInput("acme", "Another Acme", SignUpMode.Closed), Cancellation);
 
-        Assert.Equal(["A tenant with the slug 'acme' already exists."], duplicate.Errors);
+        Assert.Equal(TenantService.SlugTaken.Code, duplicate.Code);
     }
 
     [Theory]
@@ -65,6 +65,24 @@ public sealed class TenantTests
         Assert.False(result.Succeeded);
         Assert.Equal(TenantStatus.Active, system.Status);
         Assert.Equal(SignUpMode.Closed, system.SignUp);
+    }
+
+    [Fact]
+    public async Task Tenants_are_listed_a_page_at_a_time_with_a_cursor()
+    {
+        var service = Service(new FakeTenantStore());
+        var created = new List<Tenant>();
+        for (var i = 0; i < 3; i++)
+            created.Add((await service.CreateAsync(new TenantInput($"tenant{i}", "Tenant", SignUpMode.Closed), Cancellation)).Value!);
+        var ordered = created.OrderBy(tenant => tenant.Id).Select(tenant => tenant.Id).ToList();
+
+        var first = await service.ListPageAsync(cursor: null, limit: 2, Cancellation);
+        var second = await service.ListPageAsync(first.Next, limit: 2, Cancellation);
+
+        Assert.Equal(ordered[..2], first.Items.Select(tenant => tenant.Id));
+        Assert.Equal(ordered[1], first.Next);
+        Assert.Equal(ordered[2..], second.Items.Select(tenant => tenant.Id));
+        Assert.Null(second.Next);
     }
 
     [Fact]
@@ -262,6 +280,10 @@ public sealed class TenantTests
 
         public Task<IReadOnlyList<Tenant>> ListAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<Tenant>>(_tenants);
+
+        public Task<IReadOnlyList<Tenant>> ListPageAsync(Guid? after, int count, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Tenant>>(
+                [.. _tenants.Where(tenant => after is null || tenant.Id.CompareTo(after.Value) > 0).OrderBy(tenant => tenant.Id).Take(count)]);
 
         public Task AddAsync(Tenant tenant, CancellationToken cancellationToken = default)
         {

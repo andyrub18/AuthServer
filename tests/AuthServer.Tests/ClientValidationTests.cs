@@ -21,6 +21,27 @@ public sealed class ClientValidationTests
         Assert.Equal(["'/callback' is not an absolute URI.", "'signed-out' is not an absolute URI."], errors);
     }
 
+    [Theory]
+    [InlineData("javascript:alert(document.domain)")]
+    [InlineData("JavaScript:alert(1)")]
+    [InlineData("data:text/html,<script>alert(1)</script>")]
+    [InlineData("vbscript:msgbox(1)")]
+    [InlineData("myapp:/callback")]
+    public void Redirect_uris_can_t_run_script_or_use_a_scheme_without_an_owner(string uri)
+    {
+        var errors = Validate(ClientType.Public, redirectUris: [uri], postLogoutRedirectUris: [uri]);
+
+        Assert.Equal(2, errors.Count);
+        Assert.All(errors, error => Assert.EndsWith("must use https, http, or an app's own scheme with a dot in it, such as com.example.app:/callback.", error));
+    }
+
+    [Theory]
+    [InlineData("https://app.example/callback")]
+    [InlineData("http://localhost:5000/callback")]
+    [InlineData("com.example.app:/callback")]
+    public void Web_and_private_use_redirect_uris_are_accepted(string uri) =>
+        Assert.Empty(Validate(ClientType.Public, redirectUris: [uri], postLogoutRedirectUris: [uri]));
+
     [Fact]
     public void A_valid_client_has_no_errors() =>
         Assert.Empty(Validate(ClientType.Confidential, postLogoutRedirectUris: ["https://app.example/"], homeUri: "https://app.example/"));

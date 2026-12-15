@@ -64,13 +64,18 @@ public static class AuditActions
     public const string UserLinkIssued = "user.link_issued";
     public const string UserEmailVerified = "user.email_verified";
     public const string UserPasswordSet = "user.password_set";
+    public const string UserUpdated = "user.updated";
+    public const string UserDeleted = "user.deleted";
     public const string AuthorizationGranted = "authorization.granted";
     public const string AuthorizationRevoked = "authorization.revoked";
     public const string TokenRevoked = "token.revoked";
     public const string ClientCreated = "client.created";
     public const string ClientUpdated = "client.updated";
+    public const string ClientDeleted = "client.deleted";
+    public const string ClientSecretRotated = "client.secret_rotated";
     public const string ApiScopeCreated = "api_scope.created";
     public const string ApiScopeUpdated = "api_scope.updated";
+    public const string ApiScopeDeleted = "api_scope.deleted";
     public const string TenantCreated = "tenant.created";
     public const string TenantUpdated = "tenant.updated";
 
@@ -78,7 +83,8 @@ public static class AuditActions
     [
         UserSignedIn, UserSignInFailed, UserLockedOut, UserSignedOut, UserSessionsEnded, UserRegistered, UserCreated, UserDisabled,
         UserEnabled, UserLinkIssued, UserEmailVerified, UserPasswordSet, AuthorizationGranted, AuthorizationRevoked, TokenRevoked,
-        ClientCreated, ClientUpdated, ApiScopeCreated, ApiScopeUpdated, TenantCreated, TenantUpdated,
+        ClientCreated, ClientUpdated, ApiScopeCreated, ApiScopeUpdated, TenantCreated, TenantUpdated, UserUpdated, UserDeleted,
+        ClientDeleted, ClientSecretRotated, ApiScopeDeleted,
     ];
 }
 
@@ -110,6 +116,9 @@ public static class AuditActorTypes
     /// <summary>An administrator of the operators' tenant, acting in another tenant (creating its first administrator).</summary>
     public const string Operator = "operator";
 
+    /// <summary>A service client of the operators' tenant, acting in another tenant (creating its first administrator, ADR-0007).</summary>
+    public const string OperatorClient = "operator_client";
+
     /// <summary>A request that names no one, such as a sign-in for an unknown account or a wrong password.</summary>
     public const string Anonymous = "anonymous";
 
@@ -139,6 +148,8 @@ public sealed record AuditActor(string Type, string? Id)
     public static AuditActor Client(string clientId) => new(AuditActorTypes.Client, clientId);
 
     public static AuditActor Operator(string userId) => new(AuditActorTypes.Operator, userId);
+
+    public static AuditActor OperatorClient(string clientId) => new(AuditActorTypes.OperatorClient, clientId);
 }
 
 /// <summary>What something was done to.</summary>

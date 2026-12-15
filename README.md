@@ -7,10 +7,11 @@ OpenID Connect, and it ships as a library that runs either as its own service or
 **Status:** early. Users sign in with the authorization code flow (PKCE required) and get refresh tokens. There are
 self-registration with email confirmation by single-use links, invitations, lockout, userinfo and logout, plus admin pages
 for clients, API scopes and users. Sessions live on the server: users see theirs and can sign out everywhere, and
-administrators can end a user's sessions. Products' back ends manage their users through an admin API, as service clients.
+administrators can end a user's sessions. Products' back ends manage their users, clients and API scopes through an admin API,
+as service clients, and the operators' service clients manage tenants.
 Each tenant keeps an append-only record of sign-ins, failures and changes, which its administrators read.
 One server hosts many tenants, each a separate identity provider with its own issuer, users, clients and signing key.
-"Forgot password", the rest of the admin API, MFA and external identity providers are next.
+"Forgot password", the tenant's own settings, MFA and external identity providers are next.
 
 ## Layout
 
@@ -57,6 +58,8 @@ Tokens from one tenant don't validate at an app configured for another, and a cl
 
 - Use the authorization code flow with PKCE. Public clients (SPA, mobile) have no secret. Confidential clients
   (server-side apps) get one when they are created.
+- Redirect URIs use `https`, `http`, or the app's own scheme with a dot in it, such as `com.example.app:/callback`
+  (RFC 8252). Other schemes are refused.
 - Scopes: `openid`, `profile`, `email` and `offline_access` (refresh tokens), plus your API scopes.
 - Access tokens are signed JWTs (not encrypted). APIs validate them against the published keys, with the API scope's
   resource as the audience. Any standard JWT library works; no shared secret is needed.
@@ -77,13 +80,22 @@ Tokens from one tenant don't validate at an app configured for another, and a cl
   names no API among them, it gets `active: false` and nothing more.
 - A client's **home URL** (optional) is where emailed links offer to send people back to, after they set their password.
 
-## Manage users from your back end (admin API)
+## Manage users, clients and tenants from your back end (admin API)
 
-A product's back end manages its users through the tenant's admin API, at `https://localhost:7028/t/<tenant>/api/admin/v1`
-([ADR-0004](docs/adr/0004-admin-api-and-service-clients.md)).
+A product's back end manages the tenant's users, clients and API scopes through the tenant's admin API, at
+`https://localhost:7028/t/<tenant>/api/admin/v1` ([ADR-0004](docs/adr/0004-admin-api-and-service-clients.md),
+[ADR-0007](docs/adr/0007-admin-api-users-clients-scopes-tenants.md)).
 
-1. In the tenant's **Clients**, create a client of type **Service** with the admin scopes it needs: `admin.users.read`, or
-   `admin.users.manage` (which includes reading), and `admin.audit.read` for the audit events. Copy its secret: it's shown once.
+1. In the tenant's **Clients**, create a client of type **Service** with the admin scopes it needs. Copy its secret: it's shown once.
+
+   | Scope | Allows |
+   | --- | --- |
+   | `admin.users.read` | Reading and searching users and their sessions |
+   | `admin.users.manage` | Everything on users, reading included |
+   | `admin.audit.read` | Reading the audit events |
+   | `admin.clients.manage` | The tenant's clients and API scopes, except clients that hold an admin scope |
+   | `admin.tenants.manage` | Tenants. Only in the `system` tenant, for the operators' automation |
+
 2. Get a token with the client credentials grant:
 
    ```bash
@@ -98,17 +110,42 @@ A product's back end manages its users through the tenant's admin API, at `https
 | `POST /users` | Creates a user without a password: `email`, `firstName`, `lastName`, `language` (`fr`, `en-US`…), optional `id`. Answers 201 | manage |
 | `GET /users/{id}` | Reads a user | read |
 | `POST /users/lookup` | Finds a user by exact email, sent in the body (`{"email": "..."}`) so it stays out of URLs. Answers `{"items": [...]}` | read |
+| `POST /users/search` | Lists users, oldest first. Optional, in the body: `query` (up to 100 characters, matched anywhere in the email address or names, ignoring case), `status`, `limit` (1 to 200, default 50) and `cursor` (the previous answer's `next`). Answers `{"items": [...], "next": ...}` | read |
+| `PATCH /users/{id}` | Changes `firstName`, `lastName`, `language` or `email` (JSON merge patch: `null` clears a name or the language). Answers the user | manage |
+| `DELETE /users/{id}` | Erases the user. Answers 204 | manage |
 | `POST /users/{id}/disable`, `/enable` | Disabling refuses sign-in, ends sessions, revokes tokens and voids links. Enabling restores sign-in only | manage |
 | `GET /users/{id}/sessions`, `POST /users/{id}/sessions/end` | Lists the user's sessions; ends them all and revokes the user's tokens | read, manage |
 | `GET /audit-events` | The tenant's audit events, newest first. Optional: `userId`, `action` (an event code), `since` (ISO 8601), `limit` (1 to 200, default 50) and `cursor` (the previous answer's `next`). Answers `{"items": [...], "next": ...}` | `admin.audit.read` |
 | `POST /users/{id}/action-email` | Emails a link. `actions`: `["verify_email", "set_password"]` (an invitation), `["set_password"]` or `["verify_email"]`. Optional: `clientId` and one of its `redirectUri`s (else its home URL) to return to afterwards, and `lifetimeSeconds` (up to 30 days) | manage |
+| `GET /clients`, `GET /clients/{id}` | Lists the tenant's clients, reads one. `{id}` is the `id` in answers, not the client id | `admin.clients.manage` |
+| `POST /clients` | Creates a client: `clientId`, `displayName`, `type` (`public`, `confidential`, `service`, `api`), `redirectUris`, `postLogoutRedirectUris`, `homeUri`, `scopes`. Answers 201, with `clientSecret` shown this once | `admin.clients.manage` |
+| `PATCH /clients/{id}` | Changes `displayName`, `redirectUris`, `postLogoutRedirectUris`, `homeUri` or `scopes` (merge patch; lists are replaced whole) | `admin.clients.manage` |
+| `DELETE /clients/{id}` | Deletes the client, its grants and its tokens. Answers 204 | `admin.clients.manage` |
+| `POST /clients/{id}/secret` | Replaces the secret at once and revokes the client's own tokens: introspection and the admin API refuse them, while an API that validates JWTs on its own accepts them until they expire. Answers the client with its new `clientSecret` | `admin.clients.manage` |
+| `GET /scopes`, `GET /scopes/{id}`, `POST /scopes`, `PATCH /scopes/{id}`, `DELETE /scopes/{id}` | The tenant's API scopes: `name`, `displayName`, `description`, `resources`. The name is fixed | `admin.clients.manage` |
+| `GET /tenants`, `GET /tenants/{id}` | Lists tenants by id (`limit`, `cursor`), reads one | `admin.tenants.manage` |
+| `POST /tenants` | Creates a tenant and invites its first administrator: `slug`, `displayName`, `signUp` (`closed` or `open`), `administrator` (`email`, `firstName`, `lastName`, `language`). Answers 201 | `admin.tenants.manage` |
+| `PATCH /tenants/{id}` | Changes `displayName`, `signUp` or `status` (`active`, `suspended`) | `admin.tenants.manage` |
 
 Users have a `status`: `invited` (no password yet), `active` or `disabled`. Errors are problem details (RFC 9457) with a
 stable `code`, such as `user.email_taken` (with the existing user's `userId`), `user.not_found` or `validation_failed`.
-The API's JSON doesn't depend on the host app's settings, and it refuses unknown members.
+The API's JSON doesn't depend on the host app's settings, and it refuses unknown members and `null` in lists. Answers are
+never cached (`Cache-Control: no-store`).
 
 - A given `id` must be free on the whole server, not only in the tenant (`user.id_taken` otherwise).
-- The API reads AuthServer's own administrators but doesn't change them (`user.protected`): the console does.
+- The API reads AuthServer's own administrators but doesn't change or erase them (`user.protected`): the console does.
+- `PATCH` takes `application/json` or `application/merge-patch+json`. A member left out stays as it is.
+- A new email address is unverified: the user name follows it, the user's sessions, tokens and pending links end, and they sign
+  in again once they verify it. Send them a `verify_email` link. Another user's address answers `user.email_taken`.
+- Erasing a user ends their sessions, deletes their grants, tokens, links, claims and logins, and wipes their row. The row stays,
+  so their id never becomes anyone else's `sub` (`user.id_taken`); their email address is free for a new account. From then on
+  the API answers `user.not_found`. Erase what your product keeps under their `sub` too.
+- The API never grants an admin scope (`validation_failed`), and leaves a client that holds one, itself included, to the console
+  (`client.protected`). When the console gives a client its first admin scope, it replaces the client's secret and shows the
+  new one once, so a secret the API returned never calls the admin API. A public client has no secret to replace (`client.no_secret`). An API scope that a client is allowed
+  isn't deleted (`api_scope.in_use`, with the `clientIds`): take it off those clients first. Other codes: `client.not_found`,
+  `client.id_taken`, `api_scope.not_found`, `api_scope.name_taken`, `tenant.not_found`, `tenant.slug_taken`.
+- `admin.tenants.manage` works only at `/t/system/api/admin/v1`. The operators' tenant stays active and closed to sign-up.
 - To invite a user who registered themselves but never verified their address, send both actions, not `verify_email` alone:
   setting the password replaces any password chosen before the address was verified.
 
@@ -116,8 +153,8 @@ The API's JSON doesn't depend on the host app's settings, and it refuses unknown
 
 Each tenant records what happens to its accounts and settings ([ADR-0006](docs/adr/0006-audit-events.md)): sign-ins and why
 they failed, lockouts, sign-outs, sessions ended, registrations, links issued and used, sign-ins to apps, revocations, and
-changes made through the console or the admin API. Each event says who acted (a user, a service client, an operator,
-`anonymous` or `system`), on what, from which IP address, and with which client. Events hold ids and codes, never an email
+changes made through the console or the admin API. Each event says who acted (a user, a service client, an operator, an
+operators' service client, `anonymous` or `system`), on what, from which IP address, and with which client. Events hold ids and codes, never an email
 address, a name or anything a person typed. The database refuses to change or delete them. Read them in the console's
 **Audit** page or with `GET /audit-events`. They're kept until retention arrives with roadmap step 5 (one year by default).
 

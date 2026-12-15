@@ -29,6 +29,12 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
 
     public const string MigrationsHistoryTable = "__ef_migrations_history";
 
+    /// <summary>The query filter on the current tenant, which every tenant-owned entity has (ADR-0001).</summary>
+    public const string TenantFilter = "Tenant";
+
+    /// <summary>The query filter that hides erased users (ADR-0007). A query that must see them ignores this filter, and only this one.</summary>
+    public const string ErasedUsersFilter = "ErasedUsers";
+
     private static readonly PropertyInfo CurrentTenantIdProperty =
         typeof(AuthServerDbContext).GetProperty(nameof(CurrentTenantId), BindingFlags.Instance | BindingFlags.NonPublic)!;
 
@@ -79,6 +85,9 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
             user.Property(u => u.LastName).HasMaxLength(100);
             user.Property(u => u.Language).HasMaxLength(UserAdminService.MaxLanguageLength);
             user.Ignore(u => u.Status);
+
+            // An erased user's row only holds their id (ADR-0007): every query, Identity's included, answers as if they don't exist.
+            user.HasQueryFilter(ErasedUsersFilter, u => u.DeletedAt == null);
 
             // Identity makes user names unique across the whole database; here they're unique within a tenant.
             ReplaceUniqueIndex(user.Metadata, nameof(User.NormalizedUserName));
@@ -153,7 +162,7 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
         {
             var entity = builder.Entity(entityType.ClrType);
             entity.HasOne(typeof(Tenant)).WithMany().HasForeignKey(nameof(ITenantOwned.TenantId)).OnDelete(DeleteBehavior.Restrict);
-            entity.HasQueryFilter(TenantFilter(entityType.ClrType));
+            entity.HasQueryFilter(TenantFilter, CurrentTenantFilter(entityType.ClrType));
         }
     }
 
@@ -189,7 +198,7 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
     }
 
     /// <summary><c>row => (Guid?)row.TenantId == this.CurrentTenantId</c>, which EF Core evaluates for each query.</summary>
-    private LambdaExpression TenantFilter(Type type)
+    private LambdaExpression CurrentTenantFilter(Type type)
     {
         var row = Expression.Parameter(type, "row");
         var rowTenant = Expression.Convert(Expression.Property(row, nameof(ITenantOwned.TenantId)), typeof(Guid?));
