@@ -11,6 +11,7 @@ using AuthServer.Core.ApiScopes;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Clients;
 using AuthServer.Core.Email;
+using AuthServer.Core.Seeding;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
@@ -142,6 +143,7 @@ public static class AuthServerServiceCollectionExtensions
         services.TryAddScoped<AuditService>();
         services.TryAddScoped<IAuditContext, HttpAuditContext>();
         services.TryAddScoped<TenantProvisioning>();
+        services.TryAddTransient<StartupSeeder>();
         services.Configure<SessionSettings>(sessions => sessions.Lifetime = options.SessionLifetime);
         services.Configure<ActionTokenSettings>(tokens =>
         {

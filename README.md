@@ -11,6 +11,8 @@ administrators can end a user's sessions. Products' back ends manage their users
 as service clients, and the operators' service clients manage tenants.
 Each tenant keeps an append-only record of sign-ins, failures and changes, which its administrators read.
 One server hosts many tenants, each a separate identity provider with its own issuer, users, clients and signing key.
+It runs from a container image, and a seed file can create tenants, clients and users at startup, as test and development
+environments need.
 "Forgot password", the tenant's own settings, MFA and external identity providers are next.
 
 ## Layout
@@ -24,6 +26,8 @@ One server hosts many tenants, each a separate identity provider with its own is
 | `tests/AuthServer.Tests` | Unit tests. |
 | `tests/AuthServer.IntegrationTests` | End-to-end tests against the real host and a PostgreSQL container. |
 | `tests/AuthServer.ContractTests` | The contract suite: what products rely on, over HTTP only. Runs against the real host, or against your server. |
+| `Dockerfile` | The standalone server's container image. |
+| `deploy/` | The database role for local runs (`postgres/init`), and the contract suite's seed file (`seed/`). |
 
 ## Run it locally
 
@@ -57,6 +61,153 @@ The compose file creates PostgreSQL's `authserver` role on a new volume only. If
 version, remove it once: `docker compose down -v`.
 
 Without an SMTP server, emails (such as confirmation links) are written to the console in Development.
+
+## Run it in a container
+
+The [Dockerfile](Dockerfile) builds the standalone server ([ADR-0009](docs/adr/0009-container-image-and-seeding.md)). The image
+runs as a non-root user, holds no secret and no Development settings, and is configured by environment variables (`__` stands
+for `:`). It isn't published to a registry yet: build it from the version you deploy.
+
+```bash
+docker build --tag authserver .
+```
+
+- **HTTPS, always.** OpenIddict accepts HTTPS requests only, and AuthServer never turns that off. Either the container serves
+  HTTPS on port 8443 with a certificate you mount (`ASPNETCORE_HTTPS_PORTS=8443`, `Kestrel__Certificates__Default__Path`, and
+  `Kestrel__Certificates__Default__KeyPath` for PEM files or `__Password` for a PFX), or a TLS proxy in front forwards to HTTP on
+  port 8080. Then name the proxy: `ForwardedHeaders__KnownProxies__0=10.0.0.5`, or its network:
+  `ForwardedHeaders__KnownNetworks__0=10.0.0.0/8`. The server applies `X-Forwarded-Proto` and `X-Forwarded-For` from those
+  addresses only. The server refuses to start with `ASPNETCORE_FORWARDEDHEADERS_ENABLED`, which some guides suggest, or with a
+  network that takes in every address (`0.0.0.0/0`, `::/0`): either would trust those headers from anyone, so any client could
+  claim HTTPS or another address.
+- **Host names:** set `AuthServer__PublicOrigin` to the server's address, and `AllowedHosts` to its host name
+  (`AllowedHosts=id.example.com`; several are separated by `;`). Tokens' issuer comes from the request's host, and the image's
+  `AllowedHosts` takes any.
+- **Probes:** `/health/live` answers `Healthy` while the process runs. `/health/ready` answers `Healthy` once startup is done and
+  the database answers, `Unhealthy` (503) otherwise. Both answer on either port, never redirect, and say nothing more. The image
+  has no shell, so it has no Docker `HEALTHCHECK`: point your orchestrator's probes at these.
+- **Database:** connect as a role made as [deploy/postgres/init](deploy/postgres/init/01-authserver.sql) shows, never a
+  superuser. `Database__ApplyMigrationsOnStartup=true` migrates at startup; with several instances, migrate from one first.
+- **Keys:** in production, mount the PFX files of `AuthServer__Credentials__Encryption__Path` and
+  `DataProtection__Certificate__Path`, with their passwords. `AuthServer__Credentials__Mode=Ephemeral` is for tests: its keys,
+  and every token, end with the container.
+- **Email:** outside Development, the server refuses to send without SMTP settings (`AuthServer__Smtp__Host` and the rest). In
+  tests, use a mail sink such as Mailpit.
+- **Data:** a seed file creates tenants, clients and users at startup. See "Seeding".
+
+A product's tests can start the image as they'd start another identity provider: seeded, with a throwaway certificate trusted by
+the test run alone. `PublicOrigin` must name the address before startup, so bind a fixed port. With Testcontainers 4:
+
+```csharp
+using var key = RSA.Create(2048);
+var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+var names = new SubjectAlternativeNameBuilder();
+names.AddDnsName("localhost");
+names.AddIpAddress(IPAddress.Loopback); // Testcontainers' readiness probe calls 127.0.0.1
+request.CertificateExtensions.Add(names.Build());
+using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(1));
+
+// Trusts this certificate and nothing else: use it for the test's HTTP clients and the OpenID Connect handler's backchannel.
+HttpMessageHandler TrustingHandler() => new SocketsHttpHandler
+{
+    SslOptions = { CertificateChainPolicy = new X509ChainPolicy
+    {
+        TrustMode = X509ChainTrustMode.CustomRootTrust,
+        CustomTrustStore = { X509CertificateLoader.LoadCertificate(certificate.RawData) },
+    } },
+};
+
+var webSecret = Guid.NewGuid().ToString("N");
+var authServer = new ContainerBuilder("authserver:<version>")
+    .WithNetwork(network) // with your PostgreSQL and mail sink
+    .WithPortBinding(8443, 8443)
+    .WithResourceMapping(Encoding.UTF8.GetBytes(certificate.ExportCertificatePem()), FilePath.Of("/tls/cert.pem"))
+    .WithResourceMapping(Encoding.UTF8.GetBytes(key.ExportPkcs8PrivateKeyPem()), FilePath.Of("/tls/key.pem"))
+    .WithResourceMapping(File.ReadAllBytes("seed.json"), FilePath.Of("/seed/seed.json"))
+    .WithEnvironment("ASPNETCORE_HTTPS_PORTS", "8443")
+    .WithEnvironment("Kestrel__Certificates__Default__Path", "/tls/cert.pem")
+    .WithEnvironment("Kestrel__Certificates__Default__KeyPath", "/tls/key.pem")
+    .WithEnvironment("AuthServer__PublicOrigin", "https://localhost:8443")
+    .WithEnvironment("AuthServer__Seed__Path", "/seed/seed.json")
+    .WithEnvironment("WEB_CLIENT_SECRET", webSecret) // seed.json's "${WEB_CLIENT_SECRET}"
+    // and: ConnectionStrings__AuthServer, Database__ApplyMigrationsOnStartup, AuthServer__Credentials__Mode=Ephemeral, AuthServer__Smtp__…
+    .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(probe => probe
+        .ForPort(8443).ForPath("/health/ready").UsingTls().UsingHttpMessageHandler(TrustingHandler())))
+    .Build();
+```
+
+## Seeding
+
+A seed file creates, at startup, the tenants, API scopes, clients and users it lists that don't exist yet
+([ADR-0009](docs/adr/0009-container-image-and-seeding.md)). Name it in `AuthServer:Seed:Path`: the standalone server reads it, and
+so does an app that calls `InitializeAuthServerAsync`.
+
+```json
+{
+  "tenants": [
+    {
+      "slug": "acme",
+      "displayName": "Acme",
+      "signUp": "closed",
+      "scopes": [{ "name": "orders-api", "displayName": "Orders API" }],
+      "clients": [
+        {
+          "clientId": "acme-web", "displayName": "Acme", "type": "confidential", "secret": "${ACME_WEB_SECRET}",
+          "redirectUris": ["https://app.acme.test/signin-oidc"], "postLogoutRedirectUris": ["https://app.acme.test/signout-callback-oidc"],
+          "scopes": ["orders-api"]
+        },
+        { "clientId": "acme-back-end", "displayName": "Acme back end", "type": "service", "secret": "${ACME_BACK_END_SECRET}", "scopes": ["admin.users.manage"] }
+      ],
+      "users": [
+        {
+          "id": "0193a0e2-7c1d-7c4e-9a51-3f5b2d1e8c07", "email": "admin@acme.test", "firstName": "Ada", "lastName": "Admin",
+          "language": "fr", "password": "${ACME_ADMIN_PASSWORD}", "emailVerified": true, "administrator": true
+        },
+        { "email": "reader@acme.test", "firstName": "Rex" }
+      ]
+    },
+    {
+      "slug": "system",
+      "clients": [{ "clientId": "operators", "displayName": "Operators", "type": "service", "secret": "${OPERATORS_SECRET}", "scopes": ["admin.tenants.manage"] }]
+    }
+  ]
+}
+```
+
+- **It creates what's missing and changes nothing else.** A tenant is found by its slug, an API scope by its name, a client by
+  its client id, and a user by email address in their tenant, or by their `id` when the file gives one. What exists stays as it
+  is, whatever the file says, and isn't checked against the file again: change it in the console or through the admin API.
+  Nothing is deleted. An item added to the file is created at the next start. Each item created records its usual audit event,
+  by the system.
+- **What's missing is created again, even when someone deleted it** ([ADR-0010](docs/adr/0010-seeding-and-tenants-changes.md)).
+  A client or an API scope deleted, or a user erased, while the file still lists it comes back at the next start, with the file's
+  secret and data. The exception is a user the file gives an `id`: once erased, they stay erased, since ids are never reused, and
+  each start logs a warning until the file drops them. So take an item out of the file before you delete it, and replace a leaked
+  secret in the console rather than deleting the client. Once its items exist, a file can lose them, and the environment their
+  variables: every variable the file names must be set at every start.
+- **Secrets and passwords come from the environment.** A `secret` or `password` written `"${NAME}"`, the whole value, is the
+  environment variable `NAME`, read at startup; an unset one stops the server. Written out in the file, a secret or password is
+  refused outside the Development and Testing environments. A client's secret has at least 32 characters (a GUID's hex digits
+  will do). A public client has none; every other type has one.
+- **What it holds:**
+  - tenants: `slug`, `displayName`, and `signUp` (`closed`, the default, or `open`). The `system` tenant takes clients and users,
+    its administrators being the operators, but not settings.
+  - API scopes: `name`, `displayName`, `description`, `resources`.
+  - clients: `clientId`, `displayName`, `type` (`public`, `confidential`, `service` or `api`), `secret`, `redirectUris`,
+    `postLogoutRedirectUris`, `homeUri`, `scopes`. A client's scopes are the file's or the tenant's; service clients may hold admin
+    scopes, as in the console.
+  - users: an optional `id`, which becomes their `sub` and must not belong to another tenant's user, `email`, `firstName`, `lastName`,
+    `language`, an optional `password`, `emailVerified`, `administrator`. A user signs in only with a verified address. A user
+    without a password is invited, but seeding sends no email: send the invitation from the console or the admin API.
+- **The whole file is checked before anything is written:** its JSON (comments are allowed; unknown and repeated members are
+  refused), the variables it names, the console's rules, and the server's password rules. Then each tenant is made with its API
+  scopes, clients and users, one at a time. When an item fails for a reason only the database knows, such as a user id that
+  another tenant's user holds, startup stops and names it. The items made before it stay, and a start after the fix creates the
+  rest.
+- **Messages and logs name items by key or id:** a slug, a scope's name, a client id. Users are named by their position in their
+  tenant's list and their id, never by address.
+
+[deploy/seed/contract-suite.json](deploy/seed/contract-suite.json) is the file CI starts the image with.
 
 ## Connect an app
 
@@ -182,7 +333,9 @@ dotnet test
 The integration tests and the contract suite start PostgreSQL in Docker through Testcontainers.
 
 [CI](.github/workflows/ci.yml) runs on every pull request and on `main`: the build (warnings are errors), `dotnet format
---verify-no-changes`, a check that the migrations match the model, and the tests.
+--verify-no-changes`, a check that the migrations match the model, and the tests. A second job builds the container image,
+starts it over HTTPS with PostgreSQL, Mailpit and [the contract suite's seed file](deploy/seed/contract-suite.json), with
+secrets generated for the run, and runs the contract suite against it.
 
 ## Contract suite
 
@@ -206,7 +359,7 @@ dotnet test --project tests/AuthServer.ContractTests
 | --- | --- |
 | `AUTHSERVER_CONTRACT_URL` | The server's address. Without it, the suite starts its own server. |
 | `AUTHSERVER_CONTRACT_TENANT` | A tenant for the suite alone. Required with the URL; `system` is refused. |
-| `AUTHSERVER_CONTRACT_CLIENT_ID`, `AUTHSERVER_CONTRACT_CLIENT_SECRET` | A service client of that tenant with `admin.users.manage`, `admin.audit.read` and `admin.clients.manage`, made in its console. |
+| `AUTHSERVER_CONTRACT_CLIENT_ID`, `AUTHSERVER_CONTRACT_CLIENT_SECRET` | A service client of that tenant with `admin.users.manage`, `admin.audit.read` and `admin.clients.manage`, made in its console or by a seed file such as [deploy/seed/contract-suite.json](deploy/seed/contract-suite.json). |
 | `AUTHSERVER_CONTRACT_OPERATOR_CLIENT_ID`, `AUTHSERVER_CONTRACT_OPERATOR_CLIENT_SECRET` | Optional: a service client of the `system` tenant with `admin.tenants.manage`. Without it, the tenants tests are skipped. |
 
 - **Use a staging server and a tenant of its own.** The suite creates users at `example.test` addresses, and clients and API scopes
@@ -238,6 +391,7 @@ All settings live under `AuthServer` unless noted.
 | `Credentials:Mode` | `Certificates` (default, required in production), `Development` (self-signed, local only) or `Ephemeral` (tests). |
 | `Credentials:Encryption:Path` / `Password` | PFX used to encrypt authorization codes and refresh tokens. Signing keys aren't configured: each tenant gets its own, below. |
 | `Bootstrap:Email` / `Password` | The operators' first administrator, in the `system` tenant, created only when there is none. Remove it once you have one. |
+| `Seed:Path` | A seed file, applied at startup: absolute, or relative to the content root. See "Seeding". |
 | `Smtp:Host`, `Port`, `Security`, `UserName`, `Password`, `FromAddress`, `FromName` | Outgoing email. `Security` is `StartTls`, `SslOnConnect` or `None`. |
 | `AccessTokenLifetime`, `RefreshTokenLifetime` | Defaults: 1 hour, 14 days. |
 | `SessionLifetime` | How long a session lasts unused, on the server and in its cookie. Default: 8 hours. |
@@ -245,6 +399,8 @@ All settings live under `AuthServer` unless noted.
 | `InvitationLifetime`, `PasswordResetLifetime` | How long an invitation link and a link to set a new password work, unless the admin API asks for another lifetime. Defaults: 7 days, 1 hour. At most 30 days. |
 | `PublicOrigin` | The server's public address, such as `https://id.example.com` (with the app's path base, if any). Emailed links are built from it. Required outside Development; there, unset means the request's host. |
 | `DataProtection:Certificate:Path` / `Password` | Not under `AuthServer`, and read by the standalone server only. PFX that encrypts the Data Protection key ring in the database. Required in the `Certificates` mode: the server refuses to start without it. |
+| `ForwardedHeaders:KnownProxies` / `KnownNetworks` | Not under `AuthServer`, and read by the standalone server only. The proxies (IP addresses) and networks (such as `10.0.0.0/8`) whose `X-Forwarded-For` and `X-Forwarded-Proto` the server applies. None: those headers are ignored. A network of every address (`0.0.0.0/0`, `::/0`) and `ASPNETCORE_FORWARDEDHEADERS_ENABLED` stop startup. |
+| `Kestrel:Certificates:Default:Path` / `KeyPath` / `Password`, `ASPNETCORE_HTTPS_PORTS` | ASP.NET Core's own: the certificate the server serves HTTPS with, and its port. See "Run it in a container". |
 
 Each tenant's token signing key (RSA, RS256) is made by the server when the tenant first needs it. It's stored in the
 database, encrypted with ASP.NET Core Data Protection. The standalone server keeps Data Protection's key ring in the
@@ -254,8 +410,10 @@ Before production:
 
 - Set `AuthServer:PublicOrigin` (the server won't start without it outside Development), so emailed links never follow a
   forged `Host` header. Set `AllowedHosts` to the server's host name too: the issuer is built from the request's host.
-- Behind a reverse proxy, configure forwarded headers: audit events record the client's address as ASP.NET Core sees it
-  (`HttpContext.Connection.RemoteIpAddress`).
+- Behind a reverse proxy, name it in `ForwardedHeaders:KnownProxies` or `KnownNetworks` (an app that embeds AuthServer
+  configures forwarded headers itself): OpenIddict refuses requests that aren't HTTPS, and audit events record the client's
+  address as ASP.NET Core sees it (`HttpContext.Connection.RemoteIpAddress`). The standalone server refuses
+  `ASPNETCORE_FORWARDEDHEADERS_ENABLED`, which trusts those headers from any sender; an app that embeds AuthServer shouldn't set it.
 - Connect as a role that owns the `auth` schema but is neither a superuser nor `BYPASSRLS`
   ([deploy/postgres/init](deploy/postgres/init/01-authserver.sql) shows the statements for local runs; use a password of
   your own). PostgreSQL row-level security keeps each tenant's rows apart, and the server refuses to start as a role that
@@ -274,7 +432,7 @@ builder.Services.AddAuthServerEntityFrameworkCore(connectionString);
 builder.Services.AddDataProtection()                     // the app's choice; the key ring must persist
     .PersistKeysToDbContext<AuthServerDbContext>();
 // ...
-await app.Services.InitializeAuthServerAsync();          // the system tenant and its first administrator
+await app.Services.InitializeAuthServerAsync();          // the system tenant, its first administrator, the seed file
 app.UseAuthServerTenancy();                              // before UseRouting()
 app.UseRouting();
 app.UseAuthentication();
@@ -295,6 +453,9 @@ server refuses `/t/` requests. The server doesn't configure Data Protection, sin
 the key ring to survive restarts, and to be encrypted in production. If the app uses ASP.NET Core Identity for its own users,
 its security stamp validators and their settings stay its own: the server's check uses `SecurityStampValidatorOptions` named
 `AuthServer.Session`, and signing out of the server never touches Identity's other cookies.
+
+For a readiness probe, `builder.Services.AddHealthChecks().AddAuthServerDatabase()` checks that AuthServer's database answers
+and holds what startup made. The standalone server serves it at `/health/ready`.
 
 AuthServer's database context tries an operation again when PostgreSQL refuses it for a conflict with another transaction (a
 serialization failure or a deadlock). So don't call AuthServer's services inside a transaction of your own on `AuthServerDbContext`,

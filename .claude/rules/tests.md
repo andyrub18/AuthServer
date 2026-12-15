@@ -43,6 +43,15 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
   local redirects only, revocation on a security stamp change, admin pages refused to non-administrators, admin API calls refused
   without the right token, scope or tenant.
 
+## Seeding, health and forwarded headers
+
+- A test that needs other settings starts a second server on the shared database with `factory.WithWebHostBuilder(...)`, then
+  checks the result through the shared server. Starting it (`_ = server.Services`) runs `Program` up to `Run()`, so a startup
+  failure throws there.
+- Seeding tests (`SeedingTests`) write their file to a temporary path and put secrets in environment variables with unique names
+  (tests run in parallel, and the environment is the process's), removed when the test ends.
+- Health and forwarded-header tests talk plain HTTP to `http://localhost`, as a TLS proxy or a probe would.
+
 ## Contract suite
 
 `tests/AuthServer.ContractTests` (ADR-0008) checks what consumers rely on, as a consumer does: over HTTP only.

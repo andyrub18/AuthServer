@@ -3,12 +3,14 @@ using AuthServer.AspNetCore.AdminApi;
 using AuthServer.AspNetCore.Endpoints;
 using AuthServer.AspNetCore.Tenancy;
 using AuthServer.Core.Audit;
+using AuthServer.Core.Seeding;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -43,8 +45,10 @@ public static class AuthServerApplicationExtensions
 
     /// <summary>
     /// Creates the system tenant (the operators') the first time, then its first administrator from <c>AuthServer:Bootstrap</c>
-    /// when it has none. The administrator part does nothing when the bootstrap settings are absent or an administrator exists.
+    /// when it has none, then applies the seed file named by <c>AuthServer:Seed:Path</c> (ADR-0009). The administrator part does
+    /// nothing when the bootstrap settings are absent or an administrator exists; the seed part, when no file is named.
     /// </summary>
+    /// <exception cref="SeedFileException">The seed file breaks a rule, or one of its items couldn't be created.</exception>
     public static async Task InitializeAuthServerAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
     {
         await using var scope = services.CreateAsyncScope();
@@ -53,7 +57,16 @@ public static class AuthServerApplicationExtensions
         var system = await provider.GetRequiredService<TenantService>().EnsureSystemTenantAsync(cancellationToken);
         provider.GetRequiredService<TenantContext>().Use(CurrentTenant.From(system));
 
-        var bootstrap = provider.GetRequiredService<IOptions<AuthServerOptions>>().Value.Bootstrap;
+        var options = provider.GetRequiredService<IOptions<AuthServerOptions>>().Value;
+        await CreateBootstrapAdministratorAsync(provider, options.Bootstrap, cancellationToken);
+
+        if (!string.IsNullOrWhiteSpace(options.Seed.Path))
+            await SeedAsync(provider, options.Seed.Path, system, cancellationToken);
+    }
+
+    private static async Task CreateBootstrapAdministratorAsync(
+        IServiceProvider provider, BootstrapAdminOptions bootstrap, CancellationToken cancellationToken)
+    {
         if (string.IsNullOrWhiteSpace(bootstrap.Email) || string.IsNullOrEmpty(bootstrap.Password))
             return;
 
@@ -85,6 +98,25 @@ public static class AuthServerApplicationExtensions
         provider.GetRequiredService<ILoggerFactory>().CreateLogger("AuthServer.Bootstrap").LogWarning(
             "Created the bootstrap administrator {UserId} in the system tenant. Remove AuthServer:Bootstrap from the configuration.", user.Id);
     }
+
+    // ADR-0009: secrets and passwords come from environment variables; written in the file, only in Development and Testing.
+    private static async Task SeedAsync(IServiceProvider provider, string path, Tenant system, CancellationToken cancellationToken)
+    {
+        var environment = provider.GetRequiredService<IHostEnvironment>();
+        var fullPath = Path.GetFullPath(path, environment.ContentRootPath);
+        if (!File.Exists(fullPath))
+            throw new SeedFileException([$"AuthServer:Seed:Path names a file that doesn't exist: {fullPath}."]);
+
+        await provider.GetRequiredService<StartupSeeder>().SeedAsync(
+            await File.ReadAllTextAsync(fullPath, cancellationToken),
+            Environment.GetEnvironmentVariable,
+            allowLiteralSecrets: environment.IsDevelopment() || environment.IsEnvironment(TestingEnvironment),
+            system,
+            cancellationToken);
+    }
+
+    /// <summary>The environment the tests run in: like Development, it may hold secrets written in a seed file (ADR-0009).</summary>
+    private const string TestingEnvironment = "Testing";
 
     private static void ThrowIfFailed(IdentityResult result)
     {

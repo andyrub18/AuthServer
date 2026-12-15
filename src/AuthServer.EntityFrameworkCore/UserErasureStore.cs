@@ -23,6 +23,11 @@ internal sealed class UserErasureStore(AuthServerDbContext db) : IUserErasureSto
         return wiped == 1;
     }
 
+    // Past the filter that hides erased users, by name: the tenant's filter still applies.
+    public Task<bool> IsErasedAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        db.Users.IgnoreQueryFilters([AuthServerDbContext.ErasedUsersFilter])
+            .AnyAsync(user => user.Id == userId && user.DeletedAt != null, cancellationToken);
+
     private async Task<int> WipeAsync(Guid userId, DateTimeOffset erasedAt, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);

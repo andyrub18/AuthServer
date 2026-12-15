@@ -66,7 +66,28 @@ public sealed partial class UserAdminService(
     }
 
     /// <summary>Creates a user with no password: they set one through an invitation.</summary>
-    public async Task<AdminResult<User>> CreateAsync(NewUser input, CancellationToken cancellationToken = default)
+    public Task<AdminResult<User>> CreateAsync(NewUser input, CancellationToken cancellationToken = default) =>
+        CreateAsync(input, password: null, emailConfirmed: false, cancellationToken);
+
+    /// <summary>
+    /// Seeding (ADR-0009): creates a user with the password a seed file gives, under Identity's password rules, and with their address
+    /// verified when the file says so, in one write. Only Core's seeding calls it: administrators never set a user's password.
+    /// </summary>
+    internal Task<AdminResult<User>> CreateWithPasswordAsync(
+        NewUser input, string? password, bool emailConfirmed, CancellationToken cancellationToken = default) =>
+        CreateAsync(input, password, emailConfirmed, cancellationToken);
+
+    /// <summary>What Identity's password rules say of <paramref name="password"/> for a user with this address, as error codes.</summary>
+    internal async Task<IReadOnlyList<string>> PasswordErrorsAsync(string email, string password)
+    {
+        var user = new User { UserName = email, Email = email };
+        var codes = new List<string>();
+        foreach (var validator in userManager.PasswordValidators)
+            codes.AddRange((await validator.ValidateAsync(userManager, user, password)).Errors.Select(error => error.Code));
+        return codes;
+    }
+
+    private async Task<AdminResult<User>> CreateAsync(NewUser input, string? password, bool emailConfirmed, CancellationToken cancellationToken)
     {
         var email = input.Email?.Trim() ?? string.Empty;
         var errors = Check(input);
@@ -87,12 +108,13 @@ public sealed partial class UserAdminService(
             LastName = input.LastName?.Trim() ?? string.Empty,
             Language = string.IsNullOrWhiteSpace(input.Language) ? null : input.Language.Trim(),
             IsAdministrator = input.IsAdministrator,
+            EmailConfirmed = emailConfirmed,
             CreatedAt = timeProvider.GetUtcNow(),
         };
         if (input.Id is { } givenId)
             user.Id = givenId;
 
-        var result = await userManager.CreateAsync(user);
+        var result = password is null ? await userManager.CreateAsync(user) : await userManager.CreateAsync(user, password);
         if (result.Succeeded)
         {
             // Not whether they administer AuthServer: the admin API reads events, and never returns that flag (ADR-0004).
@@ -104,6 +126,10 @@ public sealed partial class UserAdminService(
         // see: an id taken in another tenant, or a user created by another request in between.
         if (result.Errors.Any(error => error.Code == DuplicateIdErrorCode))
             return AdminResult<User>.Failure(IdTaken);
+
+        var passwordErrors = result.Errors.Where(error => error.Code.StartsWith("Password", StringComparison.Ordinal)).Select(error => error.Code);
+        if (passwordErrors.Any())
+            return AdminResult<User>.Failure(Invalid, $"The password doesn't meet the server's rules: {string.Join(", ", passwordErrors)}.");
 
         return result.Errors.Any(error => error.Code is "DuplicateEmail" or "DuplicateUserName")
             ? AdminResult<User>.Failure(EmailTaken)

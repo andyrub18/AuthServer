@@ -164,6 +164,29 @@ AuthServer can share a process, a DI container and a database with an app that h
   on a serialization failure or a deadlock (ADR-0008), and EF Core refuses a transaction begun outside it. The whole lambda runs again
   on a retry: start it from a clean state (detach what an earlier attempt tracked), and do nothing in it outside the database.
 
+## Seeding and the standalone server
+
+- [ADR-0009](../../docs/adr/0009-container-image-and-seeding.md): `AuthServer.Core.Seeding`. `SeedFileReader` reads the file and checks
+  every rule that needs no database (the admin API's JSON rules, references `${NAME}` filled from the environment, a value written in
+  the file only in Development and Testing). `StartupSeeder` checks the rest against the database, then creates what's missing
+  through the Core services, one DI scope per item. It never changes or deletes what exists, and never checks it again: an item
+  that exists (a client by client id, a user by email, then by given id) is found before any check against the tenant's scopes,
+  so a change made in the console or the admin API never stops a start.
+- [ADR-0010](../../docs/adr/0010-seeding-and-tenants-changes.md): a given id held by an erased user of the same tenant
+  (`IUserErasureStore.IsErasedAsync`) leaves them erased, with a warning; only another tenant's user stops startup
+  (`user.id_taken`). Never create an erased user again, nor reuse their id.
+- `StartupSeeder.SeedAsync` takes the file's text, so every caller goes through the reader. The reader, the `Seed*` records and
+  `ApplyAsync` are `internal`.
+- A given client secret (`ClientService.CreateWithSecretAsync`) and a password given at creation
+  (`UserAdminService.CreateWithPasswordAsync`) are `internal` to Core, for seeding alone. Never make them public or call them from
+  the admin API or the console.
+- Seeding's messages and logs name items by key (slug, scope name, client id) and users by position and id: never an email address,
+  a secret or a password. A seed record that holds one overrides `ToString`.
+- The standalone server's own hosting (forwarded headers from `ForwardedHeaders:KnownProxies` / `KnownNetworks`, the health
+  endpoints) lives in `Program.cs`, since it's app-wide; what an embedding app could reuse (`AddAuthServerDatabase`) is in the
+  library. Never add the forwarded headers middleware with empty lists: ASP.NET Core then trusts every sender. For the same
+  reason the server refuses `ASPNETCORE_FORWARDEDHEADERS_ENABLED` and a network with prefix length 0.
+
 ## Dependencies
 
 - Versions live in `Directory.Packages.props` (central package management, transitive pinning). No `Version` on a `PackageReference`.

@@ -1,4 +1,4 @@
-# Build, style, migrations and tests: what "done" means in CLAUDE.md, on every pull request and on main.
+# Build, style, migrations and tests: what "done" means in CLAUDE.md; then the container image, seeded and checked by the contract suite.
 name: CI
 
 on:
@@ -54,3 +54,103 @@ jobs:
 
       - name: Test
         run: dotnet test --solution AuthServer.slnx --configuration Release --no-build
+
+  # ADR-0009: the container image, started as a deployment starts it (HTTPS with a given certificate, an ordinary database role, a mail
+  # server, a seed file whose secrets come from the environment), then checked over HTTP by the contract suite (ADR-0008).
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    env:
+      AUTHSERVER_CONTRACT_URL: https://localhost:8443
+      AUTHSERVER_CONTRACT_TENANT: contract
+      AUTHSERVER_CONTRACT_CLIENT_ID: contract-suite
+      AUTHSERVER_CONTRACT_OPERATOR_CLIENT_ID: contract-suite-operators
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', 'Directory.Packages.props', 'Directory.Build.props', '**/*.csproj', '.config/dotnet-tools.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Build the image
+        run: docker build --tag authserver:ci .
+
+      - name: Generate this run's client secrets
+        run: |
+          for name in AUTHSERVER_CONTRACT_CLIENT_SECRET AUTHSERVER_CONTRACT_OPERATOR_CLIENT_SECRET; do
+            value="$(openssl rand -hex 32)"
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+
+      - name: Make a throwaway certificate for localhost, and trust it on the runner
+        run: |
+          mkdir -p "$RUNNER_TEMP/tls"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=localhost" \
+            -addext "subjectAltName=DNS:localhost" -addext "extendedKeyUsage=serverAuth" \
+            -keyout "$RUNNER_TEMP/tls/key.pem" -out "$RUNNER_TEMP/tls/cert.pem"
+          # The image's non-root user reads the key through the mount; it lives as long as this run.
+          chmod 0644 "$RUNNER_TEMP/tls/key.pem"
+          sudo cp "$RUNNER_TEMP/tls/cert.pem" /usr/local/share/ca-certificates/authserver-ci.crt
+          sudo update-ca-certificates
+
+      - name: Start PostgreSQL, with the server's ordinary role, and a mail server
+        run: |
+          docker network create authserver
+          docker run --detach --name postgres --network authserver --env POSTGRES_PASSWORD=postgres \
+            --volume "$GITHUB_WORKSPACE/deploy/postgres/init:/docker-entrypoint-initdb.d:ro" \
+            postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+          docker run --detach --name mailpit --network authserver \
+            axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+          # Over TCP: while its init scripts run, PostgreSQL listens on its socket only.
+          for attempt in $(seq 1 60); do
+            docker exec postgres pg_isready --host=127.0.0.1 --username=authserver --dbname=authserver && exit 0
+            sleep 1
+          done
+          exit 1
+
+      - name: Start the image, seeded
+        run: |
+          docker run --detach --name authserver --network authserver --publish 8443:8443 \
+            --volume "$RUNNER_TEMP/tls:/tls:ro" \
+            --volume "$GITHUB_WORKSPACE/deploy/seed:/seed:ro" \
+            --env ASPNETCORE_ENVIRONMENT=Production \
+            --env ASPNETCORE_HTTPS_PORTS=8443 \
+            --env Kestrel__Certificates__Default__Path=/tls/cert.pem \
+            --env Kestrel__Certificates__Default__KeyPath=/tls/key.pem \
+            --env "ConnectionStrings__AuthServer=Host=postgres;Database=authserver;Username=authserver;Password=authserver" \
+            --env Database__ApplyMigrationsOnStartup=true \
+            --env AuthServer__Credentials__Mode=Ephemeral \
+            --env AuthServer__PublicOrigin=https://localhost:8443 \
+            --env AuthServer__Smtp__Host=mailpit \
+            --env AuthServer__Smtp__Port=1025 \
+            --env AuthServer__Smtp__Security=None \
+            --env AuthServer__Seed__Path=/seed/contract-suite.json \
+            --env AUTHSERVER_CONTRACT_CLIENT_SECRET \
+            --env AUTHSERVER_CONTRACT_OPERATOR_CLIENT_SECRET \
+            authserver:ci
+
+      - name: Wait until it's ready
+        run: |
+          for attempt in $(seq 1 60); do
+            curl --silent --fail https://localhost:8443/health/ready && exit 0
+            sleep 2
+          done
+          exit 1
+
+      - name: Run the contract suite against it
+        run: dotnet test --project tests/AuthServer.ContractTests --configuration Release
+
+      - name: Show the server's log
+        if: always()
+        run: docker logs authserver

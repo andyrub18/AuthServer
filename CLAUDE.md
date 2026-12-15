@@ -7,8 +7,9 @@ library inside an app. Meant to be reused by several products, so **nothing in i
 **Status:** roadmap step 2 (tenancy, ADR-0001) is done. Step 3 is under way: server-side sessions and stored action tokens
 (ADR-0002, ADR-0003) are built, and so are service clients, the admin API's users endpoints and invitations (ADR-0004), token
 revocation and introspection with API clients (ADR-0005), audit events (ADR-0006), and the rest of the admin API: user search,
-changes and erasure, clients, API scopes and tenants (ADR-0007), with the console's matching pages, and the contract suite (ADR-0008).
-A container image and startup seeding are next, in their own ADR.
+changes and erasure, clients, API scopes and tenants (ADR-0007), with the console's matching pages, the contract suite (ADR-0008),
+and a container image with health endpoints and startup seeding, which CI checks with the contract suite (ADR-0009, amended by ADR-0010).
+Step 3's exit test is left: the first consumer's port contract run against AuthServer.
 See `docs/vision.md`, section 8.
 
 ## Read before working
@@ -32,7 +33,8 @@ tests/AuthServer.IntegrationTests  the real Host on a PostgreSQL container (Test
 tests/AuthServer.ContractTests     the contract suite (ADR-0008): HTTP only, against the Host in-process or a server given by environment variables
 docs/                              vision.md, adr/
 compose.yaml                       PostgreSQL for local runs; deploy/postgres/init creates the server's role (not a superuser)
-.github/workflows/ci.yml           build, format check, migrations check and tests on every pull request and on main
+Dockerfile                         the standalone server's image (ADR-0009); deploy/seed/ holds the contract suite's seed file
+.github/workflows/ci.yml           build, format check, migrations check and tests; then the image, seeded, checked by the contract suite
 ```
 
 ## Commands
@@ -40,6 +42,7 @@ compose.yaml                       PostgreSQL for local runs; deploy/postgres/in
 - Once per clone: `dotnet tool restore` (pinned `dotnet-ef`).
 - Local database: `docker compose up -d`. The Host's bootstrap password: `dotnet user-secrets set "AuthServer:Bootstrap:Password" "<pwd>" --project src/AuthServer.Host`.
 - Run: `dotnet run --project src/AuthServer.Host` (https://localhost:7028; migrates and creates `admin@localhost` in Development).
+- Image: `docker build --tag authserver .` (README, "Run it in a container"; a seed file: "Seeding").
 - `dotnet build` from the repository root (warnings are errors).
 - `dotnet test` runs the three test projects on Microsoft Testing Platform. The integration tests and the contract suite need Docker.
   One project: `dotnet test --project tests/AuthServer.Tests`.

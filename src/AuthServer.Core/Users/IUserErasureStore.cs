@@ -12,4 +12,10 @@ public interface IUserErasureStore
     /// <see cref="User.DeletedAt"/> to <paramref name="erasedAt"/>. False when the tenant has no such user, or they were already erased.
     /// </summary>
     Task<bool> EraseAsync(Guid userId, DateTimeOffset erasedAt, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether the current tenant has an erased user with this id. The tenant's queries no longer see them, but their row keeps the id:
+    /// ids are never reused (ADR-0007).
+    /// </summary>
+    Task<bool> IsErasedAsync(Guid userId, CancellationToken cancellationToken = default);
 }
