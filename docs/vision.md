@@ -57,7 +57,7 @@ What it needs from an identity provider, and the generic feature that meets each
 | An admin port: create a user or find them by email, send the set-up email, enable or disable, end their sessions | Admin API v1 | 3 |
 | One set-up email that verifies the address and sets the password, valid for days, single use, refused once the user is disabled | Invitations, from stored action tokens | 3 |
 | A service account that can manage users and nothing else | Service clients with admin API scopes, one tenant each | 3 |
-| Fixed user ids for development data | Create a user with a given id (imports and seeding only) | 3 |
+| Fixed user ids for development data | Create a user with a given id, through the admin API or a seed file ([ADR-0009](adr/0009-container-image-and-seeding.md)) | Done |
 | The invitation and the pages in French, Haitian Creole and English, in the user's language | Localization of pages and emails, with those three shipped | 4 |
 | **SaaS:** each tenant's invitation and sign-in pages in its own branding (Keycloak's shared realm can't do this) | Per-tenant branding | 4 |
 | MFA, brute-force protection, password policy | MFA step, lockout (done), per-tenant password policy | 5 |
@@ -179,7 +179,8 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Security | Signing keys per tenant | Done |
 | Security | Automatic key rotation | Later |
 | Operations | Data Protection keys in PostgreSQL (standalone server) | Done |
-| Operations | Health endpoints, OpenTelemetry, a container image | Step 3 and later |
+| Operations | Health endpoints and a container image, built in CI and checked with the contract suite; startup seeding | Done ([ADR-0009](adr/0009-container-image-and-seeding.md)) |
+| Operations | The image published with releases; OpenTelemetry | Later |
 | Out | Roles, permissions, policies, fine-grained authorization | Out (principle 4) |
 | Out | Business profile data about users | Out: apps keep their own user records, keyed by `sub` |
 | Out | Being a SAML identity provider for apps, an LDAP server, a billing or SaaS control plane | Out for now |
@@ -228,7 +229,7 @@ The order, agreed on 2026-12-12: skeleton, tenancy, admin API, localization and 
 | --- | --- | --- |
 | 1 | **Skeleton** on .NET 10 and OpenIddict 7: the four projects, code flow, sessions, admin pages, tests | Done: 33 tests pass |
 | 2 | **Tenancy:** a spike on M1–M3, then an ADR, then tenants, the system tenant, the issuer and signing keys per tenant, `tenant_id` and row-level security on every table, uniqueness per tenant, sign-up setting. The Initial migration is rebuilt (no production data yet) | Done ([ADR-0001](adr/0001-tenancy-model.md), accepted 2026-12-12): 114 tests pass, including two tenants' users, clients, codes, refresh tokens and sessions refused across the boundary, and row-level security checked in SQL |
-| 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators. In progress: server-side sessions and stored action tokens are done ([ADR-0002](adr/0002-server-side-sessions.md), [ADR-0003](adr/0003-stored-action-tokens.md)); service clients, client credentials, the admin API's users endpoints and invitations are built ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); revocation and introspection, with API clients, are built ([ADR-0005](adr/0005-token-revocation-and-introspection.md)); audit events are built ([ADR-0006](adr/0006-audit-events.md)); the rest of the admin API, users, clients, API scopes and tenants, is built, with the console's matching pages ([ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)); the contract suite is built ([ADR-0008](adr/0008-contract-suite.md)) | SGC's port contract passes against AuthServer |
+| 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators. In progress: server-side sessions and stored action tokens are done ([ADR-0002](adr/0002-server-side-sessions.md), [ADR-0003](adr/0003-stored-action-tokens.md)); service clients, client credentials, the admin API's users endpoints and invitations are built ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); revocation and introspection, with API clients, are built ([ADR-0005](adr/0005-token-revocation-and-introspection.md)); audit events are built ([ADR-0006](adr/0006-audit-events.md)); the rest of the admin API, users, clients, API scopes and tenants, is built, with the console's matching pages ([ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)); the contract suite is built ([ADR-0008](adr/0008-contract-suite.md)); a container image, health endpoints and startup seeding are built, and CI runs the contract suite against the seeded image ([ADR-0009](adr/0009-container-image-and-seeding.md)) | SGC's port contract passes against AuthServer |
 | 4 | **Localization and branding:** resources for pages and emails in fr, ht, en; tenant languages; per-tenant branding; tenants' own email templates (an ADR first: the template engine must be sandboxed, since tenants write the text) | An invitation in Creole, in the tenant's look |
 | 5 | **MFA and hardening:** TOTP, recovery codes, passkeys, MFA policy, password policy, rate limiting | A tenant that requires MFA can't be entered without it |
 | 6 | **Upstream OpenID Connect** per tenant: Entra ID, Google, generic; routing by email domain; linking rules | A tenant's users sign in with their Entra ID accounts |
@@ -276,10 +277,14 @@ Still open:
   2026-12-15).
 - ADR-0006's follow-ups: the audit retention setting (one year by default) and its sweep in step 5, which needs its own way past
   the append-only trigger; an export or stream for a SIEM; a user's view of their recent sign-ins; new events as features land.
-- ADR-0008's follow-ups: a container image and startup seeding (tenants, service clients with given secrets, users with fixed ids),
-  in their own ADR, next; with them, a CI run of the suite against a separately started server, which hasn't been done yet; CI
-  running the latest release's suite against the current code once releases exist; a package of the suite if consumers ask;
-  `/tenant` and email templates in the suite when step 4 adds them.
+- ADR-0008's follow-ups: CI running the latest release's suite against the current code once releases exist; a package of the
+  suite if consumers ask; `/tenant` and email templates in the suite when step 4 adds them.
+- ADR-0009's follow-ups: publish the image to GitHub Container Registry with the first release (version tags, an SBOM, a
+  signature); a way to run the migrations alone, so production doesn't migrate at startup; automated updates of the base images'
+  digests and of the CI actions; OpenTelemetry; the first consumer's own seed file and test fixture, once the image is published.
+- ADR-0010's follow-up: if seeded items that someone deleted keep coming back from the seed file, remember what seeding created
+  (a tenant-owned table), so a deleted item isn't made again (decided with the owner after the security review of ADR-0009,
+  2026-12-15).
 - Account enumeration on the sign-in page: "Too many failed attempts" only ever shows for an account that exists, so repeated
   attempts tell which addresses have accounts (CLAUDE.md rule 6). Registration, in tenants with open sign-up, also says when an
   address is taken. Decide the answers before rate limiting (step 5) (found while reviewing ADR-0006, 2026-12-14).

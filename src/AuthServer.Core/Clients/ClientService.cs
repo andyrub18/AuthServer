@@ -144,6 +144,42 @@ public sealed class ClientService(
         if (forAdminApi && HoldsAdminScope(input.ApiScopes))
             return AdminResult<CreatedClient>.Failure(AdminScopesRefused);
 
+        return await CreateAsync(input, input.Type is ClientType.Public ? null : GenerateSecret(), returnSecret: true, cancellationToken);
+    }
+
+    /// <summary>
+    /// Seeding (ADR-0009): creates a client with the secret a seed file gives, which its owner already holds, so it isn't returned.
+    /// Admin scopes are allowed, as in the console. Only Core's seeding calls it: the admin API and the console never set a secret.
+    /// </summary>
+    internal async Task<AdminResult<CreatedClient>> CreateWithSecretAsync(
+        ClientInput input, string? secret, CancellationToken cancellationToken = default)
+    {
+        if (GivenSecretError(input.Type, secret) is { } error)
+            return AdminResult<CreatedClient>.Failure(error);
+
+        // Seeding leaves a client that exists as it is (ADR-0009), so it's found before anything is checked against the tenant's
+        // scopes: a scope changed since the client was seeded must not stop the server's next start.
+        if (!string.IsNullOrWhiteSpace(input.ClientId) && await applications.FindByClientIdAsync(input.ClientId.Trim(), cancellationToken) is not null)
+            return AdminResult<CreatedClient>.Failure(IdTaken);
+
+        return await CreateAsync(input, secret, returnSecret: false, cancellationToken);
+    }
+
+    /// <summary>The shortest secret a seed file may give a client (ADR-0009): a GUID's 32 hex digits.</summary>
+    internal const int MinGivenSecretLength = 32;
+
+    /// <summary>What's wrong with a secret given for a client of type <paramref name="type"/>; null when nothing is. Never quotes it.</summary>
+    internal static string? GivenSecretError(ClientType type, string? secret) =>
+        type is ClientType.Public
+            ? secret is null ? null : "A public client has no secret."
+            : string.IsNullOrEmpty(secret) ? "A secret is required: confidential, service and API clients authenticate with one."
+            : secret.Length < MinGivenSecretLength ? $"A secret has at least {MinGivenSecretLength} characters."
+            : null;
+
+    // The secret is null for a public client. A new random one is returned, to be shown once; a seed file's isn't (ADR-0009).
+    private async Task<AdminResult<CreatedClient>> CreateAsync(
+        ClientInput input, string? secret, bool returnSecret, CancellationToken cancellationToken)
+    {
         var errors = Validate(input.Type, input.ClientId, input.RedirectUris, input.PostLogoutRedirectUris, input.ApiScopes, input.HomeUri);
         errors.AddRange(MoreErrors(input.DisplayName, input.ApiScopes));
         if (errors.Count == 0 && input.Type is ClientType.Api && !await IsAudienceAsync(input.ClientId.Trim(), cancellationToken))
@@ -154,8 +190,6 @@ public sealed class ClientService(
         var clientId = input.ClientId.Trim();
         if (await applications.FindByClientIdAsync(clientId, cancellationToken) is not null)
             return AdminResult<CreatedClient>.Failure(IdTaken);
-
-        var secret = input.Type is ClientType.Public ? null : GenerateSecret();
 
         var descriptor = new OpenIddictApplicationDescriptor
         {
@@ -173,7 +207,7 @@ public sealed class ClientService(
             var application = await applications.CreateAsync(descriptor, cancellationToken);
             var id = await applications.GetIdAsync(application, cancellationToken) ?? string.Empty;
             await audit.RecordAsync(new AuditRecord(AuditActions.ClientCreated, AuditSubject.Client(clientId), Data: TypeData(input.Type)));
-            return AdminResult<CreatedClient>.Success(new CreatedClient(id, clientId, secret));
+            return AdminResult<CreatedClient>.Success(new CreatedClient(id, clientId, returnSecret ? secret : null));
         }
         catch (OpenIddictExceptions.ValidationException exception)
         {

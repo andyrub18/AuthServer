@@ -1,0 +1,31 @@
+{
+  // The contract suite's tenant and service clients (ADR-0008), for a run against the container image (ADR-0009).
+  // The secrets are the environment variables the suite reads too: generate them for each run, and give them to both.
+  "tenants": [
+    {
+      "slug": "contract",
+      "displayName": "Contract suite",
+      "clients": [
+        {
+          "clientId": "contract-suite",
+          "displayName": "Contract suite",
+          "type": "service",
+          "secret": "${AUTHSERVER_CONTRACT_CLIENT_SECRET}",
+          "scopes": ["admin.users.manage", "admin.audit.read", "admin.clients.manage"]
+        }
+      ]
+    },
+    {
+      "slug": "system",
+      "clients": [
+        {
+          "clientId": "contract-suite-operators",
+          "displayName": "Contract suite operators",
+          "type": "service",
+          "secret": "${AUTHSERVER_CONTRACT_OPERATOR_CLIENT_SECRET}",
+          "scopes": ["admin.tenants.manage"]
+        }
+      ]
+    }
+  ]
+}

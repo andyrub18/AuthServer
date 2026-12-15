@@ -1,0 +1,21 @@
+# The image is built from src/ and the build settings, nothing else (an allowlist: a new file stays out until it's named here).
+**
+!global.json
+!Directory.Build.props
+!Directory.Packages.props
+!.editorconfig
+!src/
+
+# Never in the build, even from inside src/: build output, Development settings, secrets, keys and certificates.
+**/bin/
+**/obj/
+**/appsettings.Development.json
+**/.env
+**/.env.*
+**/appsettings.*.local.json
+**/secrets.json
+**/*.pfx
+**/*.p12
+**/*.pem
+**/*.key
+**/*.crt

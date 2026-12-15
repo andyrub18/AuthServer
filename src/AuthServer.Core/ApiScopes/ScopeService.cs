@@ -100,18 +100,8 @@ public sealed class ScopeService(IOpenIddictScopeManager scopes, IOpenIddictAppl
     {
         var name = input.Name.Trim();
 
-        if (string.IsNullOrEmpty(name))
-            return AdminResult<string>.Failure("A scope name is required.");
-
-        if (ReservedNames.Contains(name))
-            return AdminResult<string>.Failure($"'{name}' is a standard OpenID Connect scope and is already built in.");
-
-        if (AdminScopes.IsReserved(name))
-            return AdminResult<string>.Failure($"Scope names starting with '{AdminScopes.Prefix}' are reserved for the admin API.");
-
-        // A scope with no resources names its own API: the same reserved name.
-        if (name == AdminScopes.Audience || input.Resources.Contains(AdminScopes.Audience, StringComparer.Ordinal))
-            return AdminResult<string>.Failure(ReservedAudience);
+        if (NameError(name, input.Resources) is { } error)
+            return AdminResult<string>.Failure(error);
 
         if (await scopes.FindByNameAsync(name, cancellationToken) is not null)
             return AdminResult<string>.Failure(NameTaken);
@@ -163,6 +153,25 @@ public sealed class ScopeService(IOpenIddictScopeManager scopes, IOpenIddictAppl
         {
             return AdminResult.Failure(exception.Results.Select(result => result.ErrorMessage ?? "The scope is not valid."));
         }
+    }
+
+    /// <summary>What's wrong with a new scope's (trimmed) name and its resources, before anything is stored; null when nothing is.</summary>
+    internal static string? NameError(string name, IReadOnlyCollection<string> resources)
+    {
+        if (string.IsNullOrEmpty(name))
+            return "A scope name is required.";
+
+        if (ReservedNames.Contains(name))
+            return $"'{name}' is a standard OpenID Connect scope and is already built in.";
+
+        if (AdminScopes.IsReserved(name))
+            return $"Scope names starting with '{AdminScopes.Prefix}' are reserved for the admin API.";
+
+        // A scope with no resources names its own API: the same reserved name.
+        if (name == AdminScopes.Audience || resources.Contains(AdminScopes.Audience, StringComparer.Ordinal))
+            return ReservedAudience;
+
+        return null;
     }
 
     private static ScopeDetails Details(string id, OpenIddictScopeDescriptor descriptor) =>

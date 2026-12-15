@@ -34,6 +34,8 @@ public sealed class AuthServerOptions
 
     public BootstrapAdminOptions Bootstrap { get; set; } = new();
 
+    public SeedOptions Seed { get; set; } = new();
+
     public SmtpOptions Smtp { get; set; } = new();
 }
 
@@ -76,4 +78,14 @@ public sealed class BootstrapAdminOptions
     public string? Email { get; set; }
 
     public string? Password { get; set; }
+}
+
+/// <summary>
+/// A seed file applied at startup (ADR-0009): it creates the tenants, API scopes, clients and users it lists that don't exist yet, and
+/// leaves the others as they are. Its secrets and passwords name environment variables (<c>${NAME}</c>).
+/// </summary>
+public sealed class SeedOptions
+{
+    /// <summary>The file's path, absolute or relative to the content root. Unset: nothing is seeded.</summary>
+    public string? Path { get; set; }
 }
