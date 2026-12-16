@@ -59,6 +59,14 @@
         <span class="hint">Optional. A language tag such as <code>fr</code>, <code>ht</code> or <code>en-US</code>.</span>
         <span asp-validation-for="Input.Language" class="field-error"></span>
 
+        @if (Model.AsksPassword)
+        {
+            <label for="password-save">Your password</label>
+            <input id="password-save" name="YourPassword" type="password" autocomplete="current-password" />
+            <span class="hint">This user administers the tenant: changing their email address asks for your own password. Names and
+                language don't.</span>
+        }
+
         <div class="actions">
             <button type="submit">Save</button>
             <a asp-page="./Index">Back to users</a>
@@ -82,21 +90,26 @@
                     registered the address, and verifying alone would keep their password.</text>
             }
         </p>
-        <div class="actions">
-            @foreach (var purpose in Model.Links)
+        <form method="post" asp-page-handler="SendLink" asp-route-id="@Model.Id" class="stacked">
+            @if (Model.AsksPassword)
             {
-                <form method="post" asp-page-handler="SendLink" asp-route-id="@Model.Id" class="inline-block">
-                    <input type="hidden" name="purpose" value="@purpose" />
-                    <button type="submit" class="secondary">@(purpose switch
+                <label for="password-link">Your password</label>
+                <input id="password-link" name="YourPassword" type="password" autocomplete="current-password" />
+                <span class="hint">This user administers the tenant: sending them a link asks for your own password.</span>
+            }
+            <div class="actions">
+                @foreach (var purpose in Model.Links)
+                {
+                    <button type="submit" name="purpose" value="@purpose" class="secondary">@(purpose switch
                     {
                         ActionPurpose.Invitation when Model.Status is UserStatus.Invited => "Send the invitation again",
                         ActionPurpose.Invitation => "Send a link to verify the address and set a new password",
                         ActionPurpose.EmailVerification => "Send a link to verify the email address",
                         _ => "Send a link to set a new password",
                     })</button>
-                </form>
-            }
-        </div>
+                }
+            </div>
+        </form>
     }
 </section>
 
@@ -115,6 +128,11 @@
         else if (!Model.IsSelf)
         {
             <form method="post" asp-page-handler="Disable" asp-route-id="@Model.Id" class="inline-block">
+                @if (Model.AsksPassword)
+                {
+                    <label for="password-disable">Your password</label>
+                    <input id="password-disable" name="YourPassword" type="password" autocomplete="current-password" />
+                }
                 <button type="submit" class="danger">Disable</button>
             </form>
         }
@@ -129,6 +147,10 @@
         @if (Model.IsSelf)
         {
             <text>You can't disable or erase your own account: another administrator can.</text>
+        }
+        else if (Model.AsksPassword)
+        {
+            <text>This user administers the tenant: disabling or erasing them asks for your own password.</text>
         }
     </p>
 </section>

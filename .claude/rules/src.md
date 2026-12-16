@@ -94,6 +94,16 @@ AuthServer can share a process, a DI container and a database with an app that h
   terms are posted, never put in a URL. After an action, a page redirects with a fixed `done` code that it maps to its own text.
   Erasing, deleting and replacing a secret go through a confirmation page. An administrator can't disable or erase themselves,
   or change their own email address: each would lock them out.
+- [ADR-0011](../../docs/adr/0011-administrator-takeover-safeguards.md): changing another administrator's address, sending them a
+  link, disabling or erasing them asks for one's own password, each time, through `AdministratorPassword.ConfirmAsync`
+  (Identity's `CheckPasswordSignInAsync` with lockout counted; a refusal records `user.reauthentication_failed`). So does
+  inviting an administrator ([ADR-0012](../../docs/adr/0012-password-to-invite-an-administrator.md)). A new console action that
+  can make an administrator, or take over or lock out another one, asks too. The password binds from the form only
+  (`[BindProperty, FromForm]`). Never keep, log or send back the password.
+- `UserAdminService.UpdateAsync` tells a verified old address when the address changes (`EmailChangedNotice`: no new address, no
+  link), best effort: a send failure is logged by user id and type only, since mail servers quote addresses in their errors.
+  Once the change is saved, ending the sessions, the notice and the event take no cancellation token: a caller that hangs up
+  must not skip them.
 - UI text is English for now. Localization comes in one step for pages and emails (resx). Don't add another mechanism before it.
 
 ## Admin API

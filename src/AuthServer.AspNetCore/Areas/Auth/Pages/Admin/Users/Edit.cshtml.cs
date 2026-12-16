@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using AuthServer.AspNetCore.Identity;
 using AuthServer.Core.ActionTokens;
+using AuthServer.Core.Audit;
 using AuthServer.Core.Email;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Tenancy;
@@ -14,11 +15,14 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Users;
 /// <summary>
 /// One user: their names, language and email address (ADR-0007), the links they can be sent, and disabling, enabling and signing them
 /// out everywhere (ADR-0004). The console manages AuthServer's administrators too, but an administrator can't disable themselves or
-/// change their own email address: either would lock them out, and the tenant might have no other administrator.
+/// change their own email address: either would lock them out, and the tenant might have no other administrator. Changing another
+/// administrator's address, sending them a link or disabling them asks for one's own password (ADR-0011).
 /// </summary>
 public sealed class EditModel(
     UserAdminService users,
     UserManager<User> userManager,
+    AuthServerSignInManager signInManager,
+    AuditService audit,
     SessionService sessions,
     ActionTokenService actionTokens,
     IEmailSender emailSender,
@@ -40,6 +44,10 @@ public sealed class EditModel(
     [BindProperty]
     public InputModel Input { get; set; } = new();
 
+    /// <summary>The signed-in administrator's own password, for an action on another administrator (ADR-0011). Never shown again.</summary>
+    [BindProperty, FromForm] // The form only: a password never works in a URL.
+    public string? YourPassword { get; set; }
+
     public Guid Id { get; private set; }
 
     public string? Email { get; private set; }
@@ -58,6 +66,9 @@ public sealed class EditModel(
 
     /// <summary>The signed-in administrator is looking at their own account.</summary>
     public bool IsSelf { get; private set; }
+
+    /// <summary>The user is another administrator: changing their address, sending them a link or disabling them asks for one's password.</summary>
+    public bool AsksPassword { get; private set; }
 
     /// <summary>The links this user can be sent now: none while disabled.</summary>
     public IReadOnlyList<ActionPurpose> Links { get; private set; } = [];
@@ -83,8 +94,11 @@ public sealed class EditModel(
             return Page();
 
         // A new address is unverified and ends the user's sessions: their own, here, with no way back in.
-        if (IsSelf && !string.Equals(userManager.NormalizeEmail(Input.Email?.Trim()), user.NormalizedEmail, StringComparison.Ordinal))
+        var emailChanges = users.ChangesEmail(user, Input.Email);
+        if (IsSelf && emailChanges)
             return Refused(user, ["You can't change your own email address: ask another administrator."], keepInput: true);
+        if (emailChanges && await PasswordRefusalAsync(user, AdministratorPassword.EmailChange, keepInput: true) is { } refusal)
+            return refusal;
 
         var before = user.Email;
         // Every field is on the form: an empty one clears that value, and the service refuses an empty email address.
@@ -106,6 +120,8 @@ public sealed class EditModel(
 
         if (IsSelf)
             return Refused(user, ["You can't disable your own account: ask another administrator."]);
+        if (await PasswordRefusalAsync(user, AdministratorPassword.Disable) is { } refusal)
+            return refusal;
 
         await users.DisableAsync(user, cancellationToken);
         return RedirectToPage(new { id, done = "disabled" });
@@ -142,6 +158,8 @@ public sealed class EditModel(
         // Parsed here: a value that doesn't bind must not fall back to the enum's first member.
         if (!Enum.TryParse<ActionPurpose>(purpose, out var parsed) || !Links.Contains(parsed))
             return Refused(user, ["This link doesn't fit the user's account as it is now."]);
+        if (await PasswordRefusalAsync(user, AdministratorPassword.Link) is { } refusal)
+            return refusal;
 
         await ActionEmail.SendAsync(user, tenantContext.Current!, parsed, options: null, actionTokens, emailSender, Request, cancellationToken);
         return RedirectToPage(new { id, done = "link_sent" });
@@ -176,8 +194,22 @@ public sealed class EditModel(
         CreatedAt = user.CreatedAt;
         ActiveSessions = (await sessions.CountActiveAsync([user.Id], cancellationToken)).GetValueOrDefault(user.Id);
         IsSelf = userManager.GetUserId(User) == user.Id.ToString();
+        AsksPassword = AdministratorPassword.IsAsked(user, IsSelf);
         Links = LinksFor(user);
         return user;
+    }
+
+    // ADR-0011: null when the action may go on; otherwise the page, refusing it. Asked only for another administrator.
+    private async Task<PageResult?> PasswordRefusalAsync(User user, string action, bool keepInput = false)
+    {
+        if (!AsksPassword)
+            return null;
+        if (string.IsNullOrEmpty(YourPassword))
+            return Refused(user, [AdministratorPassword.Missing], keepInput);
+
+        return await AdministratorPassword.ConfirmAsync(signInManager, audit, User, YourPassword, action, user.Id)
+            ? null
+            : Refused(user, [AdministratorPassword.Refusal], keepInput);
     }
 
     // The actions other than saving post no form fields: their page shows the user as stored, without the form's validation.

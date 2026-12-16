@@ -157,6 +157,7 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Accounts | Invitations: one link verifies the email and sets the password, then offers the way back to the client | Done (admin API and console) |
 | Accounts | Disabling and enabling users | Done (admin API) |
 | Accounts | Changing a user's names, language and email, and erasing a user, by administrators (the id stays taken) | Done (admin API and console, [ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)) |
+| Accounts | Safeguards on administrators' changes: a verified old address is told when someone else changes it; one's own password is asked again to change another administrator's address, send them a link, disable or erase them, or to invite an administrator | Done ([ADR-0011](adr/0011-administrator-takeover-safeguards.md), [ADR-0012](adr/0012-password-to-invite-an-administrator.md)) |
 | Accounts | Forgot password; changing one's own password and email | Step 3 |
 | Accounts | Account page: sessions with "sign out everywhere" | Done |
 | Accounts | Account page: profile, password, MFA | Steps 3–5 |
@@ -229,7 +230,7 @@ The order, agreed on 2026-12-12: skeleton, tenancy, admin API, localization and 
 | --- | --- | --- |
 | 1 | **Skeleton** on .NET 10 and OpenIddict 7: the four projects, code flow, sessions, admin pages, tests | Done: 33 tests pass |
 | 2 | **Tenancy:** a spike on M1–M3, then an ADR, then tenants, the system tenant, the issuer and signing keys per tenant, `tenant_id` and row-level security on every table, uniqueness per tenant, sign-up setting. The Initial migration is rebuilt (no production data yet) | Done ([ADR-0001](adr/0001-tenancy-model.md), accepted 2026-12-12): 114 tests pass, including two tenants' users, clients, codes, refresh tokens and sessions refused across the boundary, and row-level security checked in SQL |
-| 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators. In progress: server-side sessions and stored action tokens are done ([ADR-0002](adr/0002-server-side-sessions.md), [ADR-0003](adr/0003-stored-action-tokens.md)); service clients, client credentials, the admin API's users endpoints and invitations are built ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); revocation and introspection, with API clients, are built ([ADR-0005](adr/0005-token-revocation-and-introspection.md)); audit events are built ([ADR-0006](adr/0006-audit-events.md)); the rest of the admin API, users, clients, API scopes and tenants, is built, with the console's matching pages ([ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)); the contract suite is built ([ADR-0008](adr/0008-contract-suite.md)); a container image, health endpoints and startup seeding are built, and CI runs the contract suite against the seeded image ([ADR-0009](adr/0009-container-image-and-seeding.md)) | SGC's port contract passes against AuthServer |
+| 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators. In progress: server-side sessions and stored action tokens are done ([ADR-0002](adr/0002-server-side-sessions.md), [ADR-0003](adr/0003-stored-action-tokens.md)); service clients, client credentials, the admin API's users endpoints and invitations are built ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); revocation and introspection, with API clients, are built ([ADR-0005](adr/0005-token-revocation-and-introspection.md)); audit events are built ([ADR-0006](adr/0006-audit-events.md)); the rest of the admin API, users, clients, API scopes and tenants, is built, with the console's matching pages ([ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)); the contract suite is built ([ADR-0008](adr/0008-contract-suite.md)); a container image, health endpoints and startup seeding are built, and CI runs the contract suite against the seeded image ([ADR-0009](adr/0009-container-image-and-seeding.md), [ADR-0010](adr/0010-seeding-and-tenants-changes.md)); safeguards against an administrator taking over another's account are built ([ADR-0011](adr/0011-administrator-takeover-safeguards.md), [ADR-0012](adr/0012-password-to-invite-an-administrator.md)) | SGC's port contract passes against AuthServer |
 | 4 | **Localization and branding:** resources for pages and emails in fr, ht, en; tenant languages; per-tenant branding; tenants' own email templates (an ADR first: the template engine must be sandboxed, since tenants write the text) | An invitation in Creole, in the tenant's look |
 | 5 | **MFA and hardening:** TOTP, recovery codes, passkeys, MFA policy, password policy, rate limiting | A tenant that requires MFA can't be entered without it |
 | 6 | **Upstream OpenID Connect** per tenant: Entra ID, Google, generic; routing by email domain; linking rules | A tenant's users sign in with their Entra ID accounts |
@@ -266,15 +267,23 @@ Still open:
 - ADR-0004's follow-up: "forgot password" requiring `PublicOrigin`.
 - ADR-0005's follow-ups: rate limiting on revocation and introspection (step 5); an index on tokens' and authorizations' subject if
   ending a user's sessions gets slow.
-- ADR-0007's follow-ups: `/tenant`, its settings and the email templates (step 4), with an email to the old address when an
-  administrator changes a user's address; re-inviting a tenant's first administrator from the
-  operators' tenant; a trigram index for user search when a tenant needs it; rate limiting on the admin API (step 5).
+- ADR-0007's follow-ups: `/tenant`, its settings and the email templates (step 4); re-inviting a tenant's first administrator
+  from the operators' tenant, the way back for a tenant whose administrators are all lost; a trigram index for user search when
+  a tenant needs it; rate limiting on the admin API (step 5).
 - The console can't yet make an existing user an administrator of their tenant, or take that away: only an invitation sets it.
+  When it can, giving the flag asks for one's password (ADR-0012).
   An administrator can't disable or erase themselves, or change their own email address, so a tenant keeps one, unless two
-  administrators remove each other at once. An administrator can change another administrator's address and then send them a
-  password link, which takes over their account: administrators of a tenant are equals, and the audit events record both steps.
-  Decide whether that needs more, such as an email to the old address (step 4) (found while building the console's user pages,
-  2026-12-15).
+  administrators remove each other at once (found while building the console's user pages, 2026-12-15).
+- ADR-0011's follow-ups: the email to an old address becomes a template in the user's language (step 4); typing one's password
+  again becomes proving it with the strongest factor (step 5), or through the upstream provider (step 6); until then a browser's
+  password manager can fill the password asked again, on a computer left unlocked; the account page tells the old address too
+  when users change their own.
+- ADR-0012's follow-up: the existing administrators hear of a new one when step 4 brings notification templates.
+- Found in ADR-0011's security reviews (2026-12-15): if ending the sessions fails after an address change (a concurrent write
+  to the same user, a database fault), the old address is still told but `user.updated` isn't recorded, and a retry finds
+  nothing to change; `SessionService.EndAllAsync` could reload the user and rotate the stamp again. The SMTP sender keeps
+  MailKit's default timeout (two minutes per step), which an email sent during a request, such as the notice, waits through.
+  Suspending a tenant from the operators' console asks for no password; another operator can lift it.
 - ADR-0006's follow-ups: the audit retention setting (one year by default) and its sweep in step 5, which needs its own way past
   the append-only trigger; an export or stream for a SIEM; a user's view of their recent sign-ins; new events as features land.
 - ADR-0008's follow-ups: CI running the latest release's suite against the current code once releases exist; a package of the

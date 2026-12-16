@@ -52,7 +52,14 @@ manages its clients, API scopes and users, and invites users from **Users**. **A
   signs them out everywhere, disables or enables them, and erases them. A new email address is unverified until the user
   verifies it. For an unverified account, send the link that verifies the address and sets a new password: someone else
   may have registered the address. Administrators manage the other administrators of their tenant, but can't disable or
-  erase themselves, or change their own email address.
+  erase themselves, or change their own email address. Changing another administrator's email address, sending them a link,
+  disabling or erasing them asks for your own password, each time, and so does inviting an administrator; a wrong one counts
+  toward your lockout ([ADR-0011](docs/adr/0011-administrator-takeover-safeguards.md),
+  [ADR-0012](docs/adr/0012-password-to-invite-an-administrator.md)). Like any lockout, it also keeps your apps from signing
+  you in or renewing your tokens until it ends.
+- When someone else changes a user's verified email address, in the console or through the admin API, the old address gets a
+  short email saying so. It names neither the new address nor who changed it, and holds no link. An unverified old address gets
+  nothing.
 - A client's page replaces its secret (the old one stops at once, with the tokens the client got for itself) and
   deletes it (with its grants and tokens). An API scope's page deletes it once no client is allowed it. The console
   manages clients that hold admin API scopes; the admin API doesn't.
@@ -298,7 +305,9 @@ never cached (`Cache-Control: no-store`).
 - The API reads AuthServer's own administrators but doesn't change or erase them (`user.protected`): the console does.
 - `PATCH` takes `application/json` or `application/merge-patch+json`. A member left out stays as it is.
 - A new email address is unverified: the user name follows it, the user's sessions, tokens and pending links end, and they sign
-  in again once they verify it. Send them a `verify_email` link. Another user's address answers `user.email_taken`.
+  in again once they verify it. Send them a `verify_email` link. Another user's address answers `user.email_taken`. A verified
+  old address gets an email saying the address changed, without the new one or a link
+  ([ADR-0011](docs/adr/0011-administrator-takeover-safeguards.md)); if it can't be sent, the change still stands.
 - Erasing a user ends their sessions, deletes their grants, tokens, links, claims and logins, and wipes their row. The row stays,
   so their id never becomes anyone else's `sub` (`user.id_taken`); their email address is free for a new account. From then on
   the API answers `user.not_found`. Erase what your product keeps under their `sub` too.
@@ -314,8 +323,8 @@ never cached (`Cache-Control: no-store`).
 ### Audit events
 
 Each tenant records what happens to its accounts and settings ([ADR-0006](docs/adr/0006-audit-events.md)): sign-ins and why
-they failed, lockouts, sign-outs, sessions ended, registrations, links issued and used, sign-ins to apps, revocations, and
-changes made through the console or the admin API. Each event says who acted (a user, a service client, an operator, an
+they failed, lockouts, sign-outs, sessions ended, registrations, links issued and used, sign-ins to apps, revocations,
+changes made through the console or the admin API, and an administrator's password refused when the console asked for it again. Each event says who acted (a user, a service client, an operator, an
 operators' service client, `anonymous` or `system`), on what, from which IP address, and with which client. Events hold ids and codes, never an email
 address, a name or anything a person typed. The database refuses to change or delete them. Read them in the console's
 **Audit** page or with `GET /audit-events`. They're kept until retention arrives with roadmap step 5 (one year by default).

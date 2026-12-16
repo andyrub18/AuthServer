@@ -5,6 +5,7 @@ using AuthServer.Core.Email;
 using AuthServer.Core.Tenancy;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Mvc.Testing.Handlers;
@@ -194,13 +195,46 @@ public sealed class CapturingLoggerProvider : ILoggerProvider
 public sealed class CapturingEmailSender : IEmailSender
 {
     private readonly ConcurrentQueue<EmailMessage> _messages = new();
+    private readonly ConcurrentDictionary<string, Func<string, Exception>> _refused = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, HeldEmail> _held = new(StringComparer.OrdinalIgnoreCase);
 
-    public Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
+    public async Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
     {
+        if (_refused.TryGetValue(message.To, out var failure))
+            throw failure(message.To);
+
+        if (_held.TryGetValue(message.To, out var held))
+        {
+            // As a slow mail server does, to a sender that gives up when its token is cancelled.
+            held.RequestAborted = new HttpContextAccessor().HttpContext?.RequestAborted ?? CancellationToken.None;
+            held.Started.TrySetResult();
+            await held.Released.Task.WaitAsync(cancellationToken);
+        }
+
         _messages.Enqueue(message);
-        return Task.CompletedTask;
     }
+
+    /// <summary>
+    /// Makes every email to <paramref name="address"/> fail, by default as a mail server refusing a recipient does: its answer
+    /// quotes the address. Use an address no other test sends to.
+    /// </summary>
+    public void Refuse(string address, Func<string, Exception>? failure = null) =>
+        _refused[address] = failure ?? (to => new InvalidOperationException($"5.1.1 <{to}>: Recipient address rejected"));
+
+    /// <summary>Holds every email to <paramref name="address"/> until the test releases it. Use an address no other test sends to.</summary>
+    public HeldEmail Hold(string address) => _held.GetOrAdd(address, _ => new HeldEmail());
 
     public EmailMessage? LastSentTo(string address) =>
         _messages.LastOrDefault(message => string.Equals(message.To, address, StringComparison.OrdinalIgnoreCase));
+}
+
+/// <summary>An email <see cref="CapturingEmailSender.Hold"/> keeps back: <see cref="Started"/> once the server is sending it.</summary>
+public sealed class HeldEmail
+{
+    public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>The token of the request that sends it: a test checks the server saw a dropped connection.</summary>
+    public CancellationToken RequestAborted { get; set; }
+
+    public TaskCompletionSource Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 }

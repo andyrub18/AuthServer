@@ -1,6 +1,6 @@
 # ADR-0007: The rest of the admin API v1: users, clients, API scopes and tenants
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [ADR-0011](0011-administrator-takeover-safeguards.md)
 - **Date:** 2026-12-14
 - **Deciders:** Project owner
 - **Related:** [vision](../vision.md) section 7 and roadmap step 3; [ADR-0004](0004-admin-api-and-service-clients.md) (extended: its

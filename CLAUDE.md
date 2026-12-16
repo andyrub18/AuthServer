@@ -8,7 +8,8 @@ library inside an app. Meant to be reused by several products, so **nothing in i
 (ADR-0002, ADR-0003) are built, and so are service clients, the admin API's users endpoints and invitations (ADR-0004), token
 revocation and introspection with API clients (ADR-0005), audit events (ADR-0006), and the rest of the admin API: user search,
 changes and erasure, clients, API scopes and tenants (ADR-0007), with the console's matching pages, the contract suite (ADR-0008),
-and a container image with health endpoints and startup seeding, which CI checks with the contract suite (ADR-0009, amended by ADR-0010).
+a container image with health endpoints and startup seeding, which CI checks with the contract suite (ADR-0009, amended by
+ADR-0010), and safeguards against an administrator taking over another's account (ADR-0011, amended by ADR-0012).
 Step 3's exit test is left: the first consumer's port contract run against AuthServer.
 See `docs/vision.md`, section 8.
 
