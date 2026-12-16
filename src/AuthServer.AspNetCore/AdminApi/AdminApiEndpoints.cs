@@ -271,15 +271,24 @@ internal static partial class AdminApiEndpoints
         if (user.DisabledAt is not null)
             return AdminApiResults.Problem(StatusCodes.Status409Conflict, "user.disabled", "The user is disabled: enable them first.");
 
-        await ActionEmail.SendAsync(
-            user,
-            tenantContext.Current!,
-            purpose,
-            new ActionLinkOptions(body.ClientId, body.RedirectUri, lifetime),
-            actionTokens,
-            emailSender,
-            context.Request,
-            cancellationToken);
+        try
+        {
+            await ActionEmail.SendAsync(
+                user,
+                tenantContext.Current!,
+                purpose,
+                new ActionLinkOptions(body.ClientId, body.RedirectUri, lifetime),
+                actionTokens,
+                emailSender,
+                context.Request,
+                cancellationToken);
+        }
+        catch (EmailNotSentException)
+        {
+            // Logged by the user's id (ADR-0013); this adds who asked. Calling again issues a new link and tries again.
+            AdminApiLog.ActionEmailNotSent(Logger(context), Caller(context), purpose, user.Id);
+            return AdminApiResults.Problem(StatusCodes.Status503ServiceUnavailable, "email.not_sent", "The email couldn't be sent. Try again later.");
+        }
 
         AdminApiLog.ActionEmailSent(Logger(context), Caller(context), purpose, user.Id);
         return Results.NoContent();
@@ -388,6 +397,9 @@ internal static partial class AdminApiLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} sent a {Purpose} link to user {UserId}.")]
     public static partial void ActionEmailSent(ILogger logger, string? clientId, ActionPurpose purpose, Guid userId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Client {ClientId} asked for a {Purpose} link to user {UserId}, which couldn't be sent.")]
+    public static partial void ActionEmailNotSent(ILogger logger, string? clientId, ActionPurpose purpose, Guid userId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} updated user {UserId}.")]
     public static partial void UserUpdated(ILogger logger, string? clientId, Guid userId);

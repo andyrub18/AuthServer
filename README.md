@@ -57,6 +57,8 @@ manages its clients, API scopes and users, and invites users from **Users**. **A
   toward your lockout ([ADR-0011](docs/adr/0011-administrator-takeover-safeguards.md),
   [ADR-0012](docs/adr/0012-password-to-invite-an-administrator.md)). Like any lockout, it also keeps your apps from signing
   you in or renewing your tokens until it ends.
+- If a link's email can't be sent, the user's page says so; for an invitation, the user is created and their page sends it
+  again ([ADR-0013](docs/adr/0013-when-a-link-email-cannot-be-sent.md)).
 - When someone else changes a user's verified email address, in the console or through the admin API, the old address gets a
   short email saying so. It names neither the new address nor who changed it, and holds no link. An unverified old address gets
   nothing.
@@ -285,7 +287,7 @@ A product's back end manages the tenant's users, clients and API scopes through 
 | `POST /users/{id}/disable`, `/enable` | Disabling refuses sign-in, ends sessions, revokes tokens and voids links. Enabling restores sign-in only | manage |
 | `GET /users/{id}/sessions`, `POST /users/{id}/sessions/end` | Lists the user's sessions; ends them all and revokes the user's tokens | read, manage |
 | `GET /audit-events` | The tenant's audit events, newest first. Optional: `userId`, `action` (an event code), `since` (ISO 8601), `limit` (1 to 200, default 50) and `cursor` (the previous answer's `next`). Answers `{"items": [...], "next": ...}` | `admin.audit.read` |
-| `POST /users/{id}/action-email` | Emails a link. `actions`: `["verify_email", "set_password"]` (an invitation), `["set_password"]` or `["verify_email"]`. Optional: `clientId` and one of its `redirectUri`s (else its home URL) to return to afterwards, and `lifetimeSeconds` (up to 30 days) | manage |
+| `POST /users/{id}/action-email` | Emails a link. `actions`: `["verify_email", "set_password"]` (an invitation), `["set_password"]` or `["verify_email"]`. Optional: `clientId` and one of its `redirectUri`s (else its home URL) to return to afterwards, and `lifetimeSeconds` (up to 30 days). 204, or 503 `email.not_sent` if the email can't be sent: calling again sends a new link | manage |
 | `GET /clients`, `GET /clients/{id}` | Lists the tenant's clients, reads one. `{id}` is the `id` in answers, not the client id | `admin.clients.manage` |
 | `POST /clients` | Creates a client: `clientId`, `displayName`, `type` (`public`, `confidential`, `service`, `api`), `redirectUris`, `postLogoutRedirectUris`, `homeUri`, `scopes`. Answers 201, with `clientSecret` shown this once | `admin.clients.manage` |
 | `PATCH /clients/{id}` | Changes `displayName`, `redirectUris`, `postLogoutRedirectUris`, `homeUri` or `scopes` (merge patch; lists are replaced whole) | `admin.clients.manage` |
@@ -293,11 +295,12 @@ A product's back end manages the tenant's users, clients and API scopes through 
 | `POST /clients/{id}/secret` | Replaces the secret at once and revokes the client's own tokens: introspection and the admin API refuse them, while an API that validates JWTs on its own accepts them until they expire. Answers the client with its new `clientSecret` | `admin.clients.manage` |
 | `GET /scopes`, `GET /scopes/{id}`, `POST /scopes`, `PATCH /scopes/{id}`, `DELETE /scopes/{id}` | The tenant's API scopes: `name`, `displayName`, `description`, `resources`. The name is fixed | `admin.clients.manage` |
 | `GET /tenants`, `GET /tenants/{id}` | Lists tenants by id (`limit`, `cursor`), reads one | `admin.tenants.manage` |
-| `POST /tenants` | Creates a tenant and invites its first administrator: `slug`, `displayName`, `signUp` (`closed` or `open`), `administrator` (`email`, `firstName`, `lastName`, `language`). Answers 201 | `admin.tenants.manage` |
+| `POST /tenants` | Creates a tenant and invites its first administrator: `slug`, `displayName`, `signUp` (`closed` or `open`), `administrator` (`email`, `firstName`, `lastName`, `language`). Answers 201. If the invitation can't be sent, the answer is a 500 with no problem code, though the tenant and its administrator were created | `admin.tenants.manage` |
 | `PATCH /tenants/{id}` | Changes `displayName`, `signUp` or `status` (`active`, `suspended`) | `admin.tenants.manage` |
 
 Users have a `status`: `invited` (no password yet), `active` or `disabled`. Errors are problem details (RFC 9457) with a
-stable `code`, such as `user.email_taken` (with the existing user's `userId`), `user.not_found` or `validation_failed`.
+stable `code`, such as `user.email_taken` (with the existing user's `userId`), `user.not_found`, `validation_failed` or
+`email.not_sent`.
 The API's JSON doesn't depend on the host app's settings, and it refuses unknown members and `null` in lists. Answers are
 never cached (`Cache-Control: no-store`).
 
@@ -473,5 +476,11 @@ or inside a `TransactionScope`: EF Core refuses a retrying strategy's operations
 Emailed links carry their secret in the URL. Keep `Microsoft.AspNetCore` logging at `Warning` (the standalone server's
 default): at `Information`, ASP.NET Core logs every request's URL. HTTP logging, tracing and proxies that record full URLs
 would keep them as well.
+
+When an email can't be sent, AuthServer logs the user's id and the exception's type, never the mail server's answer, which
+quotes the address ([ADR-0013](docs/adr/0013-when-a-link-email-cannot-be-sent.md)). Your own `IEmailSender` may throw any
+exception: AuthServer doesn't pass it on, except a cancellation when the request itself was aborted. `EmailMessage.ToString()`
+prints the subject alone. Don't add `Include Error Detail=true` to the connection string: PostgreSQL's error details quote the
+values, email addresses included, and EF Core logs a failed save with them.
 
 Issues and pull requests are welcome.

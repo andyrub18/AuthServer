@@ -27,6 +27,9 @@ public sealed class InviteModel(
 
     public bool Invited { get; private set; }
 
+    /// <summary>The user created whose invitation couldn't be sent (ADR-0013): their page sends it again.</summary>
+    public Guid? NotSentTo { get; private set; }
+
     public void OnGet()
     {
     }
@@ -52,8 +55,18 @@ public sealed class InviteModel(
             return Page();
         }
 
-        await ActionEmail.SendAsync(
-            created.Value!, tenantContext.Current!, ActionPurpose.Invitation, options: null, actionTokens, emailSender, Request, cancellationToken);
+        try
+        {
+            await ActionEmail.SendAsync(
+                created.Value!, tenantContext.Current!, ActionPurpose.Invitation, options: null, actionTokens, emailSender, Request, cancellationToken);
+        }
+        catch (EmailNotSentException)
+        {
+            // Logged by the user's id (ADR-0013). The user stays: inviting again would find the address taken.
+            NotSentTo = created.Value!.Id;
+            return Page();
+        }
+
         Invited = true;
         return Page();
     }

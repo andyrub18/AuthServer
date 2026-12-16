@@ -315,7 +315,8 @@ public sealed partial class UserAdminService(
         catch (Exception exception)
         {
             // The exception's type only: a mail server's answer often quotes the recipient's address.
-            logger.LogWarning("The notice that user {UserId}'s email address changed couldn't be sent ({Error}).", userId, exception.GetType().Name);
+            logger.LogWarning(
+                "The notice that user {UserId}'s email address changed couldn't be sent ({Error}).", userId, exception.GetType().FullName);
             return EmailChangedNotice.Failed;
         }
     }
