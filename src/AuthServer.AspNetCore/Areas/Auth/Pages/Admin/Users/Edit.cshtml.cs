@@ -161,7 +161,16 @@ public sealed class EditModel(
         if (await PasswordRefusalAsync(user, AdministratorPassword.Link) is { } refusal)
             return refusal;
 
-        await ActionEmail.SendAsync(user, tenantContext.Current!, parsed, options: null, actionTokens, emailSender, Request, cancellationToken);
+        try
+        {
+            await ActionEmail.SendAsync(user, tenantContext.Current!, parsed, options: null, actionTokens, emailSender, Request, cancellationToken);
+        }
+        catch (EmailNotSentException)
+        {
+            // Logged by the user's id (ADR-0013). The new link was issued unsent, so an earlier one of its kind no longer works.
+            return Refused(user, ["The email couldn't be sent: try again later. An earlier link of this kind no longer works."]);
+        }
+
         return RedirectToPage(new { id, done = "link_sent" });
     }
 

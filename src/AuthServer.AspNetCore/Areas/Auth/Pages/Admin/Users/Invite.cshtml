@@ -11,6 +11,15 @@
         <p class="notice">We sent <strong>@Model.Input.Email</strong> a link to set up their account.</p>
         <p><a asp-page="./Index">Back to users</a> · <a asp-page="./Invite">Invite another user</a></p>
     }
+    else if (Model.NotSentTo is { } notSentTo)
+    {
+        <h1>Invitation not sent</h1>
+        <div class="errors">
+            <p><strong>@Model.Input.Email</strong> was created, but the invitation couldn't be sent.
+                <a asp-page="./Edit" asp-route-id="@notSentTo">Send it again from their page</a> once email works.</p>
+        </div>
+        <p><a asp-page="./Index">Back to users</a></p>
+    }
     else
     {
         <h1>Invite a user</h1>

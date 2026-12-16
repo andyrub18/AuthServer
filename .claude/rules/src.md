@@ -86,7 +86,12 @@ AuthServer can share a process, a DI container and a database with an app that h
 - **Emailed links** ([ADR-0003](../../docs/adr/0003-stored-action-tokens.md)) are stored action tokens, issued by `ActionTokenService` and
   used on the `Account/Action` page. Its GET only shows the link; the POST uses it. Never Identity's token providers.
   Send them through `ActionEmail.SendAsync`, which builds the link from `PublicOrigin` (required outside Development), never from a
-  request's `Host` alone.
+  request's `Host` alone. A send that fails is logged by user id, purpose and exception type, and becomes `EmailNotSentException`
+  (ids only, no inner exception), never the sender's exception
+  ([ADR-0013](../../docs/adr/0013-when-a-link-email-cannot-be-sent.md)). The console's user and Invite pages say the email
+  wasn't sent, and the admin API's action-email answers 503 `email.not_sent`; registration and tenant creation let it reach
+  the error page until their links can be sent again. A page that answers an anonymous request (a future "forgot password")
+  catches it and answers exactly as for an unknown address: a mail outage mustn't tell which accounts exist.
 - A disabled user (`DisabledAt`) is refused in `AuthServerSignInManager.CanSignInAsync`, so every sign-in and refresh path refuses them.
   Disabling goes through `UserAdminService.DisableAsync`.
 - **Console pages** (`Admin/`) call the same Core services as the admin API, without its limits on administrators and admin

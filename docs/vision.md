@@ -279,6 +279,9 @@ Still open:
   password manager can fill the password asked again, on a computer left unlocked; the account page tells the old address too
   when users change their own.
 - ADR-0012's follow-up: the existing administrators hear of a new one when step 4 brings notification templates.
+- ADR-0013's follow-ups: end a user's earlier links only once the new email has gone (a failed attempt ends them today); a way
+  to ask for a new verification link, and re-inviting a tenant's first administrator, so registration and tenant creation can
+  answer a link that wasn't sent as clearly as the console does.
 - Found in ADR-0011's security reviews (2026-12-15): if ending the sessions fails after an address change (a concurrent write
   to the same user, a database fault), the old address is still told but `user.updated` isn't recorded, and a retry finds
   nothing to change; `SessionService.EndAllAsync` could reload the user and rotate the stamp again. The SMTP sender keeps
