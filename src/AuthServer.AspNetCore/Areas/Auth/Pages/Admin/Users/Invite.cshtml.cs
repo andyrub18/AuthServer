@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using AuthServer.AspNetCore.Identity;
 using AuthServer.Core.ActionTokens;
+using AuthServer.Core.Audit;
 using AuthServer.Core.Email;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
@@ -9,12 +10,20 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Users;
 
-/// <summary>Creates a user without a password and emails them an invitation to set one (ADR-0004).</summary>
+/// <summary>
+/// Creates a user without a password and emails them an invitation to set one (ADR-0004). Inviting an administrator asks for one's own
+/// password (ADR-0012).
+/// </summary>
 public sealed class InviteModel(
-    UserAdminService users, ActionTokenService actionTokens, IEmailSender emailSender, ITenantContext tenantContext) : PageModel
+    UserAdminService users, ActionTokenService actionTokens, IEmailSender emailSender, ITenantContext tenantContext,
+    AuthServerSignInManager signInManager, AuditService audit) : PageModel
 {
     [BindProperty]
     public InputModel Input { get; set; } = new();
+
+    /// <summary>The signed-in administrator's own password, to invite an administrator (ADR-0012). Never shown again.</summary>
+    [BindProperty, FromForm] // The form only: a password never works in a URL.
+    public string? YourPassword { get; set; }
 
     public bool Invited { get; private set; }
 
@@ -26,6 +35,13 @@ public sealed class InviteModel(
     {
         if (!ModelState.IsValid)
             return Page();
+
+        // ADR-0012: the administrator invited could act on every other one, so a stolen session alone mustn't make one.
+        if (Input.Administrator && await PasswordRefusalAsync() is { } refusal)
+        {
+            ModelState.AddModelError(string.Empty, refusal);
+            return Page();
+        }
 
         var created = await users.CreateAsync(
             new NewUser(Input.Email, Input.FirstName, Input.LastName, IsAdministrator: Input.Administrator), cancellationToken);
@@ -40,6 +56,18 @@ public sealed class InviteModel(
             created.Value!, tenantContext.Current!, ActionPurpose.Invitation, options: null, actionTokens, emailSender, Request, cancellationToken);
         Invited = true;
         return Page();
+    }
+
+    // Null when the invitation may go on; otherwise the refusal's message.
+    private async Task<string?> PasswordRefusalAsync()
+    {
+        if (string.IsNullOrEmpty(YourPassword))
+            return AdministratorPassword.MissingToInvite;
+
+        return await AdministratorPassword.ConfirmAsync(
+            signInManager, audit, User, YourPassword, AdministratorPassword.InviteAdministrator, target: null)
+            ? null
+            : AdministratorPassword.Refusal;
     }
 
     public sealed class InputModel

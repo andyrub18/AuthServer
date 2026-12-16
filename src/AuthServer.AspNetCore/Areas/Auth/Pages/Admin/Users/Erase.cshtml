@@ -28,6 +28,12 @@
         </ul>
         <p class="hint">Apps keep what they stored under the user's id: erase it there too.</p>
         <form method="post" class="stacked">
+            @if (Model.AsksPassword)
+            {
+                <label for="password-erase">Your password</label>
+                <input id="password-erase" name="YourPassword" type="password" autocomplete="current-password" />
+                <span class="hint">This user administers the tenant: erasing them asks for your own password.</span>
+            }
             <div class="actions">
                 <button type="submit" class="danger">Erase the user</button>
                 <a asp-page="./Edit" asp-route-id="@Model.Id">Cancel</a>

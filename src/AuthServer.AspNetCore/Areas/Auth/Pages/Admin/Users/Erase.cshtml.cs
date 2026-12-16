@@ -1,3 +1,5 @@
+using AuthServer.AspNetCore.Identity;
+using AuthServer.Core.Audit;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -7,10 +9,16 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Users;
 
 /// <summary>
 /// Erases a user after a confirmation (ADR-0007): their sessions, grants, tokens, links, claims and logins go, and their row is wiped but
-/// kept, so their id is never reused. An administrator can't erase themselves.
+/// kept, so their id is never reused. An administrator can't erase themselves, and erasing another administrator asks for one's own
+/// password (ADR-0011).
 /// </summary>
-public sealed class EraseModel(UserAdminService users, UserManager<User> userManager) : PageModel
+public sealed class EraseModel(
+    UserAdminService users, UserManager<User> userManager, AuthServerSignInManager signInManager, AuditService audit) : PageModel
 {
+    /// <summary>The signed-in administrator's own password, to erase another administrator (ADR-0011). Never shown again.</summary>
+    [BindProperty, FromForm] // The form only: a password never works in a URL.
+    public string? YourPassword { get; set; }
+
     public Guid Id { get; private set; }
 
     public string? Email { get; private set; }
@@ -18,6 +26,9 @@ public sealed class EraseModel(UserAdminService users, UserManager<User> userMan
     public string Name { get; private set; } = string.Empty;
 
     public bool IsSelf { get; private set; }
+
+    /// <summary>The user is another administrator: erasing them asks for one's password.</summary>
+    public bool AsksPassword { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(Guid id)
     {
@@ -38,6 +49,18 @@ public sealed class EraseModel(UserAdminService users, UserManager<User> userMan
             return Page();
         }
 
+        if (AsksPassword && string.IsNullOrEmpty(YourPassword))
+        {
+            ModelState.AddModelError(string.Empty, AdministratorPassword.Missing);
+            return Page();
+        }
+
+        if (AsksPassword && !await AdministratorPassword.ConfirmAsync(signInManager, audit, User, YourPassword!, AdministratorPassword.Erase, user.Id))
+        {
+            ModelState.AddModelError(string.Empty, AdministratorPassword.Refusal);
+            return Page();
+        }
+
         // False when another request erased the user first: the outcome is the same.
         await users.EraseAsync(user, cancellationToken);
         return RedirectToPage("./Index", new { done = "erased" });
@@ -52,6 +75,7 @@ public sealed class EraseModel(UserAdminService users, UserManager<User> userMan
         Email = user.Email;
         Name = user.FullName;
         IsSelf = userManager.GetUserId(User) == user.Id.ToString();
+        AsksPassword = AdministratorPassword.IsAsked(user, IsSelf);
         return user;
     }
 }

@@ -32,6 +32,11 @@
             <label class="checkbox"><input asp-for="Input.Administrator" /> Administrator of this tenant</label>
             <span class="hint">They get an email with a link to choose their password. The link works for a limited time.</span>
 
+            <label for="password-invite">Your password</label>
+            <input id="password-invite" name="YourPassword" type="password" autocomplete="current-password" />
+            <span class="hint">Only to invite an administrator: they could act on the other administrators, so it asks for your own
+                password.</span>
+
             <div class="actions">
                 <button type="submit">Send invitation</button>
                 <a asp-page="./Index">Cancel</a>

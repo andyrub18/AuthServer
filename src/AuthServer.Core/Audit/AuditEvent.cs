@@ -66,6 +66,7 @@ public static class AuditActions
     public const string UserPasswordSet = "user.password_set";
     public const string UserUpdated = "user.updated";
     public const string UserDeleted = "user.deleted";
+    public const string UserReauthenticationFailed = "user.reauthentication_failed";
     public const string AuthorizationGranted = "authorization.granted";
     public const string AuthorizationRevoked = "authorization.revoked";
     public const string TokenRevoked = "token.revoked";
@@ -84,7 +85,7 @@ public static class AuditActions
         UserSignedIn, UserSignInFailed, UserLockedOut, UserSignedOut, UserSessionsEnded, UserRegistered, UserCreated, UserDisabled,
         UserEnabled, UserLinkIssued, UserEmailVerified, UserPasswordSet, AuthorizationGranted, AuthorizationRevoked, TokenRevoked,
         ClientCreated, ClientUpdated, ApiScopeCreated, ApiScopeUpdated, TenantCreated, TenantUpdated, UserUpdated, UserDeleted,
-        ClientDeleted, ClientSecretRotated, ApiScopeDeleted,
+        ClientDeleted, ClientSecretRotated, ApiScopeDeleted, UserReauthenticationFailed,
     ];
 }
 

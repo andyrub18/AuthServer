@@ -1,8 +1,11 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.RegularExpressions;
 using AuthServer.Core.Audit;
+using AuthServer.Core.Email;
 using AuthServer.Core.Sessions;
+using AuthServer.Core.Tenancy;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Logging;
 using OpenIddict.Abstractions;
 
 namespace AuthServer.Core.Users;
@@ -37,6 +40,9 @@ public sealed partial class UserAdminService(
     IOpenIddictTokenManager tokens,
     IUserErasureStore erasure,
     AuditService audit,
+    IEmailSender emailSender,
+    ITenantContext tenantContext,
+    ILogger<UserAdminService> logger,
     TimeProvider timeProvider)
 {
     public const int MaxNameLength = 100;
@@ -189,9 +195,21 @@ public sealed partial class UserAdminService(
     }
 
     /// <summary>
+    /// Whether <see cref="UpdateAsync"/> would change the user's address to <paramref name="email"/>: the same address in another case,
+    /// or with spaces around it, doesn't. A page that asks for more before an address change (ADR-0011) asks on this answer. A null
+    /// <paramref name="email"/> counts as a change, though <see cref="UpdateAsync"/> leaves the address: a gate on this answer is
+    /// never narrower than the change.
+    /// </summary>
+    public bool ChangesEmail(User user, string? email)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        return !string.Equals(userManager.NormalizeEmail(email?.Trim()), userManager.NormalizeEmail(user.Email), StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// Changes a user's names, language or email address. A new address is unverified, and the user name follows it: the user signs in
-    /// again only after verifying it, and their sessions, tokens and pending links end now (ADR-0007). The same address in another case
-    /// changes nothing.
+    /// again only after verifying it, and their sessions, tokens and pending links end now (ADR-0007). A verified old address is told
+    /// (ADR-0011). The same address in another case changes nothing.
     /// </summary>
     public async Task<AdminResult<User>> UpdateAsync(User user, UserChanges changes, CancellationToken cancellationToken = default)
     {
@@ -207,8 +225,7 @@ public sealed partial class UserAdminService(
 
         // The members that change, by name: the audit event lists them, never their values.
         var fields = new List<string>();
-        var emailChanged = email is not null
-            && !string.Equals(userManager.NormalizeEmail(email), userManager.NormalizeEmail(user.Email), StringComparison.Ordinal);
+        var emailChanged = email is not null && ChangesEmail(user, email);
         if (emailChanged)
             fields.Add("email");
 
@@ -230,6 +247,8 @@ public sealed partial class UserAdminService(
         if (emailChanged && await userManager.FindByEmailAsync(email!) is { } other && other.Id != user.Id)
             return AdminResult<User>.Failure(EmailTaken);
 
+        // The last point where the caller can still call the change off.
+        cancellationToken.ThrowIfCancellationRequested();
         var before = Snapshot.Of(user);
         user.FirstName = firstName;
         user.LastName = lastName;
@@ -256,13 +275,49 @@ public sealed partial class UserAdminService(
                 : AdminResult<User>.Failure(Invalid, "The user couldn't be updated. Try again.");
         }
 
-        // The stamp rotated with the address; this ends the sessions and revokes the grants and tokens issued under the old one.
+        var data = new Dictionary<string, string> { ["fields"] = string.Join(' ', fields) };
         if (emailChanged)
-            await sessions.EndAllAsync(user, SessionEndCauses.EmailChanged, cancellationToken);
+        {
+            // The change is saved: from here on nothing is cancellable, so a caller that drops the connection can't stop the sessions
+            // ending, the notice or the event. The stamp rotated with the address; this ends the sessions and revokes the grants and
+            // tokens issued under the old one.
+            try
+            {
+                await sessions.EndAllAsync(user, SessionEndCauses.EmailChanged, CancellationToken.None);
+            }
+            finally
+            {
+                // Even when ending the sessions fails (a concurrent write to the user, a database fault): the address changed, and
+                // the stamp with it, so the old address hears of it. The failure then reaches the caller without the event, since
+                // the context may still hold the failed write. Never throws.
+                data["notice"] = await NotifyOldAddressAsync(user.Id, before.Email, before.EmailConfirmed);
+            }
+        }
 
-        await audit.RecordAsync(new AuditRecord(AuditActions.UserUpdated, AuditSubject.User(user.Id),
-            Data: new Dictionary<string, string> { ["fields"] = string.Join(' ', fields) }));
+        await audit.RecordAsync(new AuditRecord(AuditActions.UserUpdated, AuditSubject.User(user.Id), Data: data));
         return AdminResult<User>.Success(user);
+    }
+
+    // ADR-0011: someone else changed the address, so the old one hears of it, when it was verified: an unverified one may not be the
+    // user's, and an email there would tell a stranger the account exists. Best effort: the change stands if the email can't go, and
+    // the sender's own failures, a timeout included, only make the event say so.
+    private async Task<string> NotifyOldAddressAsync(Guid userId, string? oldAddress, bool oldAddressVerified)
+    {
+        if (!oldAddressVerified || string.IsNullOrEmpty(oldAddress))
+            return EmailChangedNotice.None;
+
+        try
+        {
+            await emailSender.SendAsync(
+                EmailChangedNotice.For(oldAddress, tenantContext.Current?.DisplayName, timeProvider.GetUtcNow()), CancellationToken.None);
+            return EmailChangedNotice.Sent;
+        }
+        catch (Exception exception)
+        {
+            // The exception's type only: a mail server's answer often quotes the recipient's address.
+            logger.LogWarning("The notice that user {UserId}'s email address changed couldn't be sent ({Error}).", userId, exception.GetType().Name);
+            return EmailChangedNotice.Failed;
+        }
     }
 
     /// <summary>

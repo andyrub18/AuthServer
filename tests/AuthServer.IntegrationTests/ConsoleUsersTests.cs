@@ -190,7 +190,8 @@ public sealed class ConsoleUsersTests(AuthServerFactory factory)
         using var administrator = await SignInAsAdministratorAsync();
         var edit = EditPage(other.Id);
 
-        var response = await administrator.PostWithTokenFromAsync(edit, $"{edit}?handler=Disable");
+        // With their own password (ADR-0011): AdministratorPasswordTests covers the refusals.
+        var response = await administrator.PostWithTokenFromAsync(edit, $"{edit}?handler=Disable", ("YourPassword", TestData.Password));
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal(UserStatus.Disabled, (await FindAsync(other.Id))!.Status);

@@ -32,6 +32,11 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
   them past the API; events of one request may share a millisecond, so compare sets, or order by `OccurredAt` across requests.
   Every test request comes from `AuthServerFactory.ClientAddress`. Unit tests build services by hand with `FakeAudit`, which keeps
   events in memory.
+- Emails that fail: `factory.Emails.Refuse(address)` makes every send to that address throw, with the address in the message, as
+  a mail server's answer would, or the exception given (a `TaskCanceledException` for a timeout); use an address no other test
+  sends to. `factory.Emails.Hold(address)` keeps an email back until
+  the test releases it. Console actions on another administrator, and inviting an administrator, post `YourPassword`
+  (ADR-0011, ADR-0012; `AdministratorPasswordTests` covers the refusals).
 - Erased users (ADR-0007): read the wiped row past the filter that hides it with
   `db.Users.IgnoreQueryFilters([AuthServerDbContext.ErasedUsersFilter])`, which keeps the tenant filter.
 - Personal data in logs: `factory.Logs` captures every log entry. Check that a test user's email address never appears in it.
