@@ -25,6 +25,7 @@ public sealed class EditModel(
     AuditService audit,
     SessionService sessions,
     ActionTokenService actionTokens,
+    EmailComposer emailComposer,
     IEmailSender emailSender,
     ITenantContext tenantContext,
     TimeProvider timeProvider) : PageModel
@@ -161,7 +162,7 @@ public sealed class EditModel(
         if (await PasswordRefusalAsync(user, AdministratorPassword.Link) is { } refusal)
             return refusal;
 
-        var sent = await ActionEmail.SendAsync(user, tenantContext.Current!, parsed, options: null, actionTokens, emailSender, Request, cancellationToken);
+        var sent = await ActionEmail.SendAsync(user, tenantContext.Current!, parsed, options: null, actionTokens, emailComposer, emailSender, Request, cancellationToken);
         if (!sent.Succeeded)
         {
             // Logged by the user's id (ADR-0013). Issuing the unsent link ended an earlier one of its kind (ADR-0003).

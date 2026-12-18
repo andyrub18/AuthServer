@@ -1,7 +1,6 @@
 using AuthServer.Core.Audit;
 using AuthServer.Core.Email;
 using AuthServer.Core.Sessions;
-using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
@@ -48,7 +47,7 @@ public sealed class ActionTokenService(
     SessionService sessions,
     AuditService audit,
     IEmailSender emailSender,
-    ITenantContext tenantContext,
+    EmailComposer emailComposer,
     ILogger<ActionTokenService> logger,
     TimeProvider timeProvider,
     IOptions<ActionTokenSettings> settings)
@@ -345,7 +344,7 @@ public sealed class ActionTokenService(
         finally
         {
             data["notice"] = await EmailChangedNotice.SendAsync(
-                emailSender, logger, user.Id, oldEmail, oldVerified, tenantContext.Current?.DisplayName, timeProvider.GetUtcNow());
+                emailSender, emailComposer, logger, user, oldEmail, oldVerified, timeProvider.GetUtcNow());
         }
 
         await audit.RecordAsync(new AuditRecord(AuditActions.UserEmailChanged, AuditSubject.User(user.Id), Data: data));
@@ -365,6 +364,9 @@ public sealed class ActionTokenService(
         ActionPurpose.EmailChange => "email_change",
         _ => throw new ArgumentOutOfRangeException(nameof(purpose)),
     };
+
+    /// <summary>How long a link issued with <paramref name="options"/> works: for its email's <c>{{expires}}</c>.</summary>
+    public TimeSpan LifetimeOf(ActionPurpose purpose, ActionLinkOptions? options = null) => options?.Lifetime ?? LifetimeFor(purpose);
 
     private TimeSpan LifetimeFor(ActionPurpose purpose) => purpose switch
     {

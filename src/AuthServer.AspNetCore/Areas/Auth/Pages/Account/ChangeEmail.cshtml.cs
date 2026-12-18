@@ -4,7 +4,6 @@ using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Email;
 using AuthServer.Core.Tenancy;
-using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -18,6 +17,7 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Account;
 public sealed class ChangeEmailModel(
     AuthServerSignInManager signInManager,
     ActionTokenService actionTokens,
+    EmailComposer emailComposer,
     IEmailSender emailSender,
     ITenantContext tenantContext,
     AuditService audit) : PageModel
@@ -57,29 +57,29 @@ public sealed class ChangeEmailModel(
         var check = await CurrentPassword.CheckAsync(signInManager, audit, user, Input.CurrentPassword, Action, target: null);
         if (!check.Succeeded)
         {
-            ModelState.AddModelError(string.Empty, check.IsLockedOut ? CurrentPassword.LockedOut : AccountService.WrongCurrentPassword);
+            ModelState.AddModelError(string.Empty, check.IsLockedOut ? Resources.PageTexts.Common_LockedOut : Resources.PageTexts.Common_WrongCurrentPassword);
             return Page();
         }
 
         if (!await actionTokens.MayRequestAsync(user, ActionPurpose.EmailChange, cancellationToken))
         {
-            ModelState.AddModelError(string.Empty, "You asked to change your address a few minutes ago. Use the link we sent, or try again in a few minutes.");
+            ModelState.AddModelError(string.Empty, Resources.PageTexts.ChangeEmail_TooSoon);
             return Page();
         }
 
-        var sent = await ActionEmail.SendEmailChangeAsync(user, Input.NewEmail, tenantContext.Current!, actionTokens, emailSender, Request, cancellationToken);
+        var sent = await ActionEmail.SendEmailChangeAsync(user, Input.NewEmail, tenantContext.Current!, actionTokens, emailComposer, emailSender, Request, cancellationToken);
         if (sent.Code == ActionEmail.NotSent.Code)
         {
             // Logged by the user's id (ADR-0013); the link was deleted.
-            ModelState.AddModelError(string.Empty, "The email couldn't be sent: try again later.");
+            ModelState.AddModelError(string.Empty, Resources.PageTexts.Common_EmailNotSent);
             return Page();
         }
 
         if (!sent.Succeeded)
         {
-            // A refused address: malformed, or the user's own.
-            foreach (var error in sent.Errors)
-                ModelState.AddModelError($"{nameof(Input)}.{nameof(InputModel.NewEmail)}", error);
+            // A refused address: the user's own, or malformed.
+            ModelState.AddModelError($"{nameof(Input)}.{nameof(InputModel.NewEmail)}",
+                sent.Code == ActionTokenService.SameEmail.Code ? Resources.PageTexts.ChangeEmail_Same : Resources.PageTexts.ChangeEmail_Invalid);
             return Page();
         }
 
@@ -89,15 +89,13 @@ public sealed class ChangeEmailModel(
 
     public sealed class InputModel
     {
-        [Required]
-        [EmailAddress]
-        [StringLength(ActionTokenService.MaxEmailLength)]
-        [Display(Name = "New email address")]
+        [Required(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Required))]
+        [EmailAddress(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Email))]
+        [StringLength(ActionTokenService.MaxEmailLength, ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_TooLong))]
         public string NewEmail { get; set; } = string.Empty;
 
-        [Required]
+        [Required(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Required))]
         [DataType(DataType.Password)]
-        [Display(Name = "Current password")]
         public string CurrentPassword { get; set; } = string.Empty;
     }
 }

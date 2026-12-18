@@ -9,10 +9,14 @@ using Microsoft.Extensions.Logging;
 namespace AuthServer.AspNetCore.Identity;
 
 /// <summary>
-/// A link email whose link was issued during a request, waiting to be sent after the request answered (ADR-0014). Its
-/// <see cref="ToString"/> names the user and the purpose alone: the message holds the address and the link's secret.
+/// A link email whose link was issued during a request, waiting to be composed and sent after the request answered (ADR-0014,
+/// ADR-0016). Its <see cref="ToString"/> names the user and the purpose alone: the recipient holds the address, and the link
+/// its secret.
 /// </summary>
-internal sealed record QueuedLinkEmail(CurrentTenant Tenant, Guid UserId, ActionPurpose Purpose, string Secret, EmailMessage Message)
+/// <param name="Message">The email's message code (<see cref="EmailMessages"/>).</param>
+internal sealed record QueuedLinkEmail(
+    CurrentTenant Tenant, Guid UserId, ActionPurpose Purpose, string Secret, string Message, EmailRecipient Recipient, string Link,
+    TimeSpan Lifetime)
 {
     public override string ToString() => $"QueuedLinkEmail {{ UserId = {UserId}, Purpose = {Purpose} }}";
 }
@@ -39,8 +43,8 @@ internal sealed class LinkEmailQueue
 }
 
 /// <summary>
-/// Sends <see cref="LinkEmailQueue"/>'s emails one at a time, each in a DI scope of its own, through the server's
-/// <see cref="IEmailSender"/>. A failure is logged as ADR-0013 says, and its link deleted. When the server stops, it sends what's
+/// Composes and sends <see cref="LinkEmailQueue"/>'s emails one at a time, each in a DI scope of its own set to the email's tenant,
+/// through the server's <see cref="IEmailSender"/>. A failure is logged as ADR-0013 says, and its link deleted. When the server stops, it sends what's
 /// queued for as long as the host's shutdown timeout allows.
 /// </summary>
 internal sealed partial class LinkEmailSender(LinkEmailQueue queue, IServiceScopeFactory scopes, ILogger<LinkEmailSender> logger) : IHostedService
@@ -86,12 +90,14 @@ internal sealed partial class LinkEmailSender(LinkEmailQueue queue, IServiceScop
         {
             await using var scope = scopes.CreateAsyncScope();
 
-            // The tenant first, as in the request that queued the email: the sender (an embedding app's own included) and the
-            // link's row, under row-level security, see that tenant.
+            // The tenant first, as in the request that queued the email: the composer (its templates and look), the sender (an
+            // embedding app's own included) and the link's row, under row-level security, see that tenant.
             scope.ServiceProvider.GetRequiredService<TenantContext>().Use(email.Tenant);
             try
             {
-                await scope.ServiceProvider.GetRequiredService<IEmailSender>().SendAsync(email.Message, abort);
+                var message = await scope.ServiceProvider.GetRequiredService<EmailComposer>()
+                    .ComposeAsync(email.Message, email.Recipient, email.Link, email.Lifetime, cancellationToken: abort);
+                await scope.ServiceProvider.GetRequiredService<IEmailSender>().SendAsync(message, abort);
                 return;
             }
             catch (OperationCanceledException) when (abort.IsCancellationRequested)

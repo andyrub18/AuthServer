@@ -15,7 +15,8 @@ public sealed class SmtpEmailSender(IOptions<SmtpOptions> options) : IEmailSende
             throw new InvalidOperationException("No SMTP server is configured (AuthServer:Smtp:Host).");
 
         var mime = new MimeMessage();
-        mime.From.Add(new MailboxAddress(settings.FromName ?? string.Empty, settings.FromAddress));
+        // The tenant's sender name, with the server's own address (ADR-0016). MimeKit encodes the name.
+        mime.From.Add(new MailboxAddress(message.SenderName ?? settings.FromName ?? string.Empty, settings.FromAddress));
         mime.To.Add(MailboxAddress.Parse(message.To));
         mime.Subject = message.Subject;
         mime.Body = new BodyBuilder { HtmlBody = message.HtmlBody, TextBody = message.TextBody }.ToMessageBody();

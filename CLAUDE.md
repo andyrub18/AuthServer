@@ -11,7 +11,9 @@ changes and erasure, clients, API scopes and tenants (ADR-0007), with the consol
 a container image with health endpoints and startup seeding, which CI checks with the contract suite (ADR-0009, amended by
 ADR-0010), safeguards against an administrator taking over another's account (ADR-0011, amended by ADR-0012), and users'
 own account pages: forgot password, a new confirmation link, changing one's password and email address (ADR-0014).
-Step 3's exit test is left: the first consumer's port contract run against AuthServer.
+Step 3's exit test is left: the first consumer's port contract run against AuthServer. Step 4 is built: user pages and emails
+in English, French and Haitian Creole, each tenant's languages, look and email templates (ADR-0016); the French and Creole
+texts await a native speaker's review before a release.
 See `docs/vision.md`, section 8.
 
 ## Read before working
@@ -25,10 +27,12 @@ See `docs/vision.md`, section 8.
 
 ```text
 AuthServer.slnx                    the solution. Directory.Build.props (net10.0, nullable, warnings as errors), Directory.Packages.props (versions)
-src/AuthServer.Core                tenants, users, sessions, action tokens, clients, API scopes, signing keys, email. No ASP.NET Core, no EF Core
+src/AuthServer.Core                tenants, users, sessions, action tokens, clients, API scopes, signing keys, email (templates, renderer,
+                                   texts in Resources/), languages, branding. No ASP.NET Core, no EF Core
 src/AuthServer.EntityFrameworkCore AuthServerDbContext (schema `auth`, tenant filters, row-level security), Migrations/
 src/AuthServer.AspNetCore          OpenIddict server, tenant resolution (/t/{slug}) and per-tenant keys, session cookie, endpoints (/connect),
-                                   admin API (/api/admin/v1), Razor pages (Area "Auth", /Auth), AddAuthServer/UseAuthServerTenancy/MapAuthServer
+                                   admin API (/api/admin/v1), Razor pages (Area "Auth", /Auth) and their texts (Resources/), the page
+                                   language (Localization/), AddAuthServer/UseAuthServerTenancy/MapAuthServer
 src/AuthServer.Host                the standalone server: Program.cs and configuration only
 tests/AuthServer.Tests             unit tests
 tests/AuthServer.IntegrationTests  the real Host on a PostgreSQL container (Testcontainers)

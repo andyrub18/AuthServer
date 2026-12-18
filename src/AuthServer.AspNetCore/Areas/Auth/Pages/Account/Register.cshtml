@@ -1,48 +1,48 @@
 @page
 @model RegisterModel
 @{
-    ViewData["Title"] = "Create an account";
+    ViewData["Title"] = PageTexts.Register_Title;
 }
 
 <section class="card narrow">
     @if (Model.EmailNotSent)
     {
-        <h1>Account created</h1>
-        <p class="notice">Your account is created, but we couldn't send the confirmation email. Sign in to get a new link.</p>
-        <p><a asp-page="./Login">Go to sign in</a></p>
+        <h1>@PageTexts.Register_CreatedTitle</h1>
+        <p class="notice">@PageTexts.Register_EmailNotSent</p>
+        <p><a asp-page="./Login">@PageTexts.Common_GoToSignIn</a></p>
     }
     else if (Model.Registered)
     {
-        <h1>Check your email</h1>
-        <p class="notice">We sent a link to <strong>@Model.Input.Email</strong>. Open it to confirm your address, then sign in.</p>
-        <p><a asp-page="./Login">Back to sign in</a></p>
+        <h1>@PageTexts.Common_CheckEmail</h1>
+        <p class="notice">@Texts.WithStrong(PageTexts.Register_Sent, Model.Input.Email)</p>
+        <p><a asp-page="./Login">@PageTexts.Common_BackToSignIn</a></p>
     }
     else
     {
-        <h1>Create an account</h1>
+        <h1>@PageTexts.Register_Title</h1>
         <form method="post" class="stacked">
             <div asp-validation-summary="ModelOnly" class="errors"></div>
 
-            <label asp-for="Input.FirstName"></label>
+            <label asp-for="Input.FirstName">@PageTexts.Register_FirstName</label>
             <input asp-for="Input.FirstName" autocomplete="given-name" />
             <span asp-validation-for="Input.FirstName" class="field-error"></span>
 
-            <label asp-for="Input.LastName"></label>
+            <label asp-for="Input.LastName">@PageTexts.Register_LastName</label>
             <input asp-for="Input.LastName" autocomplete="family-name" />
             <span asp-validation-for="Input.LastName" class="field-error"></span>
 
-            <label asp-for="Input.Email"></label>
+            <label asp-for="Input.Email">@PageTexts.Common_Email</label>
             <input asp-for="Input.Email" autocomplete="email" />
             <span asp-validation-for="Input.Email" class="field-error"></span>
 
-            <label asp-for="Input.Password"></label>
+            <label asp-for="Input.Password">@PageTexts.Common_Password</label>
             <input asp-for="Input.Password" autocomplete="new-password" />
-            <span class="hint">At least 8 characters, with upper and lower case letters and a digit.</span>
+            <span class="hint">@Texts.Format(PageTexts.Common_PasswordHint, Model.RequiredLength)</span>
             <span asp-validation-for="Input.Password" class="field-error"></span>
 
             <div class="actions">
-                <button type="submit">Create account</button>
-                <a asp-page="./Login">I already have an account</a>
+                <button type="submit">@PageTexts.Register_Submit</button>
+                <a asp-page="./Login">@PageTexts.Register_HaveAccount</a>
             </div>
         </form>
     }

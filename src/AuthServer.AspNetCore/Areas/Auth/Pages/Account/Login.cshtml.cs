@@ -16,12 +16,11 @@ public sealed class LoginModel(
     AuthServerSignInManager signInManager,
     UserManager<User> userManager,
     ActionTokenService actionTokens,
+    EmailComposer emailComposer,
     IEmailSender emailSender,
     ITenantContext tenantContext,
     AuditService audit) : PageModel
 {
-    private const string ConfirmFirst = "Confirm your email address before signing in.";
-
     [BindProperty]
     public InputModel Input { get; set; } = new();
 
@@ -48,7 +47,7 @@ public sealed class LoginModel(
     private async Task<string> DescribeFailureAsync(IdentitySignInResult result, CancellationToken cancellationToken)
     {
         if (result.IsLockedOut)
-            return "Too many failed attempts. Try again in a few minutes.";
+            return Resources.PageTexts.Common_LockedOut;
 
         // The sign-in manager answers NotAllowed for an unconfirmed account only once the password is right, after counting
         // wrong ones toward the lockout, so the message can't tell which addresses have accounts.
@@ -57,7 +56,7 @@ public sealed class LoginModel(
             && await userManager.FindByNameAsync(Input.Email) is { DisabledAt: null, EmailConfirmed: false } user)
             return await SendConfirmationAsync(user, cancellationToken);
 
-        return "Invalid email or password.";
+        return Resources.PageTexts.Login_Invalid;
     }
 
     // ADR-0014: the right password, so a new confirmation link, once per interval. Only whoever typed the password sees these
@@ -65,24 +64,22 @@ public sealed class LoginModel(
     private async Task<string> SendConfirmationAsync(User user, CancellationToken cancellationToken)
     {
         if (!await actionTokens.MayRequestAsync(user, ActionPurpose.EmailVerification, cancellationToken))
-            return $"{ConfirmFirst} The link is in the email we sent you.";
+            return Resources.PageTexts.Login_ConfirmLinkInEmail;
 
         // The password proved who this is: the link is the user's own doing (ADR-0006).
         audit.Identify(AuditActor.User(user.Id));
         var sent = await ActionEmail.SendAsync(
-            user, tenantContext.Current!, ActionPurpose.EmailVerification, options: null, actionTokens, emailSender, Request, cancellationToken);
-        return sent.Succeeded
-            ? $"{ConfirmFirst} We've sent you a new link."
-            : $"{ConfirmFirst} We couldn't send a new link: try again in a few minutes.";
+            user, tenantContext.Current!, ActionPurpose.EmailVerification, options: null, actionTokens, emailComposer, emailSender, Request, cancellationToken);
+        return sent.Succeeded ? Resources.PageTexts.Login_ConfirmNewLinkSent : Resources.PageTexts.Login_ConfirmLinkNotSent;
     }
 
     public sealed class InputModel
     {
-        [Required]
-        [EmailAddress]
+        [Required(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Required))]
+        [EmailAddress(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Email))]
         public string Email { get; set; } = string.Empty;
 
-        [Required]
+        [Required(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Required))]
         [DataType(DataType.Password)]
         public string Password { get; set; } = string.Empty;
 

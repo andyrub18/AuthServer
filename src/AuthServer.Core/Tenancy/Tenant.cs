@@ -21,6 +21,18 @@ public sealed class Tenant
 
     public DateTimeOffset CreatedAt { get; set; }
 
+    /// <summary>The languages its pages and emails use, from those AuthServer ships (ADR-0016). English alone at first.</summary>
+    public List<string> Languages { get; set; } = [Localization.Languages.English];
+
+    /// <summary>One of <see cref="Languages"/>: for whoever no other source places.</summary>
+    public string DefaultLanguage { get; set; } = Localization.Languages.English;
+
+    /// <summary><c>#RRGGBB</c>, or null for AuthServer's own.</summary>
+    public string? AccentColor { get; set; }
+
+    /// <summary>The name its emails come from, with the server's address; null for the server's own name.</summary>
+    public string? EmailSenderName { get; set; }
+
     public bool IsSystem => Slug == SystemSlug;
 }
 

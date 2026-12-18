@@ -1,4 +1,6 @@
 using System.Linq.Expressions;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using AuthServer.Core;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.ApiScopes;
@@ -22,7 +24,7 @@ public sealed record TestTenant(Guid Id, string Slug)
     public string Url(string path) => $"/t/{Slug}/{path.TrimStart('/')}";
 }
 
-public static class TestData
+public static partial class TestData
 {
     public const string Password = "Test-Passw0rd";
 
@@ -39,6 +41,40 @@ public static class TestData
         return new TestTenant(result.Value!.Id, result.Value.Slug);
     }
 
+    /// <summary>A new tenant that enables <paramref name="languages"/>, with <paramref name="defaultLanguage"/> as its default (ADR-0016).</summary>
+    public static async Task<TestTenant> CreateTenantWithLanguagesAsync(this AuthServerFactory factory, string defaultLanguage, params string[] languages)
+    {
+        var tenant = await factory.CreateTenantAsync();
+        await factory.ConfigureTenantAsync(tenant, new TenantSettingsChange(languages, defaultLanguage));
+        return tenant;
+    }
+
+    /// <summary>Changes a tenant's languages or branding through the service the console and the admin API call.</summary>
+    public static async Task ConfigureTenantAsync(this AuthServerFactory factory, TestTenant tenant, TenantSettingsChange change)
+    {
+        var result = await factory.UseAsync<TenantSettingsService, AdminResult>(tenant, settings => settings.UpdateAsync(change, Cancellation));
+        Assert.True(result.Succeeded, string.Join(" ", result.Errors));
+    }
+
+    /// <summary>Sets a tenant's logo through the service the console and the admin API call.</summary>
+    public static async Task SetLogoAsync(this AuthServerFactory factory, TestTenant tenant, byte[] png)
+    {
+        var result = await factory.UseAsync<TenantSettingsService, AdminResult>(tenant, settings => settings.SetLogoAsync(Branding.Png, png, Cancellation));
+        Assert.True(result.Succeeded, string.Join(" ", result.Errors));
+    }
+
+    /// <summary>
+    /// An image that passes for a PNG: its signature, then <paramref name="length"/> bytes in all, unique to this call. AuthServer
+    /// checks the first bytes only, never decodes.
+    /// </summary>
+    public static byte[] Png(int length = 64)
+    {
+        var content = new byte[length];
+        RandomNumberGenerator.Fill(content);
+        ((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]).CopyTo(content);
+        return content;
+    }
+
     public static async Task<TestTenant> FindTenantAsync(this AuthServerFactory factory, string slug)
     {
         await using var scope = factory.Services.CreateAsyncScope();
@@ -48,7 +84,8 @@ public static class TestData
     }
 
     public static async Task<User> CreateUserAsync(
-        this AuthServerFactory factory, TestTenant tenant, bool emailConfirmed = true, bool isAdministrator = false, string? email = null)
+        this AuthServerFactory factory, TestTenant tenant, bool emailConfirmed = true, bool isAdministrator = false, string? email = null,
+        string? language = null)
     {
         email ??= $"{Unique("user")}@example.test";
         var user = new User
@@ -59,6 +96,7 @@ public static class TestData
             IsAdministrator = isAdministrator,
             FirstName = "Ada",
             LastName = "Lovelace",
+            Language = language,
             CreatedAt = DateTimeOffset.UtcNow,
         };
 
@@ -124,17 +162,19 @@ public static class TestData
         return new TestClient(tenant, audience, string.Empty, string.Empty, result.Value!.ClientSecret);
     }
 
-    /// <summary>The path of the link in the last email sent to <paramref name="email"/>: emails end with their link.</summary>
+    /// <summary>The path of the link in the last email sent to <paramref name="email"/>.</summary>
     public static string LinkSentTo(this AuthServerFactory factory, string email)
     {
         var message = factory.Emails.LastSentTo(email);
         Assert.NotNull(message);
-        return Oidc.PathOf(new Uri(message.TextBody.Split(Environment.NewLine)[^1]));
+        return LinkIn(message);
     }
 
-    /// <summary>The secret in a link's <c>token</c> parameter.</summary>
-    /// <summary>The path of the link in an email, as <see cref="LinkSentTo"/> gives it.</summary>
-    public static string LinkIn(EmailMessage message) => Oidc.PathOf(new Uri(message.TextBody.Split(Environment.NewLine)[^1]));
+    /// <summary>The path of the link in an email: the one URL its text holds (ADR-0016: <c>{{link}}</c> once).</summary>
+    public static string LinkIn(EmailMessage message) => Oidc.PathOf(new Uri(UrlIn(message)));
+
+    /// <summary>The whole URL of the link in an email, origin included.</summary>
+    public static string UrlIn(EmailMessage message) => Assert.Single(Urls().Matches(message.TextBody)).Value;
 
     /// <summary>The user's links (action tokens), used or not, read past the services.</summary>
     public static Task<List<ActionToken>> LinksOfAsync(this AuthServerFactory factory, TestTenant tenant, Guid userId) =>
@@ -153,6 +193,7 @@ public static class TestData
         }
     }
 
+    /// <summary>The secret in a link's <c>token</c> parameter.</summary>
     public static string SecretOf(string link) =>
         Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri("https://localhost" + link).Query)["token"].ToString();
 
@@ -198,4 +239,7 @@ public static class TestData
         scope.ServiceProvider.GetRequiredService<TenantContext>().Use(CurrentTenant.From(stored!));
         return await action(scope.ServiceProvider.GetRequiredService<TService>());
     }
+
+    [GeneratedRegex(@"https?://[^\s<>""]+")]
+    private static partial Regex Urls();
 }

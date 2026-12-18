@@ -12,7 +12,7 @@ namespace AuthServer.IntegrationTests;
 /// </summary>
 public sealed class ForgotPasswordTests(AuthServerFactory factory)
 {
-    private const string Answer = "If an account uses this address, we've sent it a link to set a new password. The link works for 1 hour.";
+    private const string Answer = "If an account uses this address, we&#x27;ve sent it a link to set a new password. The link works for 1 hour.";
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 

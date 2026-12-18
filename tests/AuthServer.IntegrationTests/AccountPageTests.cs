@@ -157,7 +157,7 @@ public sealed class AccountPageTests(AuthServerFactory factory)
 
         var page = await ReadAsync(await ChangePasswordAsync(browser, TestData.Password, "short"));
 
-        Assert.Contains("Passwords must be at least", page);
+        Assert.Contains("Use at least 8 characters.", page);
         using var later = factory.CreateBrowser();
         await later.SignInAsync(factory.Tenant, user.Email!, TestData.Password);
     }
@@ -187,7 +187,7 @@ public sealed class AccountPageTests(AuthServerFactory factory)
 
         var page = await ReadAsync(await ChangeEmailAsync(browser, newEmail, TestData.Password));
 
-        Assert.Contains($"We've sent a link to <strong>{newEmail}</strong>", page);
+        Assert.Contains($"We&#x27;ve sent a link to <strong>{newEmail}</strong>", page);
         var sent = factory.Emails.LastSentTo(newEmail);
         Assert.Equal("Confirm your new email address", sent?.Subject);
         var token = Assert.Single(await factory.LinksOfAsync(factory.Tenant, user.Id));
@@ -210,7 +210,7 @@ public sealed class AccountPageTests(AuthServerFactory factory)
 
         // Whoever holds the link learns the new address only: it may not be the account's owner.
         var shown = await ReadAsync(await browser.GetAsync(link));
-        Assert.Contains($"Make <strong>{newEmail}</strong> your account's email address", shown);
+        Assert.Contains($"Make <strong>{newEmail}</strong> your account&#x27;s email address", shown);
         Assert.DoesNotContain(user.Email!, shown);
         var used = await ReadAsync(await browser.PostWithTokenFromAsync(link, factory.Tenant.Url("Auth/Account/Action"), ("Token", TestData.SecretOf(link))));
 
@@ -241,7 +241,7 @@ public sealed class AccountPageTests(AuthServerFactory factory)
         await browser.SignInAsync(factory.Tenant, user.Email!, TestData.Password);
 
         // The signed-in user learns nothing about the other account.
-        Assert.Contains($"We've sent a link to <strong>{other.Email}</strong>", await ReadAsync(await ChangeEmailAsync(browser, other.Email!, TestData.Password)));
+        Assert.Contains($"We&#x27;ve sent a link to <strong>{other.Email}</strong>", await ReadAsync(await ChangeEmailAsync(browser, other.Email!, TestData.Password)));
 
         var link = factory.LinkSentTo(other.Email!);
         var used = await ReadAsync(await browser.PostWithTokenFromAsync(link, factory.Tenant.Url("Auth/Account/Action"), ("Token", TestData.SecretOf(link))));

@@ -82,12 +82,22 @@ public static class AuditActions
     public const string TenantCreated = "tenant.created";
     public const string TenantUpdated = "tenant.updated";
 
+    /// <summary>A tenant's administrators changed its languages or branding (ADR-0016). <c>data</c>: <c>fields</c>.</summary>
+    public const string TenantSettingsChanged = "tenant.settings_changed";
+
+    /// <summary>
+    /// A tenant's administrators saved or reset one of its email templates (ADR-0016). <c>data</c>: <c>message</c>, <c>language</c>,
+    /// <c>action</c> (<c>saved</c> or <c>reset</c>).
+    /// </summary>
+    public const string TenantEmailTemplateChanged = "tenant.email_template_changed";
+
     public static IReadOnlyList<string> All { get; } =
     [
         UserSignedIn, UserSignInFailed, UserLockedOut, UserSignedOut, UserSessionsEnded, UserRegistered, UserCreated, UserDisabled,
         UserEnabled, UserLinkIssued, UserEmailVerified, UserPasswordSet, AuthorizationGranted, AuthorizationRevoked, TokenRevoked,
         ClientCreated, ClientUpdated, ApiScopeCreated, ApiScopeUpdated, TenantCreated, TenantUpdated, UserUpdated, UserDeleted,
         ClientDeleted, ClientSecretRotated, ApiScopeDeleted, UserReauthenticationFailed, UserPasswordChanged, UserEmailChanged,
+        TenantSettingsChanged, TenantEmailTemplateChanged,
     ];
 }
 

@@ -1,27 +1,66 @@
 @inject ITenantContext TenantContext
+@inject TenantLook Look
+@{
+    var tenant = TenantContext.Current;
+    var language = PageLanguage.Of(Context);
+    var nothingStored = ViewData[TenantLook.NothingStored] is true;
+    var logoUrl = nothingStored ? null : await Look.LogoUrlAsync(Context.Request, Context.RequestAborted);
+    var returnUrl = $"{Context.Request.PathBase}{Context.Request.Path}{Context.Request.QueryString}";
+}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="@language">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>@ViewData["Title"] · AuthServer</title>
+    <title>@ViewData["Title"] · @(tenant?.DisplayName ?? "AuthServer")</title>
     <link rel="stylesheet" href="~/_content/AuthServer.AspNetCore/css/authserver.css" />
+    @if (Look.AccentColor is { } accent)
+    {
+        @* Only #RRGGBB is ever stored (ADR-0016): nothing else reaches the style sheet. *@
+        <style>:root { --accent: @accent; --accent-text: @Look.AccentText; }</style>
+    }
 </head>
 <body>
     <header class="topbar">
-        <a class="brand" asp-area="@AuthServerDefaults.Area" asp-page="/Index">@(TenantContext.Current?.DisplayName ?? "AuthServer")</a>
-        @if (User.Identity?.IsAuthenticated == true)
-        {
-            <nav>
+        <a class="brand" asp-area="@AuthServerDefaults.Area" asp-page="/Index">
+            @if (logoUrl is not null)
+            {
+                <img src="@logoUrl" alt="@(tenant?.DisplayName)" class="logo" />
+            }
+            else
+            {
+                @(tenant?.DisplayName ?? "AuthServer")
+            }
+        </a>
+        <nav>
+            @if (!nothingStored && PageLanguage.OffersPicker(Context))
+            {
+                <form method="post" asp-area="@AuthServerDefaults.Area" asp-page="/Account/Language" class="languages" aria-label="@PageTexts.Layout_Language">
+                    <input type="hidden" name="ReturnUrl" value="@returnUrl" />
+                    @foreach (var option in tenant!.Languages)
+                    {
+                        @if (option == language)
+                        {
+                            <span lang="@option" aria-current="true">@Languages.NativeName(option)</span>
+                        }
+                        else
+                        {
+                            <button type="submit" name="Language" value="@option" lang="@option" class="link">@Languages.NativeName(option)</button>
+                        }
+                    }
+                </form>
+            }
+            @if (User.Identity?.IsAuthenticated == true)
+            {
                 @if (User.IsAuthServerAdministrator())
                 {
-                    <a asp-area="@AuthServerDefaults.Area" asp-page="/Admin/Index">Administration</a>
+                    <a asp-area="@AuthServerDefaults.Area" asp-page="/Admin/Index">@PageTexts.Layout_Administration</a>
                 }
                 <form method="post" asp-area="@AuthServerDefaults.Area" asp-page="/Account/Logout">
-                    <button type="submit" class="link">Sign out</button>
+                    <button type="submit" class="link">@PageTexts.Layout_SignOut</button>
                 </form>
-            </nav>
-        }
+            }
+        </nav>
     </header>
     <main>
         @RenderBody()

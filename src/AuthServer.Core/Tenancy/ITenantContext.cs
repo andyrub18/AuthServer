@@ -12,7 +12,32 @@ public sealed record CurrentTenant(Guid Id, string Slug, string DisplayName, Sig
 {
     public bool IsSystem => Slug == Tenant.SystemSlug;
 
-    public static CurrentTenant From(Tenant tenant) => new(tenant.Id, tenant.Slug, tenant.DisplayName, tenant.SignUp);
+    /// <inheritdoc cref="Tenant.Languages"/>
+    public IReadOnlyList<string> Languages { get; init; } = [Localization.Languages.English];
+
+    /// <inheritdoc cref="Tenant.DefaultLanguage"/>
+    public string DefaultLanguage { get; init; } = Localization.Languages.English;
+
+    /// <inheritdoc cref="Tenant.AccentColor"/>
+    public string? AccentColor { get; init; }
+
+    /// <inheritdoc cref="Tenant.EmailSenderName"/>
+    public string? EmailSenderName { get; init; }
+
+    /// <summary>The language of someone whose own is <paramref name="tag"/>: it when the tenant enables it, else the default.</summary>
+    public string LanguageFor(string? tag) => Localization.Languages.Match(tag, Languages) ?? DefaultLanguage;
+
+    public static CurrentTenant From(Tenant tenant)
+    {
+        ArgumentNullException.ThrowIfNull(tenant);
+        return new(tenant.Id, tenant.Slug, tenant.DisplayName, tenant.SignUp)
+        {
+            Languages = [.. tenant.Languages],
+            DefaultLanguage = tenant.DefaultLanguage,
+            AccentColor = tenant.AccentColor,
+            EmailSenderName = tenant.EmailSenderName,
+        };
+    }
 }
 
 /// <summary>

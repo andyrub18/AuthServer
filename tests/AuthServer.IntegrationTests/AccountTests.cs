@@ -1,6 +1,5 @@
 using System.Net;
 using AuthServer.IntegrationTests.Infrastructure;
-using Microsoft.AspNetCore.WebUtilities;
 
 namespace AuthServer.IntegrationTests;
 
@@ -22,16 +21,14 @@ public sealed class AccountTests(AuthServerFactory factory)
         Assert.Equal(HttpStatusCode.OK, beforeConfirming.StatusCode);
         Assert.Contains("Confirm your email address", await ReadAsync(beforeConfirming));
 
-        var link = factory.Emails.LastSentTo(email)?.TextBody.Split(Environment.NewLine)[^1];
-        Assert.NotNull(link);
-        var opened = await browser.GetAsync(Oidc.PathOf(new Uri(link)));
+        var link = factory.LinkSentTo(email);
+        var opened = await browser.GetAsync(link);
         Assert.Contains("Confirm that", await ReadAsync(opened));
         var stillUnconfirmed = await SignInAsync(browser, email, TestData.Password);
         Assert.Contains("Confirm your email address", await ReadAsync(stillUnconfirmed));
 
         // The page's button posts the link's secret in the body, to the page without it.
-        var secret = QueryHelpers.ParseQuery(new Uri(link).Query)["token"].ToString();
-        var confirmed = await browser.PostWithTokenFromAsync(Oidc.PathOf(new Uri(link)), factory.Tenant.Url("Auth/Account/Action"), ("Token", secret));
+        var confirmed = await browser.PostWithTokenFromAsync(link, factory.Tenant.Url("Auth/Account/Action"), ("Token", TestData.SecretOf(link)));
         Assert.Contains("Email confirmed", await ReadAsync(confirmed));
 
         var afterConfirming = await SignInAsync(browser, email, TestData.Password);

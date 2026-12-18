@@ -2,32 +2,32 @@
 @model LoginModel
 @inject ITenantContext TenantContext
 @{
-    ViewData["Title"] = "Sign in";
+    ViewData["Title"] = PageTexts.Login_Title;
 }
 
 <section class="card narrow">
-    <h1>Sign in</h1>
+    <h1>@PageTexts.Login_Title</h1>
     <form method="post" class="stacked">
         <div asp-validation-summary="ModelOnly" class="errors"></div>
         <input type="hidden" asp-for="ReturnUrl" />
 
-        <label asp-for="Input.Email"></label>
+        <label asp-for="Input.Email">@PageTexts.Common_Email</label>
         <input asp-for="Input.Email" autocomplete="username" autofocus />
         <span asp-validation-for="Input.Email" class="field-error"></span>
 
-        <label asp-for="Input.Password"></label>
+        <label asp-for="Input.Password">@PageTexts.Common_Password</label>
         <input asp-for="Input.Password" autocomplete="current-password" />
         <span asp-validation-for="Input.Password" class="field-error"></span>
 
-        <label class="checkbox"><input asp-for="Input.RememberMe" /> Keep me signed in</label>
+        <label class="checkbox"><input asp-for="Input.RememberMe" /> @PageTexts.Login_RememberMe</label>
 
         <div class="actions">
-            <button type="submit">Sign in</button>
+            <button type="submit">@PageTexts.Login_Submit</button>
         </div>
     </form>
-    <p class="muted"><a asp-page="./ForgotPassword">Forgot your password?</a></p>
+    <p class="muted"><a asp-page="./ForgotPassword">@PageTexts.Login_Forgot</a></p>
     @if (TenantContext.Current?.SignUp == SignUpMode.Open)
     {
-        <p class="muted">No account? <a asp-page="./Register">Create one</a></p>
+        <p class="muted">@PageTexts.Login_NoAccount <a asp-page="./Register">@PageTexts.Login_CreateOne</a></p>
     }
 </section>

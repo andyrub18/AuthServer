@@ -4,6 +4,7 @@ using AuthServer.AspNetCore.Tenancy;
 using AuthServer.Core.ApiScopes;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Clients;
+using AuthServer.Core.Email;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
@@ -183,6 +184,40 @@ internal sealed record TenantResponse(
 {
     public static TenantResponse From(Tenant tenant, HttpRequest request) => new(
         tenant.Id, tenant.Slug, tenant.DisplayName, tenant.SignUp, tenant.Status, tenant.CreatedAt, TenantPaths.Issuer(request, tenant.Slug));
+}
+
+/// <summary>The tenant's own settings (ADR-0016).</summary>
+internal sealed record TenantSettingsResponse(
+    IReadOnlyList<string> Languages, string DefaultLanguage, string? AccentColor, string? EmailSenderName, bool HasLogo)
+{
+    public static TenantSettingsResponse From(TenantSettings settings) => new(
+        settings.Languages, settings.DefaultLanguage, settings.AccentColor, settings.EmailSenderName, settings.Logo is not null);
+}
+
+internal sealed class TenantSettingsPatchRequest : MergePatch
+{
+    public IReadOnlyList<string>? Languages { get; set => field = Present(value); }
+
+    public string? DefaultLanguage { get; set => field = Present(value); }
+
+    public string? AccentColor { get; set => field = Present(value); }
+
+    public string? EmailSenderName { get; set => field = Present(value); }
+}
+
+internal sealed record EmailTemplateRequest(string Subject, string Body);
+
+/// <param name="Custom">Whether it's the tenant's own; else it's AuthServer's.</param>
+internal sealed record EmailTemplateResponse(
+    string Message, string Language, string Subject, string Body, bool Custom, DateTimeOffset? UpdatedAt)
+{
+    public static EmailTemplateResponse From(EmailTemplateView template) => new(
+        template.Message, template.Language, template.Subject, template.Body, template.Custom, template.UpdatedAt);
+}
+
+internal sealed record EmailTemplateSummaryResponse(string Message, string Language, DateTimeOffset UpdatedAt)
+{
+    public static EmailTemplateSummaryResponse From(EmailTemplateSummary template) => new(template.Message, template.Language, template.UpdatedAt);
 }
 
 /// <summary>An audit event (ADR-0006): ids and codes, never a name or an email address.</summary>

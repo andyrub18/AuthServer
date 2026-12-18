@@ -14,5 +14,12 @@ public interface ITenantStore
 
     Task AddAsync(Tenant tenant, CancellationToken cancellationToken = default);
 
+    /// <summary>Saves the operators' settings: the display name, sign-up mode and status (ADR-0007).</summary>
     Task UpdateAsync(Tenant tenant, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Saves the tenant administrators' settings: languages, default language, accent color and email sender name (ADR-0016).
+    /// Apart from <see cref="UpdateAsync"/>, so neither overwrites the other's change with what it read before.
+    /// </summary>
+    Task UpdateSettingsAsync(Tenant tenant, CancellationToken cancellationToken = default);
 }

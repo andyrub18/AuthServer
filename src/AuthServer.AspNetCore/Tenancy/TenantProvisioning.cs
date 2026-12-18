@@ -21,8 +21,7 @@ internal sealed record TenantAdministrator(string Email, string? FirstName, stri
 /// Creates a tenant with its first administrator, invited by email: without one, nobody could manage the new tenant's users or clients.
 /// The console's page and the admin API do it the same way (ADR-0007). Runs in the operators' tenant, where <c>tenant.created</c> goes.
 /// </summary>
-internal sealed class TenantProvisioning(
-    TenantService tenants, UserAdminService users, IAuditContext audit, IServiceScopeFactory scopes, IEmailSender emailSender)
+internal sealed class TenantProvisioning(TenantService tenants, UserAdminService users, IAuditContext audit, IServiceScopeFactory scopes)
 {
     /// <summary>
     /// Checks the administrator, then creates the tenant, then the administrator in it, and emails them an invitation. A tenant's
@@ -72,9 +71,13 @@ internal sealed class TenantProvisioning(
             throw new InvalidOperationException(
                 $"Tenant {tenant.Id} was created, but its first administrator wasn't ({created.Code ?? "unknown"}).");
 
+        // The link and its email in the new tenant's scope: its templates, name and look, never the operators' (ADR-0016), and its
+        // sender, which an embedding app's may choose by the tenant.
         var actionTokens = scope.ServiceProvider.GetRequiredService<ActionTokenService>();
+        var emailComposer = scope.ServiceProvider.GetRequiredService<EmailComposer>();
+        var emailSender = scope.ServiceProvider.GetRequiredService<IEmailSender>();
         var sent = await ActionEmail.SendAsync(
-            created.Value!, tenant, ActionPurpose.Invitation, options: null, actionTokens, emailSender, request, cancellationToken);
+            created.Value!, tenant, ActionPurpose.Invitation, options: null, actionTokens, emailComposer, emailSender, request, cancellationToken);
 
         // Logged by the user's id (ADR-0013). Tenant creation has no answer for it yet, so it stays an error, as ADR-0015 keeps it
         // until that answer is decided: it changes the admin API's contract.

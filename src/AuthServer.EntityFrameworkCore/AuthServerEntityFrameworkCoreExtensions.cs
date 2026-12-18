@@ -1,5 +1,6 @@
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Audit;
+using AuthServer.Core.Email;
 using AuthServer.Core.Keys;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Tenancy;
@@ -39,6 +40,8 @@ public static class AuthServerEntityFrameworkCoreExtensions
                 .ReplaceDefaultEntities<AuthServerApplication, AuthServerAuthorization, AuthServerScope, AuthServerToken, Guid>());
 
         services.TryAddScoped<ITenantStore, TenantStore>();
+        services.TryAddScoped<ITenantLogoStore, TenantLogoStore>();
+        services.TryAddScoped<IEmailTemplateStore, EmailTemplateStore>();
         services.TryAddScoped<ISigningKeyStore, SigningKeyStore>();
         services.TryAddScoped<ISessionStore, SessionStore>();
         services.TryAddScoped<IAuditStore, AuditStore>();

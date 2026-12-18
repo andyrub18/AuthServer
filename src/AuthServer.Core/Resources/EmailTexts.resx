@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="invitation_subject" xml:space="preserve">
+    <value>Set up your account</value>
+  </data>
+  <data name="invitation_body" xml:space="preserve">
+    <value>An account was created for you at {{tenant}}. Set it up by choosing a password, through this link:
+
+{{link}}
+
+The link works for {{expires}}.</value>
+  </data>
+  <data name="email_verification_subject" xml:space="preserve">
+    <value>Confirm your email address</value>
+  </data>
+  <data name="email_verification_body" xml:space="preserve">
+    <value>Confirm the email address of your account at {{tenant}} through this link:
+
+{{link}}
+
+The link works for {{expires}}. If you have no account at {{tenant}}, ignore this email.</value>
+  </data>
+  <data name="password_reset_subject" xml:space="preserve">
+    <value>Set a new password</value>
+  </data>
+  <data name="password_reset_body" xml:space="preserve">
+    <value>Choose a new password for your account at {{tenant}} through this link:
+
+{{link}}
+
+The link works for {{expires}}. If you didn't expect this email, ignore it.</value>
+  </data>
+  <data name="password_reset_requested_subject" xml:space="preserve">
+    <value>Set a new password</value>
+  </data>
+  <data name="password_reset_requested_body" xml:space="preserve">
+    <value>Someone asked to set a new password for your account at {{tenant}}. Choose one through this link:
+
+{{link}}
+
+The link works for {{expires}}. If it wasn't you, ignore this email: your password stays as it is.</value>
+  </data>
+  <data name="account_setup_requested_subject" xml:space="preserve">
+    <value>Set a password</value>
+  </data>
+  <data name="account_setup_requested_body" xml:space="preserve">
+    <value>Someone asked to set a password for your account at {{tenant}}. Choose one through this link, which also confirms this email address:
+
+{{link}}
+
+The link works for {{expires}}. If it wasn't you, ignore this email.</value>
+  </data>
+  <data name="email_change_subject" xml:space="preserve">
+    <value>Confirm your new email address</value>
+  </data>
+  <data name="email_change_body" xml:space="preserve">
+    <value>Someone asked to make this the email address of their account at {{tenant}}. Confirm it through this link:
+
+{{link}}
+
+The link works for {{expires}}. If it wasn't you, ignore this email: nothing changes.</value>
+  </data>
+  <data name="email_changed_subject" xml:space="preserve">
+    <value>Your email address was changed</value>
+  </data>
+  <data name="email_changed_body" xml:space="preserve">
+    <value>The email address of your account at {{tenant}} was changed on {{changed_at}}. This address no longer signs you in to that account.
+
+If you didn't expect this, contact whoever manages your account at {{tenant}}.</value>
+  </data>
+  <data name="duration_minutes_one" xml:space="preserve">
+    <value>{0} minute</value>
+    <comment>How long a link works: {0} is a number. "one" is used for 1 (and 0 in French), "other" for the rest.</comment>
+  </data>
+  <data name="duration_minutes_other" xml:space="preserve">
+    <value>{0} minutes</value>
+  </data>
+  <data name="duration_hours_one" xml:space="preserve">
+    <value>{0} hour</value>
+  </data>
+  <data name="duration_hours_other" xml:space="preserve">
+    <value>{0} hours</value>
+  </data>
+  <data name="duration_days_one" xml:space="preserve">
+    <value>{0} day</value>
+  </data>
+  <data name="duration_days_other" xml:space="preserve">
+    <value>{0} days</value>
+  </data>
+</root>

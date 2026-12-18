@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="invitation_subject" xml:space="preserve">
+    <value>Konfigire kont ou</value>
+  </data>
+  <data name="invitation_body" xml:space="preserve">
+    <value>Yo kreye yon kont pou ou nan {{tenant}}. Konfigire l lè w chwazi yon modpas, atravè lyen sa a:
+
+{{link}}
+
+Lyen an bon pandan {{expires}}.</value>
+  </data>
+  <data name="email_verification_subject" xml:space="preserve">
+    <value>Konfime adrès imèl ou</value>
+  </data>
+  <data name="email_verification_body" xml:space="preserve">
+    <value>Konfime adrès imèl kont ou nan {{tenant}} atravè lyen sa a:
+
+{{link}}
+
+Lyen an bon pandan {{expires}}. Si ou pa gen kont nan {{tenant}}, pa okipe imèl sa a.</value>
+  </data>
+  <data name="password_reset_subject" xml:space="preserve">
+    <value>Chwazi yon nouvo modpas</value>
+  </data>
+  <data name="password_reset_body" xml:space="preserve">
+    <value>Chwazi yon nouvo modpas pou kont ou nan {{tenant}} atravè lyen sa a:
+
+{{link}}
+
+Lyen an bon pandan {{expires}}. Si ou pa t ap tann imèl sa a, pa okipe l.</value>
+  </data>
+  <data name="password_reset_requested_subject" xml:space="preserve">
+    <value>Chwazi yon nouvo modpas</value>
+  </data>
+  <data name="password_reset_requested_body" xml:space="preserve">
+    <value>Yon moun mande yon nouvo modpas pou kont ou nan {{tenant}}. Chwazi l atravè lyen sa a:
+
+{{link}}
+
+Lyen an bon pandan {{expires}}. Si se pa t ou, pa okipe imèl sa a: modpas ou pa chanje.</value>
+  </data>
+  <data name="account_setup_requested_subject" xml:space="preserve">
+    <value>Chwazi yon modpas</value>
+  </data>
+  <data name="account_setup_requested_body" xml:space="preserve">
+    <value>Yon moun mande pou chwazi yon modpas pou kont ou nan {{tenant}}. Chwazi l atravè lyen sa a, ki konfime adrès imèl sa a tou:
+
+{{link}}
+
+Lyen an bon pandan {{expires}}. Si se pa t ou, pa okipe imèl sa a.</value>
+  </data>
+  <data name="email_change_subject" xml:space="preserve">
+    <value>Konfime nouvo adrès imèl ou</value>
+  </data>
+  <data name="email_change_body" xml:space="preserve">
+    <value>Yon moun mande pou adrès sa a vin adrès imèl kont li nan {{tenant}}. Konfime l atravè lyen sa a:
+
+{{link}}
+
+Lyen an bon pandan {{expires}}. Si se pa t ou, pa okipe imèl sa a: anyen pa chanje.</value>
+  </data>
+  <data name="email_changed_subject" xml:space="preserve">
+    <value>Yo chanje adrès imèl ou</value>
+  </data>
+  <data name="email_changed_body" xml:space="preserve">
+    <value>Yo chanje adrès imèl kont ou nan {{tenant}} le {{changed_at}}. Adrès sa a pa konekte w nan kont sa a ankò.
+
+Si ou pa t ap tann sa, kontakte moun ki jere kont ou nan {{tenant}}.</value>
+  </data>
+  <data name="duration_minutes_one" xml:space="preserve">
+    <value>{0} minit</value>
+  </data>
+  <data name="duration_minutes_other" xml:space="preserve">
+    <value>{0} minit</value>
+  </data>
+  <data name="duration_hours_one" xml:space="preserve">
+    <value>{0} èdtan</value>
+  </data>
+  <data name="duration_hours_other" xml:space="preserve">
+    <value>{0} èdtan</value>
+  </data>
+  <data name="duration_days_one" xml:space="preserve">
+    <value>{0} jou</value>
+  </data>
+  <data name="duration_days_other" xml:space="preserve">
+    <value>{0} jou</value>
+  </data>
+</root>

@@ -24,13 +24,24 @@ public sealed partial class TestBrowser(HttpClient http, CookieContainer cookies
     /// </summary>
     public async Task<HttpResponseMessage> PostWithTokenFromAsync(string pageUrl, string postUrl, params IEnumerable<(string Name, string Value)> fields)
     {
-        var page = await Http.GetStringAsync(pageUrl, Cancellation);
-        var token = AntiforgeryToken().Match(page);
-        Assert.True(token.Success, $"No form found on {pageUrl}.");
-
         var content = new FormUrlEncodedContent(fields
             .Select(field => KeyValuePair.Create(field.Name, field.Value))
-            .Append(KeyValuePair.Create("__RequestVerificationToken", WebUtility.HtmlDecode(token.Groups[1].Value))));
+            .Append(KeyValuePair.Create("__RequestVerificationToken", await AntiforgeryTokenOfAsync(pageUrl))));
+
+        return await Http.PostAsync(postUrl, content, Cancellation);
+    }
+
+    /// <summary>Posts a file as a <c>multipart/form-data</c> form does, with the antiforgery token from the form on <paramref name="pageUrl"/>.</summary>
+    public async Task<HttpResponseMessage> PostFileWithTokenFromAsync(
+        string pageUrl, string postUrl, string field, string fileName, string contentType, byte[] file)
+    {
+        var part = new ByteArrayContent(file);
+        part.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
+        using var content = new MultipartFormDataContent
+        {
+            { new StringContent(await AntiforgeryTokenOfAsync(pageUrl)), "__RequestVerificationToken" },
+            { part, field, fileName },
+        };
 
         return await Http.PostAsync(postUrl, content, Cancellation);
     }
@@ -43,6 +54,14 @@ public sealed partial class TestBrowser(HttpClient http, CookieContainer cookies
     }
 
     public void Dispose() => Http.Dispose();
+
+    private async Task<string> AntiforgeryTokenOfAsync(string pageUrl)
+    {
+        var page = await Http.GetStringAsync(pageUrl, Cancellation);
+        var token = AntiforgeryToken().Match(page);
+        Assert.True(token.Success, $"No form found on {pageUrl}.");
+        return WebUtility.HtmlDecode(token.Groups[1].Value);
+    }
 
     [GeneratedRegex("name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"")]
     private static partial Regex AntiforgeryToken();

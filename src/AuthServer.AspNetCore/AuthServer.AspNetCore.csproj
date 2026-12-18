@@ -21,4 +21,19 @@
     <InternalsVisibleTo Include="AuthServer.Tests" />
   </ItemGroup>
 
+  <!-- The user pages' texts (ADR-0016). English is the neutral language, in the main assembly. -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Resources.NeutralResourcesLanguageAttribute">
+      <_Parameter1>en</_Parameter1>
+    </AssemblyAttribute>
+    <EmbeddedResource Update="Resources\PageTexts.resx" StronglyTypedLanguage="CSharp" StronglyTypedNamespace="AuthServer.AspNetCore.Resources"
+                      StronglyTypedClassName="PageTexts" StronglyTypedFileName="$(IntermediateOutputPath)PageTexts.Designer.cs" />
+    <!-- MSBuild doesn't know ht as a culture: without these, it builds no Creole satellite assembly, and Creole falls back to English. -->
+    <EmbeddedResource Update="Resources\PageTexts.ht.resx" WithCulture="true" Culture="ht"
+                      LogicalName="AuthServer.AspNetCore.Resources.PageTexts.ht.resources" />
+    <!-- Projects that reference this one copy satellite assemblies only for the cultures MSBuild knows, which ht isn't: name it. -->
+    <None Include="$(IntermediateOutputPath)ht\$(AssemblyName).resources.dll" Link="ht\$(AssemblyName).resources.dll" Visible="false"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

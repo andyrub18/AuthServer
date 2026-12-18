@@ -1,6 +1,9 @@
 using System.ComponentModel.DataAnnotations;
+using AuthServer.AspNetCore.Localization;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Clients;
+using AuthServer.Core.Users;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -10,7 +13,7 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Account;
 /// Where every emailed link leads (ADR-0003). Opening the link only shows what it does: mail scanners open links too, and must not
 /// use them up. The form's POST uses it, once. A link that sets a password asks for it; a refused password leaves the link working.
 /// </summary>
-public sealed class ActionModel(ActionTokenService actionTokens, ClientService clients) : PageModel
+public sealed class ActionModel(ActionTokenService actionTokens, ClientService clients, UserManager<User> userManager) : PageModel
 {
     [BindProperty(SupportsGet = true)]
     public string? Token { get; set; }
@@ -32,12 +35,15 @@ public sealed class ActionModel(ActionTokenService actionTokens, ClientService c
 
     public bool ChangesEmail => Pending?.Token.Actions.Contains(UserActions.ChangeEmail) == true;
 
+    /// <summary>The fewest characters a password has, for the hint.</summary>
+    public int RequiredLength => userManager.Options.Password.RequiredLength;
+
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
         KeepTokenPrivate();
         Pending = await actionTokens.FindAsync(Token, cancellationToken);
         if (Pending is null)
-            Error = ActionTokenService.InvalidLink;
+            Error = Resources.PageTexts.Action_Invalid;
     }
 
     public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
@@ -46,32 +52,40 @@ public sealed class ActionModel(ActionTokenService actionTokens, ClientService c
         Pending = await actionTokens.FindAsync(Token, cancellationToken);
         if (Pending is null)
         {
-            Error = ActionTokenService.InvalidLink;
+            Error = Resources.PageTexts.Action_Invalid;
             return Page();
         }
 
         if (SetsPassword && !string.Equals(Input.Password, Input.ConfirmPassword, StringComparison.Ordinal))
         {
-            ModelState.AddModelError($"{nameof(Input)}.{nameof(PasswordInput.ConfirmPassword)}", "The passwords don't match.");
+            ModelState.AddModelError($"{nameof(Input)}.{nameof(PasswordInput.ConfirmPassword)}", Resources.PageTexts.Action_PasswordsDontMatch);
             return Page();
         }
 
-        var result = await actionTokens.UseAsync(Token, SetsPassword ? Input.Password : null, cancellationToken);
-        if (result.Code == ActionTokenService.PasswordRejected.Code)
+        // Identity's rules first, in the page's language: Core's messages are English. Core checks them again.
+        var refused = SetsPassword ? await Texts.CheckPasswordAsync(userManager, Pending.User, Input.Password) : [];
+        if (refused.Count == 0)
         {
-            foreach (var error in result.Errors)
+            var result = await actionTokens.UseAsync(Token, SetsPassword ? Input.Password : null, cancellationToken);
+            if (result.Code == ActionTokenService.PasswordRejected.Code)
+                refused = [Resources.PageTexts.Password_Rejected];
+            else if (!result.Succeeded)
+            {
+                Error = Texts.LinkFailure(result.Code);
+                return Page();
+            }
+            else
+                Used = result.Value;
+        }
+
+        if (refused.Count > 0)
+        {
+            foreach (var error in refused)
                 ModelState.AddModelError($"{nameof(Input)}.{nameof(PasswordInput.Password)}", error);
             return Page();
         }
 
-        if (!result.Succeeded)
-        {
-            Error = result.Errors[0];
-            return Page();
-        }
-
         // The client is looked up again now: an address removed from it since the link was sent isn't offered.
-        Used = result.Value;
         if (Used?.ClientId is { } clientId)
             Return = await clients.FindReturnAsync(clientId, Used.RedirectUri, cancellationToken);
         return Page();
@@ -87,11 +101,9 @@ public sealed class ActionModel(ActionTokenService actionTokens, ClientService c
     public sealed class PasswordInput
     {
         [DataType(DataType.Password)]
-        [Display(Name = "New password")]
         public string? Password { get; set; }
 
         [DataType(DataType.Password)]
-        [Display(Name = "Confirm the password")]
         public string? ConfirmPassword { get; set; }
     }
 }

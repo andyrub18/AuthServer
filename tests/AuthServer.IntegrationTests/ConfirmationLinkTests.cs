@@ -23,7 +23,7 @@ public sealed class ConfirmationLinkTests(AuthServerFactory factory)
         Assert.Contains("We&#x27;ve sent you a new link.", await SignInAsync(browser, user.Email!, TestData.Password));
 
         var link = factory.LinkSentTo(user.Email!);
-        Assert.Contains("If you have no account there, ignore this email", factory.Emails.LastSentTo(user.Email!)!.TextBody);
+        Assert.Contains("Confirm the email address of your account at ", factory.Emails.LastSentTo(user.Email!)!.TextBody);
         Assert.Equal(ActionPurpose.EmailVerification, Assert.Single(await factory.LinksOfAsync(factory.Tenant, user.Id)).Purpose);
         await browser.PostWithTokenFromAsync(link, factory.Tenant.Url("Auth/Account/Action"), ("Token", TestData.SecretOf(link)));
         var signIn = await browser.SubmitFormAsync(factory.Tenant.Url("Auth/Account/Login"), ("Input.Email", user.Email!), ("Input.Password", TestData.Password));

@@ -1,0 +1,342 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Layout_Administration" xml:space="preserve">
+    <value>Administrasyon</value>
+  </data>
+  <data name="Layout_SignOut" xml:space="preserve">
+    <value>Dekonekte</value>
+  </data>
+  <data name="Layout_Language" xml:space="preserve">
+    <value>Lang</value>
+  </data>
+  <data name="Validation_Required" xml:space="preserve">
+    <value>Ranpli espas sa a.</value>
+  </data>
+  <data name="Validation_Email" xml:space="preserve">
+    <value>Mete yon adrès imèl ki valab.</value>
+  </data>
+  <data name="Validation_TooLong" xml:space="preserve">
+    <value>Pa depase {1} karaktè.</value>
+  </data>
+  <data name="Common_Email" xml:space="preserve">
+    <value>Imèl</value>
+  </data>
+  <data name="Common_Password" xml:space="preserve">
+    <value>Modpas</value>
+  </data>
+  <data name="Common_CurrentPassword" xml:space="preserve">
+    <value>Modpas ou genyen kounye a</value>
+  </data>
+  <data name="Common_PasswordHint" xml:space="preserve">
+    <value>Omwen {0} karaktè, ak lèt majiskil, lèt miniskil ak yon chif.</value>
+  </data>
+  <data name="Common_BackToSignIn" xml:space="preserve">
+    <value>Retounen nan koneksyon</value>
+  </data>
+  <data name="Common_GoToSignIn" xml:space="preserve">
+    <value>Ale nan koneksyon</value>
+  </data>
+  <data name="Common_BackToAccount" xml:space="preserve">
+    <value>Retounen nan kont ou</value>
+  </data>
+  <data name="Common_SendLink" xml:space="preserve">
+    <value>Voye lyen an</value>
+  </data>
+  <data name="Common_CheckEmail" xml:space="preserve">
+    <value>Gade imèl ou</value>
+  </data>
+  <data name="Common_WrongCurrentPassword" xml:space="preserve">
+    <value>Se pa modpas ou genyen kounye a.</value>
+  </data>
+  <data name="Common_LockedOut" xml:space="preserve">
+    <value>Twòp tantativ ki pa mache. Eseye ankò nan kèk minit.</value>
+  </data>
+  <data name="Common_EmailNotSent" xml:space="preserve">
+    <value>Nou pa t ka voye imèl la: eseye ankò pita.</value>
+  </data>
+  <data name="Password_TooShort" xml:space="preserve">
+    <value>Sèvi ak omwen {0} karaktè.</value>
+  </data>
+  <data name="Password_RequiresDigit" xml:space="preserve">
+    <value>Sèvi ak omwen yon chif (0-9).</value>
+  </data>
+  <data name="Password_RequiresLower" xml:space="preserve">
+    <value>Sèvi ak omwen yon lèt miniskil.</value>
+  </data>
+  <data name="Password_RequiresUpper" xml:space="preserve">
+    <value>Sèvi ak omwen yon lèt majiskil.</value>
+  </data>
+  <data name="Password_RequiresNonAlphanumeric" xml:space="preserve">
+    <value>Sèvi ak omwen yon karaktè ki pa ni lèt ni chif.</value>
+  </data>
+  <data name="Password_RequiresUniqueChars" xml:space="preserve">
+    <value>Sèvi ak omwen {0} karaktè diferan.</value>
+  </data>
+  <data name="Password_Rejected" xml:space="preserve">
+    <value>Chwazi yon lòt modpas.</value>
+  </data>
+  <data name="Login_Title" xml:space="preserve">
+    <value>Konekte</value>
+  </data>
+  <data name="Login_RememberMe" xml:space="preserve">
+    <value>Kenbe m konekte</value>
+  </data>
+  <data name="Login_Submit" xml:space="preserve">
+    <value>Konekte</value>
+  </data>
+  <data name="Login_Forgot" xml:space="preserve">
+    <value>Ou bliye modpas ou?</value>
+  </data>
+  <data name="Login_NoAccount" xml:space="preserve">
+    <value>Ou pa gen kont?</value>
+  </data>
+  <data name="Login_CreateOne" xml:space="preserve">
+    <value>Kreye youn</value>
+  </data>
+  <data name="Login_Invalid" xml:space="preserve">
+    <value>Imèl oswa modpas la pa bon.</value>
+  </data>
+  <data name="Login_ConfirmLinkInEmail" xml:space="preserve">
+    <value>Konfime adrès imèl ou anvan ou konekte. Lyen an nan imèl nou te voye ba ou a.</value>
+  </data>
+  <data name="Login_ConfirmNewLinkSent" xml:space="preserve">
+    <value>Konfime adrès imèl ou anvan ou konekte. Nou voye yon nouvo lyen ba ou.</value>
+  </data>
+  <data name="Login_ConfirmLinkNotSent" xml:space="preserve">
+    <value>Konfime adrès imèl ou anvan ou konekte. Nou pa t ka voye yon nouvo lyen: eseye ankò nan kèk minit.</value>
+  </data>
+  <data name="Register_Title" xml:space="preserve">
+    <value>Kreye yon kont</value>
+  </data>
+  <data name="Register_FirstName" xml:space="preserve">
+    <value>Prenon</value>
+  </data>
+  <data name="Register_LastName" xml:space="preserve">
+    <value>Non</value>
+  </data>
+  <data name="Register_Submit" xml:space="preserve">
+    <value>Kreye kont lan</value>
+  </data>
+  <data name="Register_HaveAccount" xml:space="preserve">
+    <value>Mwen gen yon kont deja</value>
+  </data>
+  <data name="Register_CreatedTitle" xml:space="preserve">
+    <value>Kont lan kreye</value>
+  </data>
+  <data name="Register_EmailNotSent" xml:space="preserve">
+    <value>Kont ou kreye, men nou pa t ka voye imèl konfimasyon an. Konekte pou w resevwa yon nouvo lyen.</value>
+  </data>
+  <data name="Register_Sent" xml:space="preserve">
+    <value>Nou voye yon lyen bay {0}. Louvri l pou konfime adrès ou, epi konekte.</value>
+  </data>
+  <data name="Register_EmailTaken" xml:space="preserve">
+    <value>Gen yon kont ki deja sèvi ak adrès sa a.</value>
+  </data>
+  <data name="Register_EmailInvalid" xml:space="preserve">
+    <value>Adrès imèl la pa valab.</value>
+  </data>
+  <data name="Register_Failed" xml:space="preserve">
+    <value>Nou pa t ka kreye kont lan. Eseye ankò.</value>
+  </data>
+  <data name="Forgot_Title" xml:space="preserve">
+    <value>Ou bliye modpas ou?</value>
+  </data>
+  <data name="Forgot_Intro" xml:space="preserve">
+    <value>Tape adrès imèl kont ou. N ap voye yon lyen ladan l pou w chwazi yon nouvo modpas.</value>
+  </data>
+  <data name="Forgot_Answer" xml:space="preserve">
+    <value>Si gen yon kont ki sèvi ak adrès sa a, nou voye yon lyen ladan l pou w chwazi yon nouvo modpas. Lyen an bon pandan {0}.</value>
+  </data>
+  <data name="Forgot_NothingArrived" xml:space="preserve">
+    <value>Ou pa resevwa anyen? Gade nan dosye spam ou. Ou ka mande ankò nan kèk minit.</value>
+  </data>
+  <data name="Action_InvitationTitle" xml:space="preserve">
+    <value>Konfigire kont ou</value>
+  </data>
+  <data name="Action_ResetTitle" xml:space="preserve">
+    <value>Chwazi yon nouvo modpas</value>
+  </data>
+  <data name="Action_EmailChangeTitle" xml:space="preserve">
+    <value>Konfime nouvo adrès imèl ou</value>
+  </data>
+  <data name="Action_VerifyTitle" xml:space="preserve">
+    <value>Konfime imèl ou</value>
+  </data>
+  <data name="Action_EmailConfirmed" xml:space="preserve">
+    <value>Imèl la konfime</value>
+  </data>
+  <data name="Action_EmailConfirmedText" xml:space="preserve">
+    <value>Adrès imèl ou konfime. Kounye a ou ka konekte.</value>
+  </data>
+  <data name="Action_EmailChanged" xml:space="preserve">
+    <value>Adrès imèl la chanje</value>
+  </data>
+  <data name="Action_EmailChangedText" xml:space="preserve">
+    <value>Adrès imèl ou se {0} kounye a. Ou dekonekte toupatou: konekte ak nouvo adrès la.</value>
+  </data>
+  <data name="Action_PasswordSet" xml:space="preserve">
+    <value>Modpas la anrejistre</value>
+  </data>
+  <data name="Action_PasswordSetText" xml:space="preserve">
+    <value>Modpas ou anrejistre. Kounye a ou ka konekte avè l.</value>
+  </data>
+  <data name="Action_Continue" xml:space="preserve">
+    <value>Kontinye nan {0}</value>
+  </data>
+  <data name="Action_InvalidTitle" xml:space="preserve">
+    <value>Lyen an pa valab</value>
+  </data>
+  <data name="Action_FailedTitle" xml:space="preserve">
+    <value>Nou pa t ka sèvi ak lyen an</value>
+  </data>
+  <data name="Action_Invalid" xml:space="preserve">
+    <value>Lyen sa a pa valab oswa li ekspire.</value>
+  </data>
+  <data name="Action_EmailTaken" xml:space="preserve">
+    <value>Gen yon lòt kont ki sèvi ak adrès sa a.</value>
+  </data>
+  <data name="Action_Failed" xml:space="preserve">
+    <value>Nou pa t ka sèvi ak lyen an. Eseye ankò.</value>
+  </data>
+  <data name="Action_ChoosePasswordFor" xml:space="preserve">
+    <value>Chwazi yon modpas pou {0}.</value>
+  </data>
+  <data name="Action_NewPassword" xml:space="preserve">
+    <value>Nouvo modpas</value>
+  </data>
+  <data name="Action_ConfirmPassword" xml:space="preserve">
+    <value>Konfime modpas la</value>
+  </data>
+  <data name="Action_SetPassword" xml:space="preserve">
+    <value>Anrejistre modpas la</value>
+  </data>
+  <data name="Action_PasswordsDontMatch" xml:space="preserve">
+    <value>De modpas yo pa menm.</value>
+  </data>
+  <data name="Action_MakeAddress" xml:space="preserve">
+    <value>Fè {0} tounen adrès imèl kont ou. W ap dekonekte toupatou, epi w ap konekte avè l.</value>
+  </data>
+  <data name="Action_Confirm" xml:space="preserve">
+    <value>Konfime</value>
+  </data>
+  <data name="Action_ConfirmThat" xml:space="preserve">
+    <value>Konfime {0} se adrès imèl ou. Si ou pa gen kont isit la, fèmen paj sa a.</value>
+  </data>
+  <data name="Account_Title" xml:space="preserve">
+    <value>Kont ou</value>
+  </data>
+  <data name="Account_Name" xml:space="preserve">
+    <value>Non</value>
+  </data>
+  <data name="Account_ChangePassword" xml:space="preserve">
+    <value>Chanje modpas ou</value>
+  </data>
+  <data name="Account_ChangeEmail" xml:space="preserve">
+    <value>Chanje adrès imèl ou</value>
+  </data>
+  <data name="Account_Administration" xml:space="preserve">
+    <value>Ale nan administrasyon</value>
+  </data>
+  <data name="Account_Sessions" xml:space="preserve">
+    <value>Sesyon ou yo</value>
+  </data>
+  <data name="Account_SignedIn" xml:space="preserve">
+    <value>Konekte</value>
+  </data>
+  <data name="Account_LastActive" xml:space="preserve">
+    <value>Dènye aktivite</value>
+  </data>
+  <data name="Account_ThisBrowser" xml:space="preserve">
+    <value>Navigatè sa a</value>
+  </data>
+  <data name="Account_SignOutEverywhereHint" xml:space="preserve">
+    <value>Dekonekte w nan tout navigatè, ak nan aplikasyon ki rete konekte pou ou yo.</value>
+  </data>
+  <data name="Account_SignOutEverywhere" xml:space="preserve">
+    <value>Dekonekte toupatou</value>
+  </data>
+  <data name="Account_PasswordChanged" xml:space="preserve">
+    <value>Modpas ou chanje. Tout lòt navigatè, ak aplikasyon ki rete konekte pou ou yo, dekonekte.</value>
+  </data>
+  <data name="ChangePassword_Title" xml:space="preserve">
+    <value>Chanje modpas ou</value>
+  </data>
+  <data name="ChangePassword_New" xml:space="preserve">
+    <value>Nouvo modpas</value>
+  </data>
+  <data name="ChangePassword_Again" xml:space="preserve">
+    <value>Nouvo modpas la ankò</value>
+  </data>
+  <data name="ChangePassword_OthersSignedOut" xml:space="preserve">
+    <value>Tout lòt navigatè, ak aplikasyon ki rete konekte pou ou yo, ap dekonekte. Sa a ap rete konekte.</value>
+  </data>
+  <data name="ChangePassword_Submit" xml:space="preserve">
+    <value>Chanje modpas la</value>
+  </data>
+  <data name="ChangePassword_Mismatch" xml:space="preserve">
+    <value>De nouvo modpas yo pa menm.</value>
+  </data>
+  <data name="ChangeEmail_Title" xml:space="preserve">
+    <value>Chanje adrès imèl ou</value>
+  </data>
+  <data name="ChangeEmail_SentTitle" xml:space="preserve">
+    <value>Gade nouvo adrès ou</value>
+  </data>
+  <data name="ChangeEmail_Sent" xml:space="preserve">
+    <value>Nou voye yon lyen bay {0}. Adrès ou ap chanje lè w louvri l.</value>
+  </data>
+  <data name="ChangeEmail_Until" xml:space="preserve">
+    <value>Jiska lè sa a, kontinye konekte ak adrès ou genyen kounye a. Lè l chanje, w ap dekonekte toupatou.</value>
+  </data>
+  <data name="ChangeEmail_Intro" xml:space="preserve">
+    <value>Adrès ou se {0}. N ap voye yon lyen bay nouvo a: adrès ou ap chanje lè w louvri l.</value>
+  </data>
+  <data name="ChangeEmail_New" xml:space="preserve">
+    <value>Nouvo adrès imèl</value>
+  </data>
+  <data name="ChangeEmail_TooSoon" xml:space="preserve">
+    <value>Ou te mande chanje adrès ou sa gen kèk minit. Sèvi ak lyen nou voye a, oswa eseye ankò nan kèk minit.</value>
+  </data>
+  <data name="ChangeEmail_Same" xml:space="preserve">
+    <value>Se adrès ou deja.</value>
+  </data>
+  <data name="ChangeEmail_Invalid" xml:space="preserve">
+    <value>Adrès imèl la pa valab.</value>
+  </data>
+  <data name="Logout_Title" xml:space="preserve">
+    <value>Dekoneksyon</value>
+  </data>
+  <data name="Logout_Question" xml:space="preserve">
+    <value>Dekonekte nan tout aplikasyon ki sèvi ak kont sa a sou aparèy sa a?</value>
+  </data>
+  <data name="Logout_Submit" xml:space="preserve">
+    <value>Dekonekte</value>
+  </data>
+  <data name="AccessDenied_Title" xml:space="preserve">
+    <value>Aksè refize</value>
+  </data>
+  <data name="AccessDenied_Text" xml:space="preserve">
+    <value>Kont ou pa gen aksè nan paj sa a.</value>
+  </data>
+  <data name="Error_Title" xml:space="preserve">
+    <value>Erè</value>
+  </data>
+  <data name="Error_Heading" xml:space="preserve">
+    <value>Gen yon pwoblèm</value>
+  </data>
+  <data name="Error_Text" xml:space="preserve">
+    <value>Nou pa t ka fini demann lan. Eseye ankò, oswa kontakte administratè ou ak referans sa a:</value>
+  </data>
+</root>

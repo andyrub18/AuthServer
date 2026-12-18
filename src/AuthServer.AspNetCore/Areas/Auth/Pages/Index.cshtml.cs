@@ -19,7 +19,7 @@ public sealed class IndexModel(UserManager<User> userManager, SessionService ses
 
     public string? DoneMessage => Done switch
     {
-        PasswordChanged => "Your password is changed. Every other browser, and the apps that stay signed in for you, were signed out.",
+        PasswordChanged => Resources.PageTexts.Account_PasswordChanged,
         _ => null,
     };
 

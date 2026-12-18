@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using AuthServer.AspNetCore.Identity;
+using AuthServer.AspNetCore.Localization;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Mvc;
@@ -20,6 +21,9 @@ public sealed class ChangePasswordModel(AuthServerSignInManager signInManager, A
     [BindProperty, FromForm]
     public InputModel Input { get; set; } = new();
 
+    /// <summary>The fewest characters a password has, for the hint.</summary>
+    public int RequiredLength => signInManager.UserManager.Options.Password.RequiredLength;
+
     public async Task<IActionResult> OnGetAsync() =>
         await signInManager.UserManager.GetUserAsync(User) is null ? Challenge(AuthServerDefaults.AuthenticationScheme) : Page();
 
@@ -34,21 +38,24 @@ public sealed class ChangePasswordModel(AuthServerSignInManager signInManager, A
 
         if (!string.Equals(Input.NewPassword, Input.ConfirmPassword, StringComparison.Ordinal))
         {
-            ModelState.AddModelError($"{nameof(Input)}.{nameof(InputModel.ConfirmPassword)}", "The new passwords don't match.");
+            ModelState.AddModelError($"{nameof(Input)}.{nameof(InputModel.ConfirmPassword)}", Resources.PageTexts.ChangePassword_Mismatch);
             return Page();
         }
 
         var check = await CurrentPassword.CheckAsync(signInManager, audit, user, Input.CurrentPassword, Action, target: null);
         if (!check.Succeeded)
         {
-            ModelState.AddModelError(string.Empty, check.IsLockedOut ? CurrentPassword.LockedOut : AccountService.WrongCurrentPassword);
+            ModelState.AddModelError(string.Empty, check.IsLockedOut ? Resources.PageTexts.Common_LockedOut : Resources.PageTexts.Common_WrongCurrentPassword);
             return Page();
         }
 
-        var changed = await accounts.ChangePasswordAsync(user, Input.CurrentPassword, Input.NewPassword, sessionId);
-        if (!changed.Succeeded)
+        // Identity's rules first, in the page's language: Core's messages are English. Core checks them again.
+        var refused = await Texts.CheckPasswordAsync(signInManager.UserManager, user, Input.NewPassword);
+        if (refused.Count == 0 && !(await accounts.ChangePasswordAsync(user, Input.CurrentPassword, Input.NewPassword, sessionId)).Succeeded)
+            refused = [Resources.PageTexts.Password_Rejected];
+        if (refused.Count > 0)
         {
-            foreach (var error in changed.Errors)
+            foreach (var error in refused)
                 ModelState.AddModelError($"{nameof(Input)}.{nameof(InputModel.NewPassword)}", error);
             return Page();
         }
@@ -60,19 +67,16 @@ public sealed class ChangePasswordModel(AuthServerSignInManager signInManager, A
 
     public sealed class InputModel
     {
-        [Required]
+        [Required(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Required))]
         [DataType(DataType.Password)]
-        [Display(Name = "Current password")]
         public string CurrentPassword { get; set; } = string.Empty;
 
-        [Required]
+        [Required(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Required))]
         [DataType(DataType.Password)]
-        [Display(Name = "New password")]
         public string NewPassword { get; set; } = string.Empty;
 
-        [Required]
+        [Required(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Required))]
         [DataType(DataType.Password)]
-        [Display(Name = "The new password again")]
         public string ConfirmPassword { get; set; } = string.Empty;
     }
 }

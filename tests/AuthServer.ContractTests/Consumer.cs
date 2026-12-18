@@ -22,6 +22,7 @@ public sealed partial class Consumer(ContractServer server)
     public const string AuditRead = "admin.audit.read";
     public const string ClientsManage = "admin.clients.manage";
     public const string TenantsManage = "admin.tenants.manage";
+    public const string TenantManage = "admin.tenant.manage";
 
     private const string AllScopes = $"{UsersManage} {AuditRead} {ClientsManage}";
 

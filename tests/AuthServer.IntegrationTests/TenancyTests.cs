@@ -1,10 +1,13 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using AuthServer.Core;
 using AuthServer.Core.Clients;
+using AuthServer.Core.Email;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
 using AuthServer.IntegrationTests.Infrastructure;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using OpenIddict.Abstractions;
@@ -298,6 +301,52 @@ public sealed class TenancyTests(AuthServerFactory factory)
     }
 
     [Fact]
+    public async Task A_new_tenant_s_first_invitation_is_written_in_that_tenant_s_name_not_the_operators()
+    {
+        using var operatorBrowser = factory.CreateBrowser();
+        await operatorBrowser.SignInAsync(factory.System, AuthServerFactory.AdminEmail, AuthServerFactory.AdminPassword);
+        var slug = $"t{Guid.NewGuid():N}"[..20];
+        var email = $"{TestData.Unique("first")}@example.test";
+        var displayName = TestData.Unique("Named tenant");
+
+        await operatorBrowser.SubmitFormAsync(factory.System.Url("Auth/Admin/Tenants/Create"),
+            ("Input.Slug", slug), ("Input.DisplayName", displayName), ("Input.SignUp", nameof(SignUpMode.Closed)),
+            ("Input.AdministratorEmail", email), ("Input.AdministratorFirstName", "Grace"));
+
+        var invitation = Assert.Single(factory.Emails.SentTo(email));
+        Assert.Contains($"at {displayName}.", invitation.TextBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("Operators", invitation.TextBody, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_new_tenant_s_first_invitation_goes_through_a_sender_that_sees_that_tenant()
+    {
+        // An embedding app's sender may choose its mail settings by the tenant: it's scoped, and reads the tenant of its scope.
+        var seen = new ConcurrentQueue<(string To, string? Tenant)>();
+        await using var server = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddScoped<IEmailSender>(provider => new TenantNotingSender(provider.GetRequiredService<ITenantContext>(), seen))));
+        using var operatorBrowser = AuthServerFactory.CreateBrowser(server);
+        await operatorBrowser.SignInAsync(factory.System, AuthServerFactory.AdminEmail, AuthServerFactory.AdminPassword);
+        var slug = $"t{Guid.NewGuid():N}"[..20];
+        var email = $"{TestData.Unique("first")}@example.test";
+
+        await operatorBrowser.SubmitFormAsync(factory.System.Url("Auth/Admin/Tenants/Create"),
+            ("Input.Slug", slug), ("Input.DisplayName", "Noted tenant"), ("Input.SignUp", nameof(SignUpMode.Closed)),
+            ("Input.AdministratorEmail", email), ("Input.AdministratorFirstName", "Grace"));
+
+        Assert.Equal(slug, Assert.Single(seen, sent => sent.To == email).Tenant);
+    }
+
+    private sealed class TenantNotingSender(ITenantContext tenantContext, ConcurrentQueue<(string To, string? Tenant)> seen) : IEmailSender
+    {
+        public Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
+        {
+            seen.Enqueue((message.To, tenantContext.Current?.Slug));
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
     public async Task A_tenant_administrator_sees_only_their_tenant_s_clients_and_users()
     {
         var other = await factory.CreateTenantAsync();
@@ -355,7 +404,7 @@ public sealed class TenancyTests(AuthServerFactory factory)
         var email = $"{TestData.Unique("new")}@example.test";
         await browser.SubmitFormAsync(factory.Tenant.Url("Auth/Account/Register"),
             ("Input.FirstName", "Grace"), ("Input.LastName", "Hopper"), ("Input.Email", email), ("Input.Password", TestData.Password));
-        var link = Oidc.PathOf(new Uri(factory.Emails.LastSentTo(email)!.TextBody.Split(Environment.NewLine)[^1]));
+        var link = factory.LinkSentTo(email);
         Assert.StartsWith(factory.Tenant.Url("Auth/Account/Action?token="), link);
         var replayedLink = TenantRoot(other) + link[TenantRoot(factory.Tenant).Length..];
 

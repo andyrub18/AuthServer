@@ -56,6 +56,8 @@ public sealed class DatabaseIsolationTests(AuthServerFactory factory)
         Assert.Contains("users", tenantTables);
         Assert.Contains("openiddict_tokens", tenantTables);
         Assert.Contains("signing_keys", tenantTables);
+        Assert.Contains("tenant_logos", tenantTables);
+        Assert.Contains("email_templates", tenantTables);
     }
 
     [Fact]
