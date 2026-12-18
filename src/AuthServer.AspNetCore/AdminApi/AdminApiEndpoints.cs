@@ -271,23 +271,20 @@ internal static partial class AdminApiEndpoints
         if (user.DisabledAt is not null)
             return AdminApiResults.Problem(StatusCodes.Status409Conflict, "user.disabled", "The user is disabled: enable them first.");
 
-        try
-        {
-            await ActionEmail.SendAsync(
-                user,
-                tenantContext.Current!,
-                purpose,
-                new ActionLinkOptions(body.ClientId, body.RedirectUri, lifetime),
-                actionTokens,
-                emailSender,
-                context.Request,
-                cancellationToken);
-        }
-        catch (EmailNotSentException)
+        var sent = await ActionEmail.SendAsync(
+            user,
+            tenantContext.Current!,
+            purpose,
+            new ActionLinkOptions(body.ClientId, body.RedirectUri, lifetime),
+            actionTokens,
+            emailSender,
+            context.Request,
+            cancellationToken);
+        if (!sent.Succeeded)
         {
             // Logged by the user's id (ADR-0013); this adds who asked. Calling again issues a new link and tries again.
             AdminApiLog.ActionEmailNotSent(Logger(context), Caller(context), purpose, user.Id);
-            return AdminApiResults.Problem(StatusCodes.Status503ServiceUnavailable, "email.not_sent", "The email couldn't be sent. Try again later.");
+            return AdminApiResults.Problem(StatusCodes.Status503ServiceUnavailable, ActionEmail.NotSent);
         }
 
         AdminApiLog.ActionEmailSent(Logger(context), Caller(context), purpose, user.Id);

@@ -1,6 +1,6 @@
 # ADR-0013: When an emailed link can't be sent
 
-- **Status:** Accepted, amended by ADR-0014
+- **Status:** Accepted, amended by ADR-0014 and ADR-0015
 - **Date:** 2026-12-15
 - **Deciders:** Project owner
 - **Related:** [ADR-0003](0003-stored-action-tokens.md) (emailed links), [ADR-0004](0004-admin-api-and-service-clients.md) (the

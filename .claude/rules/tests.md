@@ -34,9 +34,10 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
   events in memory.
 - Emails that fail: `factory.Emails.Refuse(address)` makes every send to that address throw, with the address in the message, as
   a mail server's answer would, or the exception given (a `TaskCanceledException` for a timeout); use an address no other test
-  sends to. `factory.Emails.Hold(address)` keeps an email back until the test releases it. Console actions on another
-  administrator, and inviting an administrator, post `YourPassword` (ADR-0011, ADR-0012; `AdministratorPasswordTests` covers
-  the refusals).
+  sends to. Every caller of `ActionEmail.SendAsync` and `SendEmailChangeAsync` has such a test, checking its answer: the
+  compiler can't make a caller read the result they return (ADR-0015). `factory.Emails.Hold(address)` keeps an email back
+  until the test releases it. Console actions on another administrator, and inviting an administrator, post `YourPassword`
+  (ADR-0011, ADR-0012; `AdministratorPasswordTests` covers the refusals).
 - Emails sent in the background (forgot password, ADR-0014) arrive after the page answers: wait with
   `factory.Emails.WaitForAsync(address, count)`, read the link with `TestData.LinkIn(message)`, and check that something didn't
   happen only after something later did. A user's stored links, with their purpose and pending address, come from

@@ -67,20 +67,19 @@ public sealed class ChangeEmailModel(
             return Page();
         }
 
-        try
-        {
-            var sent = await ActionEmail.SendEmailChangeAsync(user, Input.NewEmail, tenantContext.Current!, actionTokens, emailSender, Request, cancellationToken);
-            if (!sent.Succeeded)
-            {
-                foreach (var error in sent.Errors)
-                    ModelState.AddModelError($"{nameof(Input)}.{nameof(InputModel.NewEmail)}", error);
-                return Page();
-            }
-        }
-        catch (EmailNotSentException)
+        var sent = await ActionEmail.SendEmailChangeAsync(user, Input.NewEmail, tenantContext.Current!, actionTokens, emailSender, Request, cancellationToken);
+        if (sent.Code == ActionEmail.NotSent.Code)
         {
             // Logged by the user's id (ADR-0013); the link was deleted.
             ModelState.AddModelError(string.Empty, "The email couldn't be sent: try again later.");
+            return Page();
+        }
+
+        if (!sent.Succeeded)
+        {
+            // A refused address: malformed, or the user's own.
+            foreach (var error in sent.Errors)
+                ModelState.AddModelError($"{nameof(Input)}.{nameof(InputModel.NewEmail)}", error);
             return Page();
         }
 

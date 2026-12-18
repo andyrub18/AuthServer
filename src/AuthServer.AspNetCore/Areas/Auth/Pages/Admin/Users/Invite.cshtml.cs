@@ -55,12 +55,9 @@ public sealed class InviteModel(
             return Page();
         }
 
-        try
-        {
-            await ActionEmail.SendAsync(
-                created.Value!, tenantContext.Current!, ActionPurpose.Invitation, options: null, actionTokens, emailSender, Request, cancellationToken);
-        }
-        catch (EmailNotSentException)
+        var sent = await ActionEmail.SendAsync(
+            created.Value!, tenantContext.Current!, ActionPurpose.Invitation, options: null, actionTokens, emailSender, Request, cancellationToken);
+        if (!sent.Succeeded)
         {
             // Logged by the user's id (ADR-0013). The user stays: inviting again would find the address taken.
             NotSentTo = created.Value!.Id;

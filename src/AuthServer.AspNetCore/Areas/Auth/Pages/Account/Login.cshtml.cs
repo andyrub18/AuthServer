@@ -69,16 +69,11 @@ public sealed class LoginModel(
 
         // The password proved who this is: the link is the user's own doing (ADR-0006).
         audit.Identify(AuditActor.User(user.Id));
-        try
-        {
-            await ActionEmail.SendAsync(
-                user, tenantContext.Current!, ActionPurpose.EmailVerification, options: null, actionTokens, emailSender, Request, cancellationToken);
-            return $"{ConfirmFirst} We've sent you a new link.";
-        }
-        catch (EmailNotSentException)
-        {
-            return $"{ConfirmFirst} We couldn't send a new link: try again in a few minutes.";
-        }
+        var sent = await ActionEmail.SendAsync(
+            user, tenantContext.Current!, ActionPurpose.EmailVerification, options: null, actionTokens, emailSender, Request, cancellationToken);
+        return sent.Succeeded
+            ? $"{ConfirmFirst} We've sent you a new link."
+            : $"{ConfirmFirst} We couldn't send a new link: try again in a few minutes.";
     }
 
     public sealed class InputModel
