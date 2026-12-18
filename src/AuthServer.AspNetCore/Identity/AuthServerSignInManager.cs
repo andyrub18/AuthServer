@@ -56,7 +56,9 @@ public sealed class AuthServerSignInManager : SignInManager<User>
 
     /// <summary>
     /// Identity's sign-in with a password, recording why it failed. Identity refuses a disabled or unconfirmed account before it
-    /// checks the password, so those reasons don't say whether the password was right.
+    /// looks at the lockout or the password. For an unconfirmed account this then does both, as Identity does for the others, so
+    /// guesses count toward the lockout: <c>NotAllowed</c> for an account that isn't disabled means the password was right.
+    /// A disabled account's reason doesn't say whether it was.
     /// </summary>
     public override async Task<IdentitySignInResult> PasswordSignInAsync(User user, string password, bool isPersistent, bool lockoutOnFailure)
     {
@@ -66,6 +68,9 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         var result = await base.PasswordSignInAsync(user, password, isPersistent, lockoutOnFailure);
         if (result.Succeeded || result.RequiresTwoFactor)
             return result;
+
+        if (result.IsNotAllowed && user.DisabledAt is null && !await UserManager.IsEmailConfirmedAsync(user))
+            result = await CheckUnconfirmedAsync(user, password, wasLockedOut, lockoutOnFailure);
 
         var reason = result switch
         {
@@ -82,6 +87,32 @@ public sealed class AuthServerSignInManager : SignInManager<User>
             await _audit.RecordAsync(new AuditRecord(AuditActions.UserLockedOut, subject, Actor: AuditActor.Anonymous));
 
         return result;
+    }
+
+    // Identity's CheckPasswordSignInAsync after its pre-sign-in check, for an account refused only for its unconfirmed address:
+    // the lockout first, then the password, counting a wrong one. It still never signs the account in. As in Identity, a count
+    // that couldn't be saved (a concurrent attempt changed the user) answers Failed: a lost race confirms no password.
+    private async Task<IdentitySignInResult> CheckUnconfirmedAsync(User user, string password, bool lockedOut, bool lockoutOnFailure)
+    {
+        if (lockedOut)
+            return IdentitySignInResult.LockedOut;
+
+        if (await UserManager.CheckPasswordAsync(user, password))
+        {
+            return (await UserManager.ResetAccessFailedCountAsync(user)).Succeeded
+                ? IdentitySignInResult.NotAllowed
+                : IdentitySignInResult.Failed;
+        }
+
+        if (lockoutOnFailure && UserManager.SupportsUserLockout)
+        {
+            if (!(await UserManager.AccessFailedAsync(user)).Succeeded)
+                return IdentitySignInResult.Failed;
+            if (await UserManager.IsLockedOutAsync(user))
+                return IdentitySignInResult.LockedOut;
+        }
+
+        return IdentitySignInResult.Failed;
     }
 
     /// <summary>Whether the user may sign in now: not disabled, email confirmed and not locked out.</summary>

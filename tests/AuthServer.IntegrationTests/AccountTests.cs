@@ -67,6 +67,38 @@ public sealed class AccountTests(AuthServerFactory factory)
     }
 
     [Fact]
+    public async Task Repeated_wrong_passwords_lock_an_unconfirmed_account()
+    {
+        var user = await factory.CreateUserAsync(factory.Tenant, emailConfirmed: false);
+        using var browser = factory.CreateBrowser();
+
+        for (var attempt = 0; attempt < 4; attempt++)
+            Assert.Contains("Invalid email or password.", await ReadAsync(await SignInAsync(browser, user.Email!, "Wrong-Passw0rd")));
+        // The fifth locks the account, as for any account.
+        Assert.Contains("Too many failed attempts", await ReadAsync(await SignInAsync(browser, user.Email!, "Wrong-Passw0rd")));
+
+        // The right password, while the account is locked, doesn't say the address needs confirming.
+        var withRightPassword = await ReadAsync(await SignInAsync(browser, user.Email!, TestData.Password));
+
+        Assert.Contains("Too many failed attempts", withRightPassword);
+        Assert.DoesNotContain("Confirm your email address", withRightPassword);
+    }
+
+    [Fact]
+    public async Task The_right_password_resets_an_unconfirmed_accounts_failed_attempts()
+    {
+        var user = await factory.CreateUserAsync(factory.Tenant, emailConfirmed: false);
+        using var browser = factory.CreateBrowser();
+
+        for (var round = 0; round < 2; round++)
+        {
+            for (var attempt = 0; attempt < 4; attempt++)
+                await SignInAsync(browser, user.Email!, "Wrong-Passw0rd");
+            Assert.Contains("Confirm your email address", await ReadAsync(await SignInAsync(browser, user.Email!, TestData.Password)));
+        }
+    }
+
+    [Fact]
     public async Task Sign_in_never_redirects_outside_the_server()
     {
         var user = await factory.CreateUserAsync(factory.Tenant);
