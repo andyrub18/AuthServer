@@ -43,6 +43,11 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
   happen only after something later did. A user's stored links, with their purpose and pending address, come from
   `factory.LinksOfAsync(tenant, userId)`; `TestData.EventuallyAsync(condition)` waits up to 10 seconds for a background effect,
   such as a link deleted after its email failed.
+- Languages and branding (ADR-0016): a test that changes a tenant's languages, look or templates makes a tenant of its own
+  (`CreateTenantWithLanguagesAsync`, `ConfigureTenantAsync`, `SetLogoAsync` with `TestData.Png()`): other tests read
+  `factory.Tenant`'s pages and emails. A page's language is its `<html lang>`. Razor encodes apostrophes (`&#x27;`) and
+  non-ASCII characters, so assert on the encoded text. `TestData.LinkIn` and `UrlIn` find the one URL in an email's text,
+  wherever its template puts it. Console uploads go through `TestBrowser.PostFileWithTokenFromAsync`.
 - Erased users (ADR-0007): read the wiped row past the filter that hides it with
   `db.Users.IgnoreQueryFilters([AuthServerDbContext.ErasedUsersFilter])`, which keeps the tenant filter.
 - Personal data in logs: `factory.Logs` captures every log entry. Check that a test user's email address never appears in it.
@@ -77,6 +82,9 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
 - A test must also pass against a remote server: no emails read, no logs, no database, no clock assumptions. Tenants tests need the
   operators' client and skip without it (`Assert.SkipUnless`).
 - A behavior the suite checks also has an integration test, which can look past the API (events, rows, logs).
+- The suite's tenant is shared, and its settings are the tenant's own: a test that changes them (`/tenant`, its logo, a
+  template) puts back what was there, and those tests stay in one class (`TenantSettingsContractTests`), so they run one after
+  another.
 
 ## Names
 

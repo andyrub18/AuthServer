@@ -4,6 +4,7 @@ using AuthServer.AspNetCore;
 using AuthServer.AspNetCore.AdminApi;
 using AuthServer.AspNetCore.Audit;
 using AuthServer.AspNetCore.Identity;
+using AuthServer.AspNetCore.Localization;
 using AuthServer.AspNetCore.Protocol;
 using AuthServer.AspNetCore.Tenancy;
 using AuthServer.Core.ActionTokens;
@@ -112,7 +113,11 @@ public static class AuthServerServiceCollectionExtensions
                 .RequireAuthenticatedUser()
                 .RequireAssertion(context => context.User.HasScope(AdminScopes.TenantsManage)
                     && context.Resource is HttpContext http
-                    && http.RequestServices.GetRequiredService<ITenantContext>().Current?.IsSystem == true));
+                    && http.RequestServices.GetRequiredService<ITenantContext>().Current?.IsSystem == true))
+            .AddPolicy(AuthServerDefaults.AdminTenantManagePolicy, policy => policy
+                .AddAuthenticationSchemes(AuthServerDefaults.AdminApiAuthenticationScheme)
+                .RequireAuthenticatedUser()
+                .RequireAssertion(context => context.User.HasScope(AdminScopes.TenantManage)));
 
         services.AddRazorPages(pages =>
         {
@@ -125,6 +130,13 @@ public static class AuthServerServiceCollectionExtensions
             // Every page of the area needs a tenant, except the error page. All of them are the server's (TenantEndpointMatcherPolicy).
             pages.Conventions.AddAreaFolderApplicationModelConvention(AuthServerDefaults.Area, "/", page =>
             {
+                // The page's language, before model binding (ADR-0016): the user pages speak the tenant's languages, the console
+                // English, and the error page reads nothing stored, since its error may be the database's. The logo has no text.
+                if (page.ViewEnginePath.StartsWith("/Admin/", StringComparison.Ordinal))
+                    page.Filters.Add(new PageLanguage.EnglishFilter());
+                else if (!page.ViewEnginePath.StartsWith("/Branding/", StringComparison.Ordinal))
+                    page.Filters.Add(new PageLanguage.Filter(fromRequestOnly: page.ViewEnginePath == "/Error"));
+
                 if (page.ViewEnginePath == "/Error")
                 {
                     page.EndpointMetadata.Add(TenantEndpointMetadata.AlsoOutsideTenants);
@@ -142,6 +154,11 @@ public static class AuthServerServiceCollectionExtensions
         services.TryAddScoped<ClientService>();
         services.TryAddScoped<ScopeService>();
         services.TryAddScoped<TenantService>();
+        services.TryAddScoped<TenantSettingsService>();
+        services.TryAddScoped<EmailTemplateService>();
+        services.TryAddScoped<EmailComposer>();
+        services.TryAddScoped<ITenantPublicUrls, HttpTenantPublicUrls>();
+        services.TryAddScoped<TenantLook>();
         services.TryAddScoped<SessionService>();
         services.TryAddScoped<ActionTokenService>();
         services.TryAddScoped<UserAdminService>();
@@ -299,7 +316,9 @@ public static class AuthServerServiceCollectionExtensions
                     .AddEventHandler(AuthorizedParty.RevocationPresenter.Descriptor)
                     .AddEventHandler(RevokeRefreshTokenGrant.RevokeAuthorization.Descriptor)
                     .AddEventHandler(RevokeRefreshTokenGrant.RevokeTokens.Descriptor)
-                    .AddEventHandler(AuditRevocation.Descriptor);
+                    .AddEventHandler(AuditRevocation.Descriptor)
+                    // The tenant's languages in its discovery document (ADR-0016).
+                    .AddEventHandler(UiLocalesSupported.Descriptor);
 
                 // Client credentials for service clients only: their own permissions allow it, and no other client's do.
                 server.AllowAuthorizationCodeFlow()

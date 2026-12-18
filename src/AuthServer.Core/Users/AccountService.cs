@@ -42,4 +42,32 @@ public sealed class AccountService(UserManager<User> userManager, SessionService
         await audit.RecordAsync(new AuditRecord(AuditActions.UserPasswordChanged, AuditSubject.User(user.Id)));
         return AdminResult.Success();
     }
+
+    /// <summary>
+    /// Saves the language the user picked on a page (ADR-0016), which their emails then use. Records <c>user.updated</c> with
+    /// <c>fields</c> <c>language</c>, the user as its actor; nothing when it's already theirs. The caller checks that the tenant
+    /// enables it.
+    /// </summary>
+    public async Task<AdminResult> SetLanguageAsync(User user, string language)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentException.ThrowIfNullOrEmpty(language);
+        if (string.Equals(user.Language, language, StringComparison.Ordinal))
+            return AdminResult.Success();
+
+        var previous = user.Language;
+        user.Language = language;
+        var result = await userManager.UpdateAsync(user);
+        if (!result.Succeeded)
+        {
+            // The user stays tracked: put it back, so no later save in this scope writes the refused value.
+            user.Language = previous;
+            return AdminResult.Failure("The language couldn't be saved.");
+        }
+
+        audit.Identify(AuditActor.User(user.Id));
+        await audit.RecordAsync(new AuditRecord(AuditActions.UserUpdated, AuditSubject.User(user.Id),
+            Data: new Dictionary<string, string> { ["fields"] = "language" }));
+        return AdminResult.Success();
+    }
 }

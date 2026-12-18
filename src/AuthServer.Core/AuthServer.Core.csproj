@@ -11,4 +11,19 @@
     <InternalsVisibleTo Include="AuthServer.Tests" />
   </ItemGroup>
 
+  <!-- The emails' default texts (ADR-0016). English is the neutral language, in the main assembly. -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Resources.NeutralResourcesLanguageAttribute">
+      <_Parameter1>en</_Parameter1>
+    </AssemblyAttribute>
+    <EmbeddedResource Update="Resources\EmailTexts.resx" StronglyTypedLanguage="CSharp" StronglyTypedNamespace="AuthServer.Core.Resources"
+                      StronglyTypedClassName="EmailTexts" StronglyTypedFileName="$(IntermediateOutputPath)EmailTexts.Designer.cs" />
+    <!-- MSBuild doesn't know ht as a culture: without these, it builds no Creole satellite assembly, and Creole falls back to English. -->
+    <EmbeddedResource Update="Resources\EmailTexts.ht.resx" WithCulture="true" Culture="ht"
+                      LogicalName="AuthServer.Core.Resources.EmailTexts.ht.resources" />
+    <!-- Projects that reference this one copy satellite assemblies only for the cultures MSBuild knows, which ht isn't: name it. -->
+    <None Include="$(IntermediateOutputPath)ht\$(AssemblyName).resources.dll" Link="ht\$(AssemblyName).resources.dll" Visible="false"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="invitation_subject" xml:space="preserve">
+    <value>Configurez votre compte</value>
+  </data>
+  <data name="invitation_body" xml:space="preserve">
+    <value>Un compte a été créé pour vous chez {{tenant}}. Configurez-le en choisissant un mot de passe, grâce à ce lien :
+
+{{link}}
+
+Le lien est valable pendant {{expires}}.</value>
+  </data>
+  <data name="email_verification_subject" xml:space="preserve">
+    <value>Confirmez votre adresse e-mail</value>
+  </data>
+  <data name="email_verification_body" xml:space="preserve">
+    <value>Confirmez l'adresse e-mail de votre compte chez {{tenant}} grâce à ce lien :
+
+{{link}}
+
+Le lien est valable pendant {{expires}}. Si vous n'avez pas de compte chez {{tenant}}, ignorez cet e-mail.</value>
+  </data>
+  <data name="password_reset_subject" xml:space="preserve">
+    <value>Choisissez un nouveau mot de passe</value>
+  </data>
+  <data name="password_reset_body" xml:space="preserve">
+    <value>Choisissez un nouveau mot de passe pour votre compte chez {{tenant}} grâce à ce lien :
+
+{{link}}
+
+Le lien est valable pendant {{expires}}. Si vous ne vous attendiez pas à cet e-mail, ignorez-le.</value>
+  </data>
+  <data name="password_reset_requested_subject" xml:space="preserve">
+    <value>Choisissez un nouveau mot de passe</value>
+  </data>
+  <data name="password_reset_requested_body" xml:space="preserve">
+    <value>Quelqu'un a demandé un nouveau mot de passe pour votre compte chez {{tenant}}. Choisissez-le grâce à ce lien :
+
+{{link}}
+
+Le lien est valable pendant {{expires}}. Si ce n'était pas vous, ignorez cet e-mail : votre mot de passe ne change pas.</value>
+  </data>
+  <data name="account_setup_requested_subject" xml:space="preserve">
+    <value>Choisissez un mot de passe</value>
+  </data>
+  <data name="account_setup_requested_body" xml:space="preserve">
+    <value>Quelqu'un a demandé à choisir un mot de passe pour votre compte chez {{tenant}}. Choisissez-le grâce à ce lien, qui confirme aussi cette adresse e-mail :
+
+{{link}}
+
+Le lien est valable pendant {{expires}}. Si ce n'était pas vous, ignorez cet e-mail.</value>
+  </data>
+  <data name="email_change_subject" xml:space="preserve">
+    <value>Confirmez votre nouvelle adresse e-mail</value>
+  </data>
+  <data name="email_change_body" xml:space="preserve">
+    <value>Quelqu'un a demandé que cette adresse devienne celle de son compte chez {{tenant}}. Confirmez-la grâce à ce lien :
+
+{{link}}
+
+Le lien est valable pendant {{expires}}. Si ce n'était pas vous, ignorez cet e-mail : rien ne change.</value>
+  </data>
+  <data name="email_changed_subject" xml:space="preserve">
+    <value>Votre adresse e-mail a été modifiée</value>
+  </data>
+  <data name="email_changed_body" xml:space="preserve">
+    <value>L'adresse e-mail de votre compte chez {{tenant}} a été modifiée le {{changed_at}}. Cette adresse ne permet plus de vous connecter à ce compte.
+
+Si vous ne vous y attendiez pas, contactez la personne qui gère votre compte chez {{tenant}}.</value>
+  </data>
+  <data name="duration_minutes_one" xml:space="preserve">
+    <value>{0} minute</value>
+  </data>
+  <data name="duration_minutes_other" xml:space="preserve">
+    <value>{0} minutes</value>
+  </data>
+  <data name="duration_hours_one" xml:space="preserve">
+    <value>{0} heure</value>
+  </data>
+  <data name="duration_hours_other" xml:space="preserve">
+    <value>{0} heures</value>
+  </data>
+  <data name="duration_days_one" xml:space="preserve">
+    <value>{0} jour</value>
+  </data>
+  <data name="duration_days_other" xml:space="preserve">
+    <value>{0} jours</value>
+  </data>
+</root>

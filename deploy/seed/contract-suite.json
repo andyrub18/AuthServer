@@ -11,7 +11,7 @@
           "displayName": "Contract suite",
           "type": "service",
           "secret": "${AUTHSERVER_CONTRACT_CLIENT_SECRET}",
-          "scopes": ["admin.users.manage", "admin.audit.read", "admin.clients.manage"]
+          "scopes": ["admin.users.manage", "admin.audit.read", "admin.clients.manage", "admin.tenant.manage"]
         }
       ]
     },

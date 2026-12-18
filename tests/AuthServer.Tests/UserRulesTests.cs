@@ -88,13 +88,4 @@ public sealed class UserRulesTests
 
         Assert.Equal(purpose, ForgotPasswordModel.LinkFor(user));
     }
-
-    [Theory]
-    [InlineData(60, "1 hour")]
-    [InlineData(180, "3 hours")]
-    [InlineData(30, "30 minutes")]
-    [InlineData(90, "90 minutes")]
-    [InlineData(1, "1 minute")]
-    public void Forgot_password_says_how_long_its_link_works(int minutes, string words) =>
-        Assert.Equal(words, ForgotPasswordModel.Describe(TimeSpan.FromMinutes(minutes)));
 }

@@ -1,4 +1,3 @@
-using System.Text.Encodings.Web;
 using AuthServer.AspNetCore.Tenancy;
 using AuthServer.Core;
 using AuthServer.Core.ActionTokens;
@@ -26,8 +25,10 @@ internal static partial class ActionEmail
 
     /// <summary>
     /// Issues a link for the user and emails it. The link opens in <paramref name="tenant"/>, at the configured public origin, or
-    /// else through this request's scheme and host.
-    /// The user's earlier unused links with the same purpose stop working. If the email can't be sent, this deletes the new link,
+    /// else through this request's scheme and host. <paramref name="actionTokens"/> and <paramref name="emailComposer"/> come from
+    /// a scope of that tenant: the email is in its look, from its templates (ADR-0016), even when the request is another tenant's.
+    /// A composer of another tenant is a bug: it throws before any link is issued. The user's earlier unused links with the same
+    /// purpose stop working. If the email can't be sent, this deletes the new link,
     /// logs the failure by the user's id and returns <see cref="NotSent"/> (ADR-0013, ADR-0014, ADR-0015).
     /// </summary>
     public static async Task<AdminResult> SendAsync(
@@ -36,16 +37,22 @@ internal static partial class ActionEmail
         ActionPurpose purpose,
         ActionLinkOptions? options,
         ActionTokenService actionTokens,
+        EmailComposer emailComposer,
         IEmailSender emailSender,
         HttpRequest request,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(tenant);
-        var to = user.Email ?? throw new InvalidOperationException("The user has no email address.");
+        ArgumentNullException.ThrowIfNull(emailComposer);
+
+        // Whatever can fail before the link is issued, since issuing it ends the user's earlier one.
+        EnsureComposesFor(tenant, emailComposer);
+        var (message, recipient, lifetime) = (MessageFor(purpose), EmailRecipient.For(user), actionTokens.LifetimeOf(purpose, options));
+
         var secret = await actionTokens.IssueAsync(user, purpose, options, cancellationToken);
-        var message = Compose(to, secret, Describe(purpose, tenant.DisplayName), tenant, request);
-        return await DeliverAsync(message, purpose, user.Id, secret, actionTokens, emailSender, request, cancellationToken);
+        var email = await ComposeAsync(message, recipient, secret, lifetime, tenant, actionTokens, emailComposer, request, cancellationToken);
+        return await DeliverAsync(email, purpose, user.Id, secret, actionTokens, emailSender, request, cancellationToken);
     }
 
     /// <summary>
@@ -58,24 +65,30 @@ internal static partial class ActionEmail
         string? newEmail,
         CurrentTenant tenant,
         ActionTokenService actionTokens,
+        EmailComposer emailComposer,
         IEmailSender emailSender,
         HttpRequest request,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(tenant);
+        ArgumentNullException.ThrowIfNull(emailComposer);
+
+        EnsureComposesFor(tenant, emailComposer);
         var issued = await actionTokens.IssueEmailChangeAsync(user, newEmail, cancellationToken);
         if (!issued.Succeeded)
             return new AdminResult(issued.Errors) { Code = issued.Code };
 
-        var message = Compose(newEmail!.Trim(), issued.Value!, DescribeEmailChange(tenant.DisplayName), tenant, request);
+        var message = await ComposeAsync(EmailMessages.EmailChange, EmailRecipient.For(user, newEmail!.Trim()), issued.Value!,
+            actionTokens.LifetimeOf(ActionPurpose.EmailChange), tenant, actionTokens, emailComposer, request, cancellationToken);
         return await DeliverAsync(message, ActionPurpose.EmailChange, user.Id, issued.Value!, actionTokens, emailSender, request, cancellationToken);
     }
 
     /// <summary>
     /// "Forgot password" (ADR-0014): issues the link in this request, with the reset's lifetime whatever its purpose, and hands its
-    /// email to the background sender, so the answer's time doesn't depend on the mail server. A full queue deletes the link and
-    /// logs it by the user's id. Never throws for a mail failure: the page's answer mustn't change.
+    /// email to the background sender, which composes it in the tenant's scope and sends it, so the answer's time doesn't depend
+    /// on the mail server or on the email's templates. A full queue deletes the link and logs it by the user's id. Never throws for
+    /// a mail failure: the page's answer mustn't change.
     /// </summary>
     public static async Task QueueRequestedAsync(
         User user,
@@ -87,31 +100,47 @@ internal static partial class ActionEmail
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(tenant);
-        var to = user.Email ?? throw new InvalidOperationException("The user has no email address.");
         var queue = request.HttpContext.RequestServices.GetRequiredService<LinkEmailQueue>();
         var lifetime = request.HttpContext.RequestServices.GetRequiredService<IOptions<ActionTokenSettings>>().Value.PasswordResetLifetime;
         var secret = await actionTokens.IssueAsync(user, purpose, new ActionLinkOptions(Lifetime: lifetime), cancellationToken);
-        var message = Compose(to, secret, DescribeRequested(purpose, tenant.DisplayName), tenant, request);
 
-        if (!queue.TryEnqueue(new QueuedLinkEmail(tenant, user.Id, purpose, secret, message)))
+        var email = new QueuedLinkEmail(tenant, user.Id, purpose, secret, RequestedMessageFor(purpose), EmailRecipient.For(user),
+            LinkFor(secret, tenant, request), lifetime);
+        if (!queue.TryEnqueue(email))
         {
             await actionTokens.DiscardAsync(secret, CancellationToken.None);
             LinkNotQueued(LoggerOf(request), purpose, user.Id);
         }
     }
 
+    // A link and its email never cross tenants: the email is composed in the link's own tenant, in its look (ADR-0016).
+    private static void EnsureComposesFor(CurrentTenant tenant, EmailComposer emailComposer)
+    {
+        if (emailComposer.TenantId != tenant.Id)
+            throw new InvalidOperationException($"The email of a link in tenant {tenant.Id} would be composed in another tenant.");
+    }
+
+    // The email is in the recipient's language. A link whose email couldn't be composed is deleted, since nobody holds its secret.
+    private static async Task<EmailMessage> ComposeAsync(
+        string message, EmailRecipient recipient, string secret, TimeSpan lifetime, CurrentTenant tenant, ActionTokenService actionTokens,
+        EmailComposer emailComposer, HttpRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await emailComposer.ComposeAsync(message, recipient, LinkFor(secret, tenant, request), lifetime, cancellationToken: cancellationToken);
+        }
+        catch
+        {
+            await actionTokens.DiscardAsync(secret, CancellationToken.None);
+            throw;
+        }
+    }
+
     // The secret goes only into the link: never into a log, an exception or a redirect.
-    private static EmailMessage Compose(string to, string secret, (string Subject, string Text) texts, CurrentTenant tenant, HttpRequest request)
+    private static string LinkFor(string secret, CurrentTenant tenant, HttpRequest request)
     {
         var publicOrigin = request.HttpContext.RequestServices.GetRequiredService<IOptions<AuthServerOptions>>().Value.PublicOrigin;
-        var link = TenantPaths.PublicRoot(request, tenant.Slug, publicOrigin) + ActionPath + "?token=" + Uri.EscapeDataString(secret);
-        var (subject, text) = texts;
-
-        return new EmailMessage(
-            to,
-            subject,
-            HtmlBody: $"<p>{HtmlEncoder.Default.Encode(text)}</p><p><a href=\"{HtmlEncoder.Default.Encode(link)}\">{HtmlEncoder.Default.Encode(subject)}</a></p>",
-            TextBody: $"{text}{Environment.NewLine}{link}");
+        return TenantPaths.PublicRoot(request, tenant.Slug, publicOrigin) + ActionPath + "?token=" + Uri.EscapeDataString(secret);
     }
 
     private static async Task<AdminResult> DeliverAsync(
@@ -155,35 +184,19 @@ internal static partial class ActionEmail
     private static partial void LinkNotQueued(ILogger logger, ActionPurpose purpose, Guid userId);
 
     // Links that administrators, clients and registration send.
-    private static (string Subject, string Text) Describe(ActionPurpose purpose, string tenantName) => purpose switch
+    private static string MessageFor(ActionPurpose purpose) => purpose switch
     {
-        // Anyone can register with an address they don't hold: its owner is told what to do with a link they didn't ask for.
-        ActionPurpose.EmailVerification => (
-            "Confirm your email address",
-            $"Confirm your email address for your account at {tenantName} through this link. If you have no account there, ignore this email:"),
-        ActionPurpose.Invitation => (
-            "Set up your account",
-            $"An account was created for you at {tenantName}. Set it up by choosing a password, through this link:"),
-        ActionPurpose.PasswordReset => (
-            "Set a new password",
-            $"Choose a new password for your account at {tenantName} through this link. If you didn't expect this email, ignore it:"),
+        ActionPurpose.EmailVerification => EmailMessages.EmailVerification,
+        ActionPurpose.Invitation => EmailMessages.Invitation,
+        ActionPurpose.PasswordReset => EmailMessages.PasswordReset,
         _ => throw new ArgumentOutOfRangeException(nameof(purpose)),
     };
 
-    // Links that someone asked for with "forgot password": whoever asked may not be the account's owner.
-    private static (string Subject, string Text) DescribeRequested(ActionPurpose purpose, string tenantName) => purpose switch
+    // Links that someone asked for with "forgot password": whoever asked may not be the account's owner, which their texts say.
+    private static string RequestedMessageFor(ActionPurpose purpose) => purpose switch
     {
-        ActionPurpose.PasswordReset => (
-            "Set a new password",
-            $"Someone asked to set a new password for your account at {tenantName}. Choose one through this link. If it wasn't you, ignore this email: your password stays as it is."),
-        ActionPurpose.Invitation => (
-            "Set a password",
-            $"Someone asked to set a password for your account at {tenantName}. Choose one through this link, which also confirms this email address. If it wasn't you, ignore this email."),
+        ActionPurpose.PasswordReset => EmailMessages.PasswordResetRequested,
+        ActionPurpose.Invitation => EmailMessages.AccountSetupRequested,
         _ => throw new ArgumentOutOfRangeException(nameof(purpose)),
     };
-
-    // The new address may belong to someone who never asked: say what the link does, and that ignoring it changes nothing.
-    private static (string Subject, string Text) DescribeEmailChange(string tenantName) => (
-        "Confirm your new email address",
-        $"Someone asked to make this the email address of their account at {tenantName}. Confirm it through this link. If it wasn't you, ignore this email: nothing changes.");
 }

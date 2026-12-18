@@ -1,0 +1,342 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Layout_Administration" xml:space="preserve">
+    <value>Administration</value>
+  </data>
+  <data name="Layout_SignOut" xml:space="preserve">
+    <value>Se déconnecter</value>
+  </data>
+  <data name="Layout_Language" xml:space="preserve">
+    <value>Langue</value>
+  </data>
+  <data name="Validation_Required" xml:space="preserve">
+    <value>Remplissez ce champ.</value>
+  </data>
+  <data name="Validation_Email" xml:space="preserve">
+    <value>Saisissez une adresse e-mail valide.</value>
+  </data>
+  <data name="Validation_TooLong" xml:space="preserve">
+    <value>Utilisez au plus {1} caractères.</value>
+  </data>
+  <data name="Common_Email" xml:space="preserve">
+    <value>E-mail</value>
+  </data>
+  <data name="Common_Password" xml:space="preserve">
+    <value>Mot de passe</value>
+  </data>
+  <data name="Common_CurrentPassword" xml:space="preserve">
+    <value>Mot de passe actuel</value>
+  </data>
+  <data name="Common_PasswordHint" xml:space="preserve">
+    <value>Au moins {0} caractères, avec des majuscules, des minuscules et un chiffre.</value>
+  </data>
+  <data name="Common_BackToSignIn" xml:space="preserve">
+    <value>Retour à la connexion</value>
+  </data>
+  <data name="Common_GoToSignIn" xml:space="preserve">
+    <value>Aller à la connexion</value>
+  </data>
+  <data name="Common_BackToAccount" xml:space="preserve">
+    <value>Retour à votre compte</value>
+  </data>
+  <data name="Common_SendLink" xml:space="preserve">
+    <value>Envoyer le lien</value>
+  </data>
+  <data name="Common_CheckEmail" xml:space="preserve">
+    <value>Consultez vos e-mails</value>
+  </data>
+  <data name="Common_WrongCurrentPassword" xml:space="preserve">
+    <value>Ce n'est pas votre mot de passe actuel.</value>
+  </data>
+  <data name="Common_LockedOut" xml:space="preserve">
+    <value>Trop de tentatives échouées. Réessayez dans quelques minutes.</value>
+  </data>
+  <data name="Common_EmailNotSent" xml:space="preserve">
+    <value>L'e-mail n'a pas pu être envoyé : réessayez plus tard.</value>
+  </data>
+  <data name="Password_TooShort" xml:space="preserve">
+    <value>Utilisez au moins {0} caractères.</value>
+  </data>
+  <data name="Password_RequiresDigit" xml:space="preserve">
+    <value>Utilisez au moins un chiffre (0-9).</value>
+  </data>
+  <data name="Password_RequiresLower" xml:space="preserve">
+    <value>Utilisez au moins une lettre minuscule.</value>
+  </data>
+  <data name="Password_RequiresUpper" xml:space="preserve">
+    <value>Utilisez au moins une lettre majuscule.</value>
+  </data>
+  <data name="Password_RequiresNonAlphanumeric" xml:space="preserve">
+    <value>Utilisez au moins un caractère qui n'est ni une lettre ni un chiffre.</value>
+  </data>
+  <data name="Password_RequiresUniqueChars" xml:space="preserve">
+    <value>Utilisez au moins {0} caractères différents.</value>
+  </data>
+  <data name="Password_Rejected" xml:space="preserve">
+    <value>Choisissez un autre mot de passe.</value>
+  </data>
+  <data name="Login_Title" xml:space="preserve">
+    <value>Connexion</value>
+  </data>
+  <data name="Login_RememberMe" xml:space="preserve">
+    <value>Rester connecté</value>
+  </data>
+  <data name="Login_Submit" xml:space="preserve">
+    <value>Se connecter</value>
+  </data>
+  <data name="Login_Forgot" xml:space="preserve">
+    <value>Mot de passe oublié ?</value>
+  </data>
+  <data name="Login_NoAccount" xml:space="preserve">
+    <value>Pas de compte ?</value>
+  </data>
+  <data name="Login_CreateOne" xml:space="preserve">
+    <value>Créez-en un</value>
+  </data>
+  <data name="Login_Invalid" xml:space="preserve">
+    <value>E-mail ou mot de passe incorrect.</value>
+  </data>
+  <data name="Login_ConfirmLinkInEmail" xml:space="preserve">
+    <value>Confirmez votre adresse e-mail avant de vous connecter. Le lien se trouve dans l'e-mail que nous vous avons envoyé.</value>
+  </data>
+  <data name="Login_ConfirmNewLinkSent" xml:space="preserve">
+    <value>Confirmez votre adresse e-mail avant de vous connecter. Nous vous avons envoyé un nouveau lien.</value>
+  </data>
+  <data name="Login_ConfirmLinkNotSent" xml:space="preserve">
+    <value>Confirmez votre adresse e-mail avant de vous connecter. Nous n'avons pas pu envoyer de nouveau lien : réessayez dans quelques minutes.</value>
+  </data>
+  <data name="Register_Title" xml:space="preserve">
+    <value>Créer un compte</value>
+  </data>
+  <data name="Register_FirstName" xml:space="preserve">
+    <value>Prénom</value>
+  </data>
+  <data name="Register_LastName" xml:space="preserve">
+    <value>Nom</value>
+  </data>
+  <data name="Register_Submit" xml:space="preserve">
+    <value>Créer le compte</value>
+  </data>
+  <data name="Register_HaveAccount" xml:space="preserve">
+    <value>J'ai déjà un compte</value>
+  </data>
+  <data name="Register_CreatedTitle" xml:space="preserve">
+    <value>Compte créé</value>
+  </data>
+  <data name="Register_EmailNotSent" xml:space="preserve">
+    <value>Votre compte est créé, mais nous n'avons pas pu envoyer l'e-mail de confirmation. Connectez-vous pour recevoir un nouveau lien.</value>
+  </data>
+  <data name="Register_Sent" xml:space="preserve">
+    <value>Nous avons envoyé un lien à {0}. Ouvrez-le pour confirmer votre adresse, puis connectez-vous.</value>
+  </data>
+  <data name="Register_EmailTaken" xml:space="preserve">
+    <value>Un compte utilise déjà cette adresse.</value>
+  </data>
+  <data name="Register_EmailInvalid" xml:space="preserve">
+    <value>L'adresse e-mail n'est pas valide.</value>
+  </data>
+  <data name="Register_Failed" xml:space="preserve">
+    <value>Le compte n'a pas pu être créé. Réessayez.</value>
+  </data>
+  <data name="Forgot_Title" xml:space="preserve">
+    <value>Mot de passe oublié ?</value>
+  </data>
+  <data name="Forgot_Intro" xml:space="preserve">
+    <value>Saisissez l'adresse e-mail de votre compte. Nous y enverrons un lien pour choisir un nouveau mot de passe.</value>
+  </data>
+  <data name="Forgot_Answer" xml:space="preserve">
+    <value>Si un compte utilise cette adresse, nous y avons envoyé un lien pour choisir un nouveau mot de passe. Le lien est valable pendant {0}.</value>
+  </data>
+  <data name="Forgot_NothingArrived" xml:space="preserve">
+    <value>Rien reçu ? Vérifiez vos courriers indésirables. Vous pourrez redemander dans quelques minutes.</value>
+  </data>
+  <data name="Action_InvitationTitle" xml:space="preserve">
+    <value>Configurez votre compte</value>
+  </data>
+  <data name="Action_ResetTitle" xml:space="preserve">
+    <value>Choisissez un nouveau mot de passe</value>
+  </data>
+  <data name="Action_EmailChangeTitle" xml:space="preserve">
+    <value>Confirmez votre nouvelle adresse e-mail</value>
+  </data>
+  <data name="Action_VerifyTitle" xml:space="preserve">
+    <value>Confirmez votre e-mail</value>
+  </data>
+  <data name="Action_EmailConfirmed" xml:space="preserve">
+    <value>E-mail confirmé</value>
+  </data>
+  <data name="Action_EmailConfirmedText" xml:space="preserve">
+    <value>Votre adresse e-mail est confirmée. Vous pouvez maintenant vous connecter.</value>
+  </data>
+  <data name="Action_EmailChanged" xml:space="preserve">
+    <value>Adresse e-mail modifiée</value>
+  </data>
+  <data name="Action_EmailChangedText" xml:space="preserve">
+    <value>Votre adresse e-mail est maintenant {0}. Vous avez été déconnecté partout : connectez-vous avec la nouvelle adresse.</value>
+  </data>
+  <data name="Action_PasswordSet" xml:space="preserve">
+    <value>Mot de passe enregistré</value>
+  </data>
+  <data name="Action_PasswordSetText" xml:space="preserve">
+    <value>Votre mot de passe est enregistré. Vous pouvez maintenant vous connecter avec.</value>
+  </data>
+  <data name="Action_Continue" xml:space="preserve">
+    <value>Continuer vers {0}</value>
+  </data>
+  <data name="Action_InvalidTitle" xml:space="preserve">
+    <value>Lien non valide</value>
+  </data>
+  <data name="Action_FailedTitle" xml:space="preserve">
+    <value>Le lien n'a pas pu être utilisé</value>
+  </data>
+  <data name="Action_Invalid" xml:space="preserve">
+    <value>Ce lien n'est pas valide ou a expiré.</value>
+  </data>
+  <data name="Action_EmailTaken" xml:space="preserve">
+    <value>Cette adresse est utilisée par un autre compte.</value>
+  </data>
+  <data name="Action_Failed" xml:space="preserve">
+    <value>Le lien n'a pas pu être utilisé. Réessayez.</value>
+  </data>
+  <data name="Action_ChoosePasswordFor" xml:space="preserve">
+    <value>Choisissez un mot de passe pour {0}.</value>
+  </data>
+  <data name="Action_NewPassword" xml:space="preserve">
+    <value>Nouveau mot de passe</value>
+  </data>
+  <data name="Action_ConfirmPassword" xml:space="preserve">
+    <value>Confirmez le mot de passe</value>
+  </data>
+  <data name="Action_SetPassword" xml:space="preserve">
+    <value>Enregistrer le mot de passe</value>
+  </data>
+  <data name="Action_PasswordsDontMatch" xml:space="preserve">
+    <value>Les mots de passe ne correspondent pas.</value>
+  </data>
+  <data name="Action_MakeAddress" xml:space="preserve">
+    <value>Faites de {0} l'adresse e-mail de votre compte. Vous serez déconnecté partout, et vous vous connecterez avec elle.</value>
+  </data>
+  <data name="Action_Confirm" xml:space="preserve">
+    <value>Confirmer</value>
+  </data>
+  <data name="Action_ConfirmThat" xml:space="preserve">
+    <value>Confirmez que {0} est votre adresse e-mail. Si vous n'avez pas de compte ici, fermez cette page.</value>
+  </data>
+  <data name="Account_Title" xml:space="preserve">
+    <value>Votre compte</value>
+  </data>
+  <data name="Account_Name" xml:space="preserve">
+    <value>Nom</value>
+  </data>
+  <data name="Account_ChangePassword" xml:space="preserve">
+    <value>Changer votre mot de passe</value>
+  </data>
+  <data name="Account_ChangeEmail" xml:space="preserve">
+    <value>Changer votre adresse e-mail</value>
+  </data>
+  <data name="Account_Administration" xml:space="preserve">
+    <value>Aller à l'administration</value>
+  </data>
+  <data name="Account_Sessions" xml:space="preserve">
+    <value>Vos sessions</value>
+  </data>
+  <data name="Account_SignedIn" xml:space="preserve">
+    <value>Connexion</value>
+  </data>
+  <data name="Account_LastActive" xml:space="preserve">
+    <value>Dernière activité</value>
+  </data>
+  <data name="Account_ThisBrowser" xml:space="preserve">
+    <value>Ce navigateur</value>
+  </data>
+  <data name="Account_SignOutEverywhereHint" xml:space="preserve">
+    <value>Vous déconnecte de tous les navigateurs, et des applications qui restent connectées pour vous.</value>
+  </data>
+  <data name="Account_SignOutEverywhere" xml:space="preserve">
+    <value>Se déconnecter partout</value>
+  </data>
+  <data name="Account_PasswordChanged" xml:space="preserve">
+    <value>Votre mot de passe est changé. Tous les autres navigateurs, et les applications qui restent connectées pour vous, ont été déconnectés.</value>
+  </data>
+  <data name="ChangePassword_Title" xml:space="preserve">
+    <value>Changer votre mot de passe</value>
+  </data>
+  <data name="ChangePassword_New" xml:space="preserve">
+    <value>Nouveau mot de passe</value>
+  </data>
+  <data name="ChangePassword_Again" xml:space="preserve">
+    <value>Le nouveau mot de passe, à nouveau</value>
+  </data>
+  <data name="ChangePassword_OthersSignedOut" xml:space="preserve">
+    <value>Tous les autres navigateurs, et les applications qui restent connectées pour vous, seront déconnectés. Celui-ci reste connecté.</value>
+  </data>
+  <data name="ChangePassword_Submit" xml:space="preserve">
+    <value>Changer le mot de passe</value>
+  </data>
+  <data name="ChangePassword_Mismatch" xml:space="preserve">
+    <value>Les nouveaux mots de passe ne correspondent pas.</value>
+  </data>
+  <data name="ChangeEmail_Title" xml:space="preserve">
+    <value>Changer votre adresse e-mail</value>
+  </data>
+  <data name="ChangeEmail_SentTitle" xml:space="preserve">
+    <value>Consultez votre nouvelle adresse</value>
+  </data>
+  <data name="ChangeEmail_Sent" xml:space="preserve">
+    <value>Nous avons envoyé un lien à {0}. Votre adresse change quand vous l'ouvrez.</value>
+  </data>
+  <data name="ChangeEmail_Until" xml:space="preserve">
+    <value>D'ici là, continuez à vous connecter avec votre adresse actuelle. La changer vous déconnecte partout.</value>
+  </data>
+  <data name="ChangeEmail_Intro" xml:space="preserve">
+    <value>Votre adresse est {0}. Nous enverrons un lien à la nouvelle : votre adresse change quand vous l'ouvrez.</value>
+  </data>
+  <data name="ChangeEmail_New" xml:space="preserve">
+    <value>Nouvelle adresse e-mail</value>
+  </data>
+  <data name="ChangeEmail_TooSoon" xml:space="preserve">
+    <value>Vous avez demandé à changer votre adresse il y a quelques minutes. Utilisez le lien envoyé, ou réessayez dans quelques minutes.</value>
+  </data>
+  <data name="ChangeEmail_Same" xml:space="preserve">
+    <value>C'est déjà votre adresse.</value>
+  </data>
+  <data name="ChangeEmail_Invalid" xml:space="preserve">
+    <value>L'adresse e-mail n'est pas valide.</value>
+  </data>
+  <data name="Logout_Title" xml:space="preserve">
+    <value>Déconnexion</value>
+  </data>
+  <data name="Logout_Question" xml:space="preserve">
+    <value>Se déconnecter de toutes les applications qui utilisent ce compte sur cet appareil ?</value>
+  </data>
+  <data name="Logout_Submit" xml:space="preserve">
+    <value>Se déconnecter</value>
+  </data>
+  <data name="AccessDenied_Title" xml:space="preserve">
+    <value>Accès refusé</value>
+  </data>
+  <data name="AccessDenied_Text" xml:space="preserve">
+    <value>Votre compte n'a pas accès à cette page.</value>
+  </data>
+  <data name="Error_Title" xml:space="preserve">
+    <value>Erreur</value>
+  </data>
+  <data name="Error_Heading" xml:space="preserve">
+    <value>Un problème est survenu</value>
+  </data>
+  <data name="Error_Text" xml:space="preserve">
+    <value>La demande n'a pas pu aboutir. Réessayez, ou contactez votre administrateur avec cette référence :</value>
+  </data>
+</root>

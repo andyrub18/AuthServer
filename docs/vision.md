@@ -88,7 +88,7 @@ What it needs from an identity provider, and the generic feature that meets each
 
 | Entity | Holds | Stored in | Step |
 | --- | --- | --- | --- |
-| Tenant | slug, display name, status (active, suspended), languages (default, enabled), branding, sign-in settings (sign-up mode, password policy, MFA policy, session and token lifetimes) | own table, global | 2 |
+| Tenant | slug, display name, status (active, suspended), languages (default, enabled), branding (accent color, email sender name; the logo in `tenant_logos`, tenant-owned), sign-in settings (sign-up mode, password policy, MFA policy, session and token lifetimes) | own table, global | 2; languages and branding in 4 ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)) |
 | Signing key | the tenant's token signing keys (RSA, RS256), current and previous | own table, with `tenant_id`; the private key encrypted with Data Protection ([ADR-0001](adr/0001-tenancy-model.md)) | 2 |
 | User | email (unique in its tenant), email verified, names, language, status (invited, active, disabled; derived from the password and `disabled_at`), password hash, security stamp, lockout, created and last sign-in times, administrator flag | Identity's `users`, with `tenant_id` | 1 → 2; language and status in 3 ([ADR-0004](adr/0004-admin-api-and-service-clients.md)) |
 | Credential | TOTP key and recovery codes; passkeys | Identity's `user_tokens`; Identity 10's passkey table (to verify at step 5) | 5 |
@@ -100,7 +100,7 @@ What it needs from an identity provider, and the generic feature that meets each
 | Authorization and token | OpenIddict's own records (refresh tokens, codes, grants) | OpenIddict's tables, with `tenant_id` | 1 → 2 |
 | Identity provider connection | kind, settings, email domains it serves, how accounts are linked or created | own table | 6 |
 | Audit event | time, action, outcome and reason, actor (user, client, operator, anonymous or system), subject, client, IP address, small non-personal data | own table `audit_events`, append-only ([ADR-0006](adr/0006-audit-events.md)) | 3 |
-| Email template | message (invitation, email check, password reset…), language, subject, HTML and text bodies | own table | 4 |
+| Email template | message (invitation, email check, password reset…), language, subject and body in plain text with placeholders; AuthServer renders the HTML | own table `email_templates`, with `tenant_id` ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)) | 4 (done) |
 
 ```mermaid
 erDiagram
@@ -164,13 +164,14 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Accounts | Resending the confirmation email, for an expired link | Done: the sign-in page sends a new link once the password is right ([ADR-0014](adr/0014-self-service-account-pages.md)) |
 | Accounts | MFA: TOTP with recovery codes, passkeys; required per tenant or per user | Step 5 |
 | Tenants | Tenants as rows, a system tenant, isolation in the database (query filters and row-level security) | Done |
-| Tenants | Per-tenant settings: languages, password and MFA policy, session and token lifetimes | Steps 3–5 |
-| Branding | Per tenant: name, logo, colors, email sender name | Step 4 |
-| Email | One SMTP relay for the whole server. Each tenant may write its own template for each email and language; the server's defaults apply otherwise | Step 4 |
+| Tenants | Per-tenant settings: languages, password and MFA policy, session and token lifetimes | Steps 3–5 (languages done, [ADR-0016](adr/0016-localization-branding-and-email-templates.md)) |
+| Branding | Per tenant: logo, accent color, email sender name, on pages and in emails. The name stays the operators' setting | Done ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)); more colors if tenants ask |
+| Email | One SMTP relay for the whole server. Each tenant may write its own template for each email and language, in plain text with placeholders; the server's defaults apply otherwise | Done ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)) |
 | Branding | Deeper changes: an embedding app overrides any page (a Razor Class Library rule) | Done, to document |
-| Localization | Pages and emails in the user's language (`ui_locales`, then the user's setting, then the tenant's default). French, Haitian Creole and English shipped | Step 4 |
-| Admin | Admin API v1 (section 7) | Done ([ADR-0004](adr/0004-admin-api-and-service-clients.md), [ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)), except `/tenant` and email templates (step 4) |
-| Admin | Admin console: operators manage tenants, each created with its first administrator; tenant administrators manage their own tenant's clients (service clients too, secrets replaced and clients deleted), scopes and users (search, changes, links, disabling, erasure), invite users, end a user's sessions, and read the tenant's audit events | Done (basic), grows with each step |
+| Localization | User pages in the first language the tenant enables among: the one picked on a page, `ui_locales`, the user's setting, `Accept-Language`, the tenant's default. Emails in the recipient's language. French, Haitian Creole and English shipped | Done ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)); the translations reviewed by a native speaker before a release |
+| Localization | The console in French and Creole | Later |
+| Admin | Admin API v1 (section 7) | Done ([ADR-0004](adr/0004-admin-api-and-service-clients.md), [ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md), [ADR-0016](adr/0016-localization-branding-and-email-templates.md)) |
+| Admin | Admin console: operators manage tenants, each created with its first administrator; tenant administrators manage their own tenant's clients (service clients too, secrets replaced and clients deleted), scopes and users (search, changes, links, disabling, erasure), invite users, end a user's sessions, read the tenant's audit events, and set its languages, look and email templates | Done (basic), grows with each step |
 | Federation | Upstream OpenID Connect per tenant (Entra ID, Google, any OIDC), chosen by email domain | Step 6 |
 | Federation | SAML 2.0 to customers' identity providers | Step 8 |
 | Federation | LDAP and Active Directory | Step 9 |
@@ -189,8 +190,7 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 ## 7. Admin API v1
 
 **Built** ([ADR-0004](adr/0004-admin-api-and-service-clients.md), [ADR-0006](adr/0006-audit-events.md),
-[ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)): every row of the table but the two `/tenant` rows, which wait for
-step 4 and its tenant settings (they stay a proposal, with `admin.tenant.manage`). The API reads AuthServer's own administrators but
+[ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md), [ADR-0016](adr/0016-localization-branding-and-email-templates.md)): every row of the table. The API reads AuthServer's own administrators but
 doesn't change or erase them, never grants an admin scope, and leaves a client that holds one to the console.
 
 - **What it's for:** products' backends and automation. People use the console, which calls the same Core services.
@@ -211,8 +211,8 @@ doesn't change or erase them, never grants an admin scope, and leaves a client t
 | `GET /audit-events?userId=&action=&since=&cursor=` | The tenant's audit events, newest first | `admin.audit.read` |
 | `GET/POST/PATCH/DELETE /clients…`, `POST /clients/{id}/secret` | Manage clients, replace a secret (shown once; the old one's tokens stop) | `admin.clients.manage` |
 | `GET/POST/PATCH/DELETE /scopes…` | Manage API scopes; one a client is allowed isn't deleted | `admin.clients.manage` |
-| `GET/PATCH /tenant` | The caller's tenant: settings, branding, languages | `admin.tenant.manage` |
-| `GET/PUT/DELETE /tenant/email-templates/{message}/{language}` | The tenant's own email templates | `admin.tenant.manage` |
+| `GET/PATCH /tenant`, `PUT/DELETE /tenant/logo` | The caller's tenant: languages, accent color, email sender name, logo | `admin.tenant.manage` |
+| `GET /tenant/email-templates`, `GET/PUT/DELETE /tenant/email-templates/{message}/{language}` | The tenant's own email templates, and the one in effect | `admin.tenant.manage` |
 | `GET/POST/PATCH /tenants…` | Create (with its first administrator, who gets an invitation), change, suspend, list, read | `admin.tenants.manage` |
 
 SGC's port maps onto it without anything SGC-specific: create or find (`POST /users`, then `POST /users/lookup`), send the set-up email (`action-email`
@@ -231,7 +231,7 @@ The order, agreed on 2026-12-12: skeleton, tenancy, admin API, localization and 
 | 1 | **Skeleton** on .NET 10 and OpenIddict 7: the four projects, code flow, sessions, admin pages, tests | Done: 33 tests pass |
 | 2 | **Tenancy:** a spike on M1–M3, then an ADR, then tenants, the system tenant, the issuer and signing keys per tenant, `tenant_id` and row-level security on every table, uniqueness per tenant, sign-up setting. The Initial migration is rebuilt (no production data yet) | Done ([ADR-0001](adr/0001-tenancy-model.md), accepted 2026-12-12): 114 tests pass, including two tenants' users, clients, codes, refresh tokens and sessions refused across the boundary, and row-level security checked in SQL |
 | 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators. In progress: server-side sessions and stored action tokens are done ([ADR-0002](adr/0002-server-side-sessions.md), [ADR-0003](adr/0003-stored-action-tokens.md)); service clients, client credentials, the admin API's users endpoints and invitations are built ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); revocation and introspection, with API clients, are built ([ADR-0005](adr/0005-token-revocation-and-introspection.md)); audit events are built ([ADR-0006](adr/0006-audit-events.md)); the rest of the admin API, users, clients, API scopes and tenants, is built, with the console's matching pages ([ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)); the contract suite is built ([ADR-0008](adr/0008-contract-suite.md)); a container image, health endpoints and startup seeding are built, and CI runs the contract suite against the seeded image ([ADR-0009](adr/0009-container-image-and-seeding.md), [ADR-0010](adr/0010-seeding-and-tenants-changes.md)); safeguards against an administrator taking over another's account are built ([ADR-0011](adr/0011-administrator-takeover-safeguards.md), [ADR-0012](adr/0012-password-to-invite-an-administrator.md)); users' own account pages, forgot password, a new confirmation link and changing one's password and email address, are built ([ADR-0014](adr/0014-self-service-account-pages.md)) | SGC's port contract passes against AuthServer |
-| 4 | **Localization and branding:** resources for pages and emails in fr, ht, en; tenant languages; per-tenant branding; tenants' own email templates (an ADR first: the template engine must be sandboxed, since tenants write the text) | An invitation in Creole, in the tenant's look |
+| 4 | **Localization and branding:** resources for pages and emails in fr, ht, en; tenant languages; per-tenant branding; tenants' own email templates (an ADR first: the template engine must be sandboxed, since tenants write the text). Built ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)): no template engine, plain text with placeholders that AuthServer renders | An invitation in Creole, in the tenant's look. Passes (`EmailLanguageTests`); the French and Creole texts await a native speaker's review before a release |
 | 5 | **MFA and hardening:** TOTP, recovery codes, passkeys, MFA policy, password policy, rate limiting | A tenant that requires MFA can't be entered without it |
 | 6 | **Upstream OpenID Connect** per tenant: Entra ID, Google, generic; routing by email domain; linking rules | A tenant's users sign in with their Entra ID accounts |
 | 7 | **SCIM 2.0** (before SAML: enterprise buyers ask for SSO with SCIM) | Entra ID provisions and deprovisions users |
@@ -266,7 +266,7 @@ Still open:
 - The OpenID Foundation's conformance suite was planned from step 2 on and isn't set up yet. It needs a reachable test deployment.
 - ADR-0005's follow-ups: rate limiting on revocation and introspection (step 5); an index on tokens' and authorizations' subject if
   ending a user's sessions gets slow.
-- ADR-0007's follow-ups: `/tenant`, its settings and the email templates (step 4); re-inviting a tenant's first administrator
+- ADR-0007's follow-ups: re-inviting a tenant's first administrator
   from the operators' tenant, the way back for a tenant whose administrators are all lost; a trigram index for user search when
   a tenant needs it; rate limiting on the admin API (step 5).
 - The console can't yet make an existing user an administrator of their tenant, or take that away: only an invitation sets it.
@@ -274,10 +274,10 @@ Still open:
   An administrator can't disable or erase themselves, or change their own email address, so a tenant keeps one, unless two
   administrators remove each other at once (found while building the console's user pages, 2026-12-15). Their own account
   page changes their address once the new one is verified (ADR-0014).
-- ADR-0011's follow-ups: the email to an old address becomes a template in the user's language (step 4); typing one's password
+- ADR-0011's follow-ups: typing one's password
   again becomes proving it with the strongest factor (step 5), or through the upstream provider (step 6); until then a browser's
   password manager can fill the password asked again, on a computer left unlocked.
-- ADR-0012's follow-up: the existing administrators hear of a new one when step 4 brings notification templates.
+- ADR-0012's follow-up: the existing administrators hear of a new one, as a new email message (ADR-0016's follow-ups).
 - ADR-0013's follow-ups: end a user's earlier links only once the new email has gone (a failed attempt ends them today);
   tenant creation's answer when the first administrator's invitation can't be sent. Forgot password gives that administrator a
   way in (ADR-0014), but the admin API's 500 stays until its answer is decided, which changes the contract.
@@ -285,8 +285,8 @@ Still open:
   has. If a forgotten check slips through, consider an analyzer that requires reading `ActionEmail`'s results (CLAUDE.md rule 8).
 - ADR-0014's follow-ups: sign-in takes less time for an unknown address (no password hash), and forgot password more for a known
   one (a few database writes): decide with step 5's enumeration answers, for example by hashing for unknown addresses too. Tell
-  the address when its password changes, with step 4's notification templates. Limits per client address on the account pages
-  (step 5). A durable outbox if step 4's notifications need emails that survive a restart; until then a forgot-password email
+  the address when its password changes, as a new email message (ADR-0016's follow-ups). Limits per client address on the account pages
+  (step 5). A durable outbox if new notices need emails that survive a restart; until then a forgot-password email
   waiting in memory is lost if the server stops before sending it, or if the queue is full. The interval between links is
   checked before the link is issued, not in one unit with it, so requests sent at once can each get a link: it holds back
   floods, not every second email (found while building ADR-0014, 2026-12-18).
@@ -302,10 +302,28 @@ Still open:
   nothing to change; `SessionService.EndAllAsync` could reload the user and rotate the stamp again. The SMTP sender keeps
   MailKit's default timeout (two minutes per step), which an email sent during a request, such as the notice, waits through.
   Suspending a tenant from the operators' console asks for no password; another operator can lift it.
+- ADR-0016's follow-ups: the console in French and Creole; a `locale` claim from the user's language, under `profile`, if a
+  consumer needs it; seed files that set a tenant's languages, branding and templates; a test email from the template editor;
+  the notices earlier ADRs waited for (a password changed, a new administrator), each a new message; more colors than the
+  accent; the logo attached to emails (`cid:`) if remote images prove a problem; languages an embedding app adds. A native
+  speaker reviews the French and Creole texts before a release.
+- Found while building ADR-0016 (2026-12-18): registration doesn't save the page's language as the new user's, so their
+  emails go in the tenant's default until they pick a language signed in or an administrator sets one; decide whether it
+  should. An app that embeds AuthServer in globalization-invariant mode must set `PredefinedCulturesOnly` to `false`, or every
+  AuthServer page fails (README); a startup check could say so at once. MSBuild knows no `ht` culture: the project files build
+  the Creole satellite assemblies and copy them to referencing projects themselves, and packages of the libraries, once they
+  exist, must carry them too. After a failed use of an emailed link, the Action page's address no longer holds the token, so
+  picking a language there shows "link not valid" though the link still works: the picker could carry the posted token.
+- Found in ADR-0016's security review (2026-12-18), for the owner to decide: `{{first_name}}` and `{{last_name}}` are offered
+  in emails to addresses no one has proven (`email_verification`, `account_setup_requested`, `email_change`). Where sign-up is
+  open, or anyone can ask for a link, someone can put a name of their choosing into the tenant's email to any inbox, if the
+  tenant's template uses names (AuthServer's own texts don't). Encoding keeps it text, never a link, but it reads as the
+  tenant's words. Dropping those placeholders from those messages would change ADR-0016's placeholder table, so it needs a
+  new ADR.
 - ADR-0006's follow-ups: the audit retention setting (one year by default) and its sweep in step 5, which needs its own way past
   the append-only trigger; an export or stream for a SIEM; a user's view of their recent sign-ins; new events as features land.
 - ADR-0008's follow-ups: CI running the latest release's suite against the current code once releases exist; a package of the
-  suite if consumers ask; `/tenant` and email templates in the suite when step 4 adds them.
+  suite if consumers ask.
 - ADR-0009's follow-ups: publish the image to GitHub Container Registry with the first release (version tags, an SBOM, a
   signature); a way to run the migrations alone, so production doesn't migrate at startup; automated updates of the base images'
   digests and of the CI actions; OpenTelemetry; the first consumer's own seed file and test fixture, once the image is published.

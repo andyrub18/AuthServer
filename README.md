@@ -11,18 +11,19 @@ their own password and email address. Sessions live on the server: users see the
 administrators can end a user's sessions. Products' back ends manage their users, clients and API scopes through an admin API,
 as service clients, and the operators' service clients manage tenants.
 Each tenant keeps an append-only record of sign-ins, failures and changes, which its administrators read.
+Pages and emails speak English, French and Haitian Creole, in each tenant's look, and tenants may write their own emails.
 One server hosts many tenants, each a separate identity provider with its own issuer, users, clients and signing key.
 It runs from a container image, and a seed file can create tenants, clients and users at startup, as test and development
 environments need.
-The tenant's own settings, MFA and external identity providers are next.
+MFA and external identity providers are next.
 
 ## Layout
 
 | Project | What it holds |
 | --- | --- |
-| `src/AuthServer.Core` | Users, sessions, emailed links, client and scope administration, email sending. No ASP.NET dependency. |
+| `src/AuthServer.Core` | Users, sessions, emailed links, client and scope administration, tenant settings, email templates and sending, the emails' texts. No ASP.NET dependency. |
 | `src/AuthServer.EntityFrameworkCore` | The database (PostgreSQL), in its own `auth` schema, and its migrations. |
-| `src/AuthServer.AspNetCore` | The OpenID Connect endpoints, sign-in and admin pages, `AddAuthServer()` / `MapAuthServer()`. |
+| `src/AuthServer.AspNetCore` | The OpenID Connect endpoints, sign-in and admin pages and their texts, `AddAuthServer()` / `MapAuthServer()`. |
 | `src/AuthServer.Host` | The standalone server: configuration and startup only. |
 | `tests/AuthServer.Tests` | Unit tests. |
 | `tests/AuthServer.IntegrationTests` | End-to-end tests against the real host and a PostgreSQL container. |
@@ -67,6 +68,9 @@ manages its clients, API scopes and users, and invites users from **Users**. **A
 - A client's page replaces its secret (the old one stops at once, with the tokens the client got for itself) and
   deletes it (with its grants and tokens). An API scope's page deletes it once no client is allowed it. The console
   manages clients that hold admin API scopes; the admin API doesn't.
+- **Tenant** sets the tenant's languages, accent color, logo and email sender name, and **Email templates** its own emails
+  (see "Languages, branding and email templates"). Removing the logo and going back to AuthServer's template each ask for a
+  confirmation. The console itself stays in English.
 
 Users manage their own account at `/t/<tenant>/Auth` ([ADR-0014](docs/adr/0014-self-service-account-pages.md)):
 
@@ -270,6 +274,47 @@ Tokens from one tenant don't validate at an app configured for another, and a cl
   It gets `active: true` and the token's claims for access tokens whose audiences include it. For anything else, a token that
   names no API among them, it gets `active: false` and nothing more.
 - A client's **home URL** (optional) is where emailed links offer to send people back to, after they set their password.
+- Send `ui_locales` (such as `ui_locales=ht fr`) in the authorization request to show the sign-in pages in your app's language.
+  The discovery document lists the tenant's languages in `ui_locales_supported`.
+
+## Languages, branding and email templates
+
+AuthServer's user pages and emails speak English (`en`), French (`fr`) and Haitian Creole (`ht`)
+([ADR-0016](docs/adr/0016-localization-branding-and-email-templates.md)). The French and Creole texts are drafts until a
+native speaker reviews them. The console stays in English.
+
+- **Languages:** a tenant enables one or more of the three and names a default. A new tenant has English alone. Its
+  administrators change that on the console's **Tenant** page, or with `PATCH /tenant`.
+- **A page's language** is the first of these that the tenant enables: the language picked on a page, the `ui_locales` of
+  the app's authorization request, the signed-in user's `language`, the browser's `Accept-Language`, and the tenant's
+  default. A tag matches a language whole, or by its first part: `fr-CA` gives French.
+- **The picker:** when a tenant enables more than one language, every user page offers them. The choice is kept in a cookie
+  (`AuthServer.Language`, under the tenant's path, for a year), and saved as a signed-in user's language.
+- **An email's language** is its recipient's `language` when the tenant enables it, else the tenant's default: never the
+  language of the page, nor of whoever sent it. Set users' languages through the admin API (`language`) or the console.
+- **The look:** an accent color (`#RRGGBB`), a logo (PNG, JPEG or WebP, at most 200 KB; SVG is refused, since it can carry
+  scripts) and the name emails come from (at most 64 characters, without control or invisible formatting characters, such
+  as line breaks or direction marks). The logo is served to anyone at `/t/<tenant>/Auth/Branding/Logo` and shown on pages
+  and in emails, where mail clients may hold it back until the reader allows images; the tenant's name shows meanwhile.
+  Emails come from the tenant's sender name, at the server's `Smtp:FromAddress`.
+- **Email templates:** a tenant may replace the subject and body of any email, in any of its languages, with its own plain
+  text. AuthServer turns it into the email's HTML, in the tenant's look: blank lines make paragraphs, and `{{link}}` becomes a
+  button followed by the address. Nothing a tenant writes is markup: every character is encoded. A template in a language
+  the tenant doesn't enable is kept, unused.
+
+  | Message | Email | Placeholders |
+  | --- | --- | --- |
+  | `invitation` | An administrator's invitation | `{{tenant}}`, `{{first_name}}`, `{{last_name}}`, `{{link}}`, `{{expires}}` |
+  | `email_verification` | A link that confirms the address | the same |
+  | `password_reset` | An administrator's link to set a new password | the same |
+  | `password_reset_requested` | "Forgot your password?", for a verified account | the same |
+  | `account_setup_requested` | "Forgot your password?", for an unverified or invited account | the same |
+  | `email_change` | The link sent to a new address | the same |
+  | `email_changed` | The notice to an old address | `{{tenant}}`, `{{first_name}}`, `{{last_name}}`, `{{changed_at}}` |
+
+  A body holds `{{link}}` exactly once (none in `email_changed`). A subject is one line without `{{link}}`, of at most 200
+  characters; a body has at most 5,000. Neither holds a NUL character. Any other `{{…}}` is refused. Values are put in once: a name that contains
+  `{{link}}` stays text. `{{expires}}` is a duration in words, and `{{changed_at}}` a time such as `2026-01-15 09:30 UTC`.
 
 ## Manage users, clients and tenants from your back end (admin API)
 
@@ -285,6 +330,7 @@ A product's back end manages the tenant's users, clients and API scopes through 
    | `admin.users.manage` | Everything on users, reading included |
    | `admin.audit.read` | Reading the audit events |
    | `admin.clients.manage` | The tenant's clients and API scopes, except clients that hold an admin scope |
+   | `admin.tenant.manage` | The tenant's own languages, branding and email templates |
    | `admin.tenants.manage` | Tenants. Only in the `system` tenant, for the operators' automation |
 
 2. Get a token with the client credentials grant:
@@ -317,6 +363,13 @@ A product's back end manages the tenant's users, clients and API scopes through 
 | `GET /tenants`, `GET /tenants/{id}` | Lists tenants by id (`limit`, `cursor`), reads one | `admin.tenants.manage` |
 | `POST /tenants` | Creates a tenant and invites its first administrator: `slug`, `displayName`, `signUp` (`closed` or `open`), `administrator` (`email`, `firstName`, `lastName`, `language`). Answers 201. If the invitation can't be sent, the answer is a 500 with no problem code, though the tenant and its administrator were created | `admin.tenants.manage` |
 | `PATCH /tenants/{id}` | Changes `displayName`, `signUp` or `status` (`active`, `suspended`) | `admin.tenants.manage` |
+| `GET /tenant` | The caller's tenant: `languages`, `defaultLanguage`, `accentColor`, `emailSenderName` and `hasLogo` | `admin.tenant.manage` |
+| `PATCH /tenant` | Changes `languages` (replaced whole), `defaultLanguage`, `accentColor` (`#RRGGBB`) or `emailSenderName` (at most 64 characters), as a merge patch: `null` clears the color or the sender name. Answers the settings | `admin.tenant.manage` |
+| `PUT /tenant/logo`, `DELETE /tenant/logo` | Sets the logo, the image as the body with its `Content-Type` (`image/png`, `image/jpeg` or `image/webp`, at most 200 KB), or removes it. Answers 204 | `admin.tenant.manage` |
+| `GET /tenant/email-templates` | The tenant's own templates: `message`, `language`, `updatedAt`. Answers `{"items": [...]}` | `admin.tenant.manage` |
+| `GET /tenant/email-templates/{message}/{language}` | The template in effect: `subject`, `body`, and `custom` (whether it's the tenant's own) | `admin.tenant.manage` |
+| `PUT /tenant/email-templates/{message}/{language}` | Saves the tenant's template: `subject`, `body`. Answers the template | `admin.tenant.manage` |
+| `DELETE /tenant/email-templates/{message}/{language}` | Goes back to AuthServer's template. Answers 204 | `admin.tenant.manage` |
 
 Users have a `status`: `invited` (no password yet), `active` or `disabled`. Errors are problem details (RFC 9457) with a
 stable `code`, such as `user.email_taken` (with the existing user's `userId`), `user.not_found`, `validation_failed` or
@@ -338,8 +391,10 @@ never cached (`Cache-Control: no-store`).
   (`client.protected`). When the console gives a client its first admin scope, it replaces the client's secret and shows the
   new one once, so a secret the API returned never calls the admin API. A public client has no secret to replace (`client.no_secret`). An API scope that a client is allowed
   isn't deleted (`api_scope.in_use`, with the `clientIds`): take it off those clients first. Other codes: `client.not_found`,
-  `client.id_taken`, `api_scope.not_found`, `api_scope.name_taken`, `tenant.not_found`, `tenant.slug_taken`.
+  `client.id_taken`, `api_scope.not_found`, `api_scope.name_taken`, `tenant.not_found`, `tenant.slug_taken`,
+  `email_template.not_found` (a message or a language AuthServer doesn't have).
 - `admin.tenants.manage` works only at `/t/system/api/admin/v1`. The operators' tenant stays active and closed to sign-up.
+  `admin.tenant.manage`, without the "s", is any tenant's own settings, in that tenant.
 - To invite a user who registered themselves but never verified their address, send both actions, not `verify_email` alone:
   setting the password replaces any password chosen before the address was verified.
 
@@ -392,13 +447,14 @@ dotnet test --project tests/AuthServer.ContractTests
 | --- | --- |
 | `AUTHSERVER_CONTRACT_URL` | The server's address. Without it, the suite starts its own server. |
 | `AUTHSERVER_CONTRACT_TENANT` | A tenant for the suite alone. Required with the URL; `system` is refused. |
-| `AUTHSERVER_CONTRACT_CLIENT_ID`, `AUTHSERVER_CONTRACT_CLIENT_SECRET` | A service client of that tenant with `admin.users.manage`, `admin.audit.read` and `admin.clients.manage`, made in its console or by a seed file such as [deploy/seed/contract-suite.json](deploy/seed/contract-suite.json). |
+| `AUTHSERVER_CONTRACT_CLIENT_ID`, `AUTHSERVER_CONTRACT_CLIENT_SECRET` | A service client of that tenant with `admin.users.manage`, `admin.audit.read`, `admin.clients.manage` and `admin.tenant.manage`, made in its console or by a seed file such as [deploy/seed/contract-suite.json](deploy/seed/contract-suite.json). |
 | `AUTHSERVER_CONTRACT_OPERATOR_CLIENT_ID`, `AUTHSERVER_CONTRACT_OPERATOR_CLIENT_SECRET` | Optional: a service client of the `system` tenant with `admin.tenants.manage`. Without it, the tenants tests are skipped. |
 
 - **Use a staging server and a tenant of its own.** The suite creates users at `example.test` addresses, and clients and API scopes
   whose names start with `contract-`. It erases the users and deletes the clients and scopes when each test ends, but erased users
   keep their row and their audit events stay. With the operators' client, it also creates tenants named `contract-…` and leaves them
-  suspended: tenants aren't deleted.
+  suspended: tenants aren't deleted. It changes the tenant's accent color, sender name and logo, and its English
+  `password_reset` template, and puts back what was there when each test ends.
 - **Emails go to `example.test`,** which never receives mail. Point the server's SMTP settings at a mail sink, such as Mailpit. A server
   in Development without SMTP settings writes emails, links included, to its log: use that only on your own machine.
 - **Use `https`.** The suite sends its secrets in its requests, so it takes `http` only for a server on the same machine, and it follows
@@ -425,7 +481,7 @@ All settings live under `AuthServer` unless noted.
 | `Credentials:Encryption:Path` / `Password` | PFX used to encrypt authorization codes and refresh tokens. Signing keys aren't configured: each tenant gets its own, below. |
 | `Bootstrap:Email` / `Password` | The operators' first administrator, in the `system` tenant, created only when there is none. Remove it once you have one. |
 | `Seed:Path` | A seed file, applied at startup: absolute, or relative to the content root. See "Seeding". |
-| `Smtp:Host`, `Port`, `Security`, `UserName`, `Password`, `FromAddress`, `FromName` | Outgoing email. `Security` is `StartTls`, `SslOnConnect` or `None`. |
+| `Smtp:Host`, `Port`, `Security`, `UserName`, `Password`, `FromAddress`, `FromName` | Outgoing email. `Security` is `StartTls`, `SslOnConnect` or `None`. A tenant's email sender name replaces `FromName` for its emails; the address stays `FromAddress`. |
 | `AccessTokenLifetime`, `RefreshTokenLifetime` | Defaults: 1 hour, 14 days. |
 | `SessionLifetime` | How long a session lasts unused, on the server and in its cookie. Default: 8 hours. |
 | `EmailVerificationLifetime` | How long an email confirmation link works. Default: 1 day. |
@@ -491,6 +547,15 @@ its security stamp validators and their settings stay its own: the server's chec
 hosted service, which sends the emails of "Forgot your password?" in the background, through the app's `IEmailSender` if it
 registered one first.
 
+AuthServer's pages set the culture of their own requests, to the page's language, and of nothing else. It uses neither
+ASP.NET Core's request localization nor `IStringLocalizer`, MVC's localization or Identity's error describer, so the app's
+own stay as the app set them. Its texts are in satellite assemblies (`fr/` and `ht/` beside the app's): if the app limits
+`SatelliteResourceLanguages`, include `fr` and `ht`. An app in globalization-invariant mode (`InvariantGlobalization`) must
+also set `System.Globalization.PredefinedCulturesOnly` to `false`, or every AuthServer page fails: .NET then refuses to make
+any culture. The standalone server's image ships ICU. An `IEmailSender` of the app's own gets the tenant's sender name in
+`EmailMessage.SenderName`; one that ignores it sends from its own name. A scoped sender is resolved in a scope of the email's
+tenant (`ITenantContext`), even when an operator creates a tenant, so it may pick its mail settings by tenant.
+
 For a readiness probe, `builder.Services.AddHealthChecks().AddAuthServerDatabase()` checks that AuthServer's database answers
 and holds what startup made. The standalone server serves it at `/health/ready`.
 
@@ -505,7 +570,7 @@ would keep them as well.
 When an email can't be sent, AuthServer logs the user's id and the exception's type, never the mail server's answer, which
 quotes the address ([ADR-0013](docs/adr/0013-when-a-link-email-cannot-be-sent.md)). Your own `IEmailSender` may throw any
 exception: AuthServer doesn't pass it on, except a cancellation when the request itself was aborted. `EmailMessage.ToString()`
-prints the subject alone. Don't add `Include Error Detail=true` to the connection string: PostgreSQL's error details quote the
-values, email addresses included, and EF Core logs a failed save with them.
+prints none of the email, since a tenant's subject may hold the recipient's name. Don't add `Include Error Detail=true` to the
+connection string: PostgreSQL's error details quote the values, email addresses included, and EF Core logs a failed save with them.
 
 Issues and pull requests are welcome.

@@ -1,0 +1,27 @@
+@page "{message}/{language}"
+@model AuthServer.AspNetCore.Areas.Auth.Pages.Admin.EmailTemplates.ResetModel
+@using AuthServer.Core.Email
+@using AuthServer.Core.Localization
+@{
+    ViewData["Title"] = "Reset email template";
+}
+
+<section class="card">
+    <h1>Go back to AuthServer's template</h1>
+    <dl class="details">
+        <dt>Email</dt>
+        <dd>@Model.Description <code>@Model.Message</code></dd>
+        <dt>Language</dt>
+        <dd>@Languages.NativeName(Model.Language) <span class="muted">@Model.Language</span></dd>
+        <dt>The tenant's subject</dt>
+        <dd>@Model.Subject</dd>
+    </dl>
+    <p>The tenant's subject and body are deleted, and this email uses AuthServer's text again. This can't be undone: keep a copy of
+        the body if you may want it back.</p>
+    <form method="post" class="stacked">
+        <div class="actions">
+            <button type="submit" class="danger">Delete the tenant's template</button>
+            <a asp-page="./Edit" asp-route-message="@Model.Message" asp-route-language="@Model.Language">Cancel</a>
+        </div>
+    </form>
+</section>

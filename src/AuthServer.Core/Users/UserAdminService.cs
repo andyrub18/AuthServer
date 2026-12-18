@@ -3,7 +3,6 @@ using System.Text.RegularExpressions;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Email;
 using AuthServer.Core.Sessions;
-using AuthServer.Core.Tenancy;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
 using OpenIddict.Abstractions;
@@ -41,7 +40,7 @@ public sealed partial class UserAdminService(
     IUserErasureStore erasure,
     AuditService audit,
     IEmailSender emailSender,
-    ITenantContext tenantContext,
+    EmailComposer emailComposer,
     ILogger<UserAdminService> logger,
     TimeProvider timeProvider)
 {
@@ -290,8 +289,8 @@ public sealed partial class UserAdminService(
                 // Even when ending the sessions fails (a concurrent write to the user, a database fault): the address changed, and
                 // the stamp with it, so the old address hears of it. The failure then reaches the caller without the event, since
                 // the context may still hold the failed write. Never throws.
-                data["notice"] = await EmailChangedNotice.SendAsync(emailSender, logger, user.Id, before.Email, before.EmailConfirmed,
-                    tenantContext.Current?.DisplayName, timeProvider.GetUtcNow());
+                data["notice"] = await EmailChangedNotice.SendAsync(emailSender, emailComposer, logger, user, before.Email, before.EmailConfirmed,
+                    timeProvider.GetUtcNow());
             }
         }
 

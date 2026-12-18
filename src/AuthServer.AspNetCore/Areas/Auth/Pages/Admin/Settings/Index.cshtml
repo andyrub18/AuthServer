@@ -1,0 +1,71 @@
+@page
+@model AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Settings.IndexModel
+@using AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Settings
+@{
+    ViewData["Title"] = "Tenant";
+}
+
+<section class="card">
+    <h1>Tenant</h1>
+    @if (Model.Notice is { } notice)
+    {
+        <p class="notice">@notice</p>
+    }
+    <div asp-validation-summary="ModelOnly" class="errors"></div>
+
+    <form method="post" class="stacked">
+        <label>Languages</label>
+        <span class="hint">The languages of this tenant's sign-in pages and emails. A user's own language counts when it's one of them.</span>
+        @foreach (var (tag, name) in IndexModel.Shipped)
+        {
+            <label class="checkbox">
+                <input type="checkbox" name="Input.Languages" value="@tag" checked="@Model.Input.Languages.Contains(tag)" />
+                @name <span class="muted">@tag</span>
+            </label>
+        }
+
+        <label asp-for="Input.DefaultLanguage">Default language</label>
+        <select asp-for="Input.DefaultLanguage">
+            @foreach (var (tag, name) in IndexModel.Shipped)
+            {
+                <option value="@tag" selected="@(Model.Input.DefaultLanguage == tag)">@name</option>
+            }
+        </select>
+        <span class="hint">For whoever no other source places: not signed in, no app's preference, and a browser in none of the languages.</span>
+
+        <label asp-for="Input.AccentColor">Accent color</label>
+        <input asp-for="Input.AccentColor" placeholder="#2457c5" maxlength="7" />
+        <span class="hint">#RRGGBB, for buttons and links on pages and in emails. Empty for AuthServer's own.</span>
+
+        <label asp-for="Input.EmailSenderName">Email sender name</label>
+        <input asp-for="Input.EmailSenderName" maxlength="@AuthServer.Core.Tenancy.Branding.MaxSenderNameLength" />
+        <span class="hint">The name emails come from, with the server's address. Empty for the server's own name.</span>
+
+        <div class="actions">
+            <button type="submit">Save</button>
+        </div>
+    </form>
+</section>
+
+<section class="card">
+    <h2>Logo</h2>
+    @if (Model.LogoUrl is { } logoUrl)
+    {
+        <p><img src="@logoUrl" alt="The current logo" class="logo-preview" /></p>
+        <div class="actions">
+            <a class="button danger" asp-page="./RemoveLogo">Remove the logo…</a>
+        </div>
+    }
+    else
+    {
+        <p class="muted">No logo: pages and emails show the tenant's name.</p>
+    }
+    <form method="post" asp-page-handler="Logo" enctype="multipart/form-data" class="stacked">
+        <label for="logo">New logo</label>
+        <input type="file" id="logo" name="logo" accept="image/png,image/jpeg,image/webp" />
+        <span class="hint">A PNG, JPEG or WebP of at most @(AuthServer.Core.Tenancy.Branding.MaxLogoBytes / 1024) KB. Pages show it in the top bar, and emails above their text.</span>
+        <div class="actions">
+            <button type="submit">Upload</button>
+        </div>
+    </form>
+</section>

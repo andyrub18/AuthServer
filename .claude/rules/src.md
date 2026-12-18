@@ -130,7 +130,45 @@ AuthServer can share a process, a DI container and a database with an app that h
   changes (`EmailChangedNotice.SendAsync`: no new address, no link), best effort: a send failure is logged by user id and type
   only, since mail servers quote addresses in their errors. Once the change is saved, ending the sessions, the notice and the
   event take no cancellation token: a caller that hangs up must not skip them.
-- UI text is English for now. Localization comes in one step for pages and emails (resx). Don't add another mechanism before it.
+
+## Languages, texts and branding
+
+- [ADR-0016](../../docs/adr/0016-localization-branding-and-email-templates.md): user pages and emails speak `en`, `fr` and `ht`
+  (`Languages.Shipped`), in the languages each tenant enables. The console stays English.
+- Texts live in `.resx` files: the pages' in `AspNetCore/Resources/PageTexts*.resx`, the emails' defaults and the durations in
+  `Core/Resources/EmailTexts*.resx`, read through their generated classes' `ResourceManager`. A new text goes into all three
+  languages; `LocalizationTests` checks every key and its placeholders in each. A `.ht.resx` item needs `Culture="ht"` and its
+  `LogicalName` in the project file, and a `None` item copies the Creole satellite assembly to referencing projects: MSBuild
+  knows no `ht` culture, and would silently fall back to English.
+- In `.cs` files, name those classes through their namespace (`Resources.PageTexts`, `Resources.EmailTexts`), never with a
+  `using`: `dotnet format`'s workspace doesn't generate them, and removes the `using` as unnecessary. Views get it from `_ViewImports`.
+- Never ASP.NET Core's localization: no `UseRequestLocalization`, `IStringLocalizer`, `IStringLocalizerFactory`,
+  `LocalizationOptions`, MVC's view or data annotations localization, and never a replaced `IdentityErrorDescriber`: each is
+  app-wide. The Auth area's convention gives user pages `PageLanguage.Filter` (a resource filter, so before model binding) and
+  the console `PageLanguage.EnglishFilter`; each sets the request's culture and puts the old one back. `Branding/` pages get
+  neither. The error page reads nothing stored, since its error may be the database's: its filter skips the signed-in user's
+  language (`fromRequestOnly`), and the layout its logo and the picker (`TenantLook.NothingStored`).
+- Validation messages come from `ErrorMessageResourceType = typeof(Resources.PageTexts)`. `[Display]` needs a public resource
+  type, so labels are written in the views. Core's messages stay English, for the admin API and the console: a user page maps a
+  failure's code to its own text, and Identity's errors by `IdentityError.Code` (`Texts.Describe`).
+- A page's language comes from `PageLanguage.ChooseAsync`, in ADR-0016's order, and only among the tenant's languages. The picker
+  (`Account/Language`) is a POST that keeps an enabled language's exact tag only, sets `AuthServer.Language` under the tenant's
+  path, saves a signed-in user's language (`AccountService.SetLanguageAsync`, which records `user.updated`) and returns to a
+  local URL only.
+- Every email is one of `EmailMessages`' codes, composed by `EmailComposer.ComposeAsync`: in its recipient's language
+  (`CurrentTenant.LanguageFor`), never the actor's or the page's, from the tenant's template or the default, in the tenant's look,
+  from its sender name. Never write an email's text or HTML anywhere else. A link email is composed in the link's tenant:
+  `ActionEmail`'s send methods take the `EmailComposer` from the same scope as their `ActionTokenService`, and refuse one of
+  another tenant before issuing anything (`TenantProvisioning` invites a new tenant's administrator with that tenant's
+  scope's token service, composer and sender, from the operators' request); `LinkEmailSender` composes and sends in its own
+  scope, set to the email's tenant. A link whose email can't be composed is deleted. `EmailMessage.ToString()` and
+  `RenderedEmail.ToString()` print none of the email: a subject may hold the recipient's name. A new email adds a code, its placeholders and its texts in the three
+  languages. `EmailRenderer` substitutes values once and HTML-encodes everything a tenant wrote: no template engine, no markup,
+  no link but the real one.
+- Branding: only a value `Branding.IsAccentColor` accepts is stored, and so reaches the layout's `<style>`. A logo is PNG, JPEG
+  or WebP by its first bytes (`Branding.LogoTypeOf`), never SVG, and `Branding/Logo` serves it with its stored type, `nosniff`
+  and `default-src 'none'`. A sender name has no control or invisible formatting characters (`UnicodeCategory.Format`), and
+  a template no NUL. Dates in emails are `yyyy-MM-dd HH:mm UTC` in every language; durations come from `Durations.Describe`.
 
 ## Admin API
 
@@ -138,9 +176,10 @@ AuthServer can share a process, a DI container and a database with an app that h
   client-credentials tokens. Authentication is the `AuthServer.AdminApi` scheme: the bearer header only, validated by OpenIddict's
   `ValidateTokenContext` with the tenant's server options. Never OpenIddict's validation package: it holds one set of keys.
 - Each endpoint requires the policy of its scope (`AdminUsersReadPolicy`, `AdminUsersManagePolicy`, `AdminAuditReadPolicy`,
-  `AdminClientsManagePolicy`, `AdminTenantsManagePolicy`). A change needs manage. A new scope goes into `AdminScopes`, is registered
+  `AdminClientsManagePolicy`, `AdminTenantManagePolicy`, `AdminTenantsManagePolicy`). A change needs manage. A new scope goes into `AdminScopes`, is registered
   with OpenIddict, and gets its policy. `admin.tenants.manage` lives in the operators' tenant only: `ClientService` grants it nowhere
   else, and its policy checks the tenant too ([ADR-0007](../../docs/adr/0007-admin-api-users-clients-scopes-tenants.md)).
+  `admin.tenant.manage` (no "s") is any tenant's own languages, branding and email templates (ADR-0016), reserved like the others.
 - JSON goes through `AdminApiResults`: its own serializer options, explicit body reading, RFC 9457 problems with a stable `code`.
   Never minimal APIs' body binding, `Results.Problem` or `Results.Created`: they use the host app's JSON options.
 - Core services do the work and return `AdminResult` with an `AdminError` code. The console calls the same services.

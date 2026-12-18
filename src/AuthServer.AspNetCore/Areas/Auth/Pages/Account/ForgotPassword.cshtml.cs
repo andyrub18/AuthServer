@@ -1,8 +1,9 @@
 using System.ComponentModel.DataAnnotations;
-using System.Globalization;
 using AuthServer.AspNetCore.Identity;
+using AuthServer.AspNetCore.Localization;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Audit;
+using AuthServer.Core.Localization;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Identity;
@@ -31,8 +32,8 @@ public sealed class ForgotPasswordModel(
     /// <summary>The answer is shown: the same one for every address.</summary>
     public bool Answered { get; private set; }
 
-    /// <summary>How long the link works, in words: "1 hour".</summary>
-    public string Lifetime => Describe(settings.Value.PasswordResetLifetime);
+    /// <summary>How long the link works, in words, in the page's language: "1 hour".</summary>
+    public string Lifetime => Durations.Describe(settings.Value.PasswordResetLifetime, PageLanguage.Of(HttpContext));
 
     public void OnGet()
     {
@@ -65,19 +66,11 @@ public sealed class ForgotPasswordModel(
     public static ActionPurpose LinkFor(User user) =>
         user is { Status: UserStatus.Active, EmailConfirmed: true } ? ActionPurpose.PasswordReset : ActionPurpose.Invitation;
 
-    internal static string Describe(TimeSpan lifetime) =>
-        lifetime.TotalHours >= 1 && lifetime.Ticks % TimeSpan.TicksPerHour == 0
-            ? Plural((int)lifetime.TotalHours, "hour")
-            : Plural((int)Math.Ceiling(lifetime.TotalMinutes), "minute");
-
-    private static string Plural(int count, string unit) =>
-        string.Create(CultureInfo.InvariantCulture, $"{count} {unit}{(count == 1 ? "" : "s")}");
-
     public sealed class InputModel
     {
-        [Required]
-        [EmailAddress]
-        [StringLength(ActionTokenService.MaxEmailLength)]
+        [Required(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Required))]
+        [EmailAddress(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Email))]
+        [StringLength(ActionTokenService.MaxEmailLength, ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_TooLong))]
         public string Email { get; set; } = string.Empty;
     }
 }

@@ -292,5 +292,7 @@ public sealed class TenantTests
         }
 
         public Task UpdateAsync(Tenant tenant, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task UpdateSettingsAsync(Tenant tenant, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 }

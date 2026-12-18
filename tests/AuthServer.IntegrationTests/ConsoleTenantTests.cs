@@ -1,0 +1,222 @@
+using System.Net;
+using AuthServer.Core.Email;
+using AuthServer.Core.Tenancy;
+using AuthServer.IntegrationTests.Infrastructure;
+
+namespace AuthServer.IntegrationTests;
+
+/// <summary>
+/// The console's Tenant and Email templates pages (ADR-0016): the same services as the admin API's <c>/tenant</c>, for the tenant's
+/// administrators, in English.
+/// </summary>
+public sealed class ConsoleTenantTests(AuthServerFactory factory)
+{
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task An_administrator_changes_the_tenant_s_languages_and_look()
+    {
+        var (tenant, browser) = await AdministratorAsync();
+        using var _ = browser;
+
+        var response = await browser.SubmitFormAsync(tenant.Url("Auth/Admin/Settings"),
+            ("Input.Languages", "ht"), ("Input.Languages", "en"), ("Input.DefaultLanguage", "ht"),
+            ("Input.AccentColor", "#8A1C7C"), ("Input.EmailSenderName", " Acme "));
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal(tenant.Url("Auth/Admin/Settings?done=saved"), Oidc.PathOf(response.Headers.Location!));
+        var settings = await SettingsAsync(tenant);
+        Assert.Equal(["en", "ht"], settings.Languages);
+        Assert.Equal("ht", settings.DefaultLanguage);
+        Assert.Equal("#8a1c7c", settings.AccentColor);
+        Assert.Equal("Acme", settings.EmailSenderName);
+        Assert.Contains("The settings are saved.", await ReadAsync(await browser.GetAsync(tenant.Url("Auth/Admin/Settings?done=saved"))));
+    }
+
+    [Fact]
+    public async Task A_refused_setting_is_shown_and_nothing_changes()
+    {
+        var (tenant, browser) = await AdministratorAsync();
+        using var _ = browser;
+
+        var page = await ReadAsync(await browser.SubmitFormAsync(tenant.Url("Auth/Admin/Settings"),
+            ("Input.Languages", "en"), ("Input.DefaultLanguage", "en"), ("Input.AccentColor", "red"), ("Input.EmailSenderName", "")));
+
+        Assert.Contains("#RRGGBB", page);
+        Assert.Null((await SettingsAsync(tenant)).AccentColor);
+    }
+
+    [Fact]
+    public async Task An_administrator_uploads_and_removes_the_logo_after_a_confirmation()
+    {
+        var (tenant, browser) = await AdministratorAsync();
+        using var _ = browser;
+        var logo = TestData.Png();
+        var page = tenant.Url("Auth/Admin/Settings");
+        var confirmation = tenant.Url("Auth/Admin/Settings/RemoveLogo");
+
+        var uploaded = await browser.PostFileWithTokenFromAsync(page, page + "?handler=Logo", "logo", "logo.png", "image/png", logo);
+        var served = await (await browser.GetAsync(tenant.Url("Auth/Branding/Logo"))).Content.ReadAsByteArrayAsync(Cancellation);
+        var settings = await ReadAsync(await browser.GetAsync(page));
+        var asked = await ReadAsync(await browser.GetAsync(confirmation));
+        var stillServed = await browser.GetAsync(tenant.Url("Auth/Branding/Logo"));
+        var removed = await browser.PostWithTokenFromAsync(confirmation, confirmation);
+
+        Assert.Equal(tenant.Url("Auth/Admin/Settings?done=logo_saved"), Oidc.PathOf(uploaded.Headers.Location!));
+        Assert.Equal(logo, served);
+        Assert.Contains($"href=\"{confirmation}\"", settings);
+        Assert.Contains("Remove the logo", asked);
+        Assert.Equal(HttpStatusCode.OK, stillServed.StatusCode);
+        Assert.Equal(tenant.Url("Auth/Admin/Settings?done=logo_removed"), Oidc.PathOf(removed.Headers.Location!));
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync(tenant.Url("Auth/Branding/Logo"))).StatusCode);
+        Assert.Equal(page, Oidc.PathOf((await browser.GetAsync(confirmation)).Headers.Location!));
+    }
+
+    [Fact]
+    public async Task An_svg_logo_is_refused_in_the_console_too()
+    {
+        var (tenant, browser) = await AdministratorAsync();
+        using var _ = browser;
+        var page = tenant.Url("Auth/Admin/Settings");
+
+        var response = await browser.PostFileWithTokenFromAsync(page, page + "?handler=Logo", "logo", "logo.svg", "image/svg+xml",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>"u8.ToArray());
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("SVG", await ReadAsync(response));
+        Assert.Null((await SettingsAsync(tenant)).Logo);
+    }
+
+    [Fact]
+    public async Task The_templates_page_lists_each_message_in_each_enabled_language()
+    {
+        var (tenant, browser) = await AdministratorAsync();
+        using var _ = browser;
+        await factory.ConfigureTenantAsync(tenant, new TenantSettingsChange(["en", "ht"], "en"));
+
+        var page = await ReadAsync(await browser.GetAsync(tenant.Url("Auth/Admin/EmailTemplates")));
+
+        Assert.All(EmailMessages.All, message =>
+        {
+            Assert.Contains($"href=\"{tenant.Url($"Auth/Admin/EmailTemplates/Edit/{message}/en")}\"", page);
+            Assert.Contains($"href=\"{tenant.Url($"Auth/Admin/EmailTemplates/Edit/{message}/ht")}\"", page);
+        });
+        Assert.DoesNotContain("/fr\"", page);
+    }
+
+    [Fact]
+    public async Task An_administrator_previews_saves_and_resets_a_template_after_a_confirmation()
+    {
+        var (tenant, browser) = await AdministratorAsync();
+        using var _ = browser;
+        var edit = tenant.Url("Auth/Admin/EmailTemplates/Edit/invitation/en");
+
+        var shown = await ReadAsync(await browser.GetAsync(edit));
+        var preview = await ReadAsync(await browser.PostWithTokenFromAsync(edit, edit + "?handler=Preview",
+            ("Input.Subject", "Welcome to {{tenant}}"), ("Input.Body", "<b>Hi</b> {{first_name}}\n\n{{link}}")));
+        var unsaved = await TemplateAsync(tenant);
+        var saved = await browser.PostWithTokenFromAsync(edit, edit,
+            ("Input.Subject", "Welcome to {{tenant}}"), ("Input.Body", "Hi {{first_name}}\n\n{{link}}"));
+        var custom = await TemplateAsync(tenant);
+        var confirmation = tenant.Url("Auth/Admin/EmailTemplates/Reset/invitation/en");
+        var asked = await ReadAsync(await browser.GetAsync(confirmation));
+        var stillCustom = await TemplateAsync(tenant);
+        var reset = await browser.PostWithTokenFromAsync(confirmation, confirmation);
+
+        Assert.Contains("Set up your account", shown);
+        // The preview's HTML sits in a sandboxed frame, encoded twice: once by the renderer, once in the attribute.
+        Assert.Contains("<iframe class=\"preview\" sandbox srcdoc=\"", preview);
+        Assert.Contains("&amp;lt;b&amp;gt;Hi&amp;lt;/b&amp;gt; Alex", preview);
+        Assert.DoesNotContain("<b>Hi</b>", preview);
+        Assert.Contains("Welcome to Test tenant", preview);
+        Assert.False(unsaved!.Custom);
+        Assert.Equal(edit + "?done=saved", Oidc.PathOf(saved.Headers.Location!));
+        Assert.True(custom!.Custom);
+        Assert.Equal("Welcome to {{tenant}}", custom.Subject);
+        Assert.Contains("Welcome to {{tenant}}", asked);
+        Assert.True(stillCustom!.Custom);
+        Assert.Equal(edit + "?done=reset", Oidc.PathOf(reset.Headers.Location!));
+        Assert.False((await TemplateAsync(tenant))!.Custom);
+        Assert.Equal(edit, Oidc.PathOf((await browser.GetAsync(confirmation)).Headers.Location!));
+    }
+
+    [Fact]
+    public async Task A_refused_template_is_shown_and_not_saved()
+    {
+        var (tenant, browser) = await AdministratorAsync();
+        using var _ = browser;
+        var edit = tenant.Url("Auth/Admin/EmailTemplates/Edit/invitation/en");
+
+        var page = await ReadAsync(await browser.SubmitFormAsync(edit, ("Input.Subject", "Hello"), ("Input.Body", "No link, {{nickname}}.")));
+
+        Assert.Contains("{{link}}", page);
+        Assert.Contains("{{nickname}}", page);
+        Assert.False((await TemplateAsync(tenant))!.Custom);
+    }
+
+    [Theory]
+    [InlineData("Auth/Admin/EmailTemplates/Edit/welcome/en")]
+    [InlineData("Auth/Admin/EmailTemplates/Edit/invitation/es")]
+    [InlineData("Auth/Admin/EmailTemplates/Reset/welcome/en")]
+    [InlineData("Auth/Admin/EmailTemplates/Reset/invitation/es")]
+    public async Task An_unknown_template_is_not_found(string path)
+    {
+        var (tenant, browser) = await AdministratorAsync();
+        using var _ = browser;
+
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync(tenant.Url(path))).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_console_stays_english_whatever_the_tenant_s_languages()
+    {
+        var (tenant, browser) = await AdministratorAsync();
+        using var _ = browser;
+        await factory.ConfigureTenantAsync(tenant, new TenantSettingsChange(["en", "fr"], "fr"));
+        browser.Http.DefaultRequestHeaders.AcceptLanguage.ParseAdd("fr");
+
+        var console = await ReadAsync(await browser.GetAsync(tenant.Url("Auth/Admin/Settings")));
+        var account = await ReadAsync(await browser.GetAsync(tenant.Url("Auth/")));
+
+        Assert.Contains("<html lang=\"en\">", console);
+        Assert.DoesNotContain(tenant.Url("Auth/Account/Language"), console);
+        Assert.Contains("<html lang=\"fr\">", account);
+    }
+
+    [Theory]
+    [InlineData("Auth/Admin/Settings")]
+    [InlineData("Auth/Admin/EmailTemplates")]
+    [InlineData("Auth/Admin/EmailTemplates/Edit/invitation/en")]
+    [InlineData("Auth/Admin/EmailTemplates/Reset/invitation/en")]
+    [InlineData("Auth/Admin/Settings/RemoveLogo")]
+    public async Task The_tenant_pages_are_refused_to_users_who_aren_t_administrators(string path)
+    {
+        var tenant = await factory.CreateTenantAsync();
+        var user = await factory.CreateUserAsync(tenant);
+        using var browser = factory.CreateBrowser();
+        await browser.SignInAsync(tenant, user.Email!, TestData.Password);
+
+        var response = await browser.GetAsync(tenant.Url(path));
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.StartsWith(tenant.Url("Auth/Account/AccessDenied"), Oidc.PathOf(response.Headers.Location!));
+    }
+
+    // A tenant of its own, since a test changes its settings, and a browser signed in as its administrator.
+    private async Task<(TestTenant Tenant, TestBrowser Browser)> AdministratorAsync()
+    {
+        var tenant = await factory.CreateTenantAsync();
+        var administrator = await factory.CreateUserAsync(tenant, isAdministrator: true);
+        var browser = factory.CreateBrowser();
+        await browser.SignInAsync(tenant, administrator.Email!, TestData.Password);
+        return (tenant, browser);
+    }
+
+    private Task<TenantSettings> SettingsAsync(TestTenant tenant) =>
+        factory.UseAsync<TenantSettingsService, TenantSettings>(tenant, settings => settings.GetAsync(Cancellation));
+
+    private Task<EmailTemplateView?> TemplateAsync(TestTenant tenant) =>
+        factory.UseAsync<EmailTemplateService, EmailTemplateView?>(tenant, templates => templates.GetAsync("invitation", "en", Cancellation));
+
+    private static Task<string> ReadAsync(HttpResponseMessage response) => response.Content.ReadAsStringAsync(Cancellation);
+}

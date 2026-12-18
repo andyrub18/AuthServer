@@ -29,14 +29,12 @@ public sealed class EmailSenderTests
     }
 
     [Fact]
-    public void An_email_message_prints_neither_its_address_nor_its_bodies()
+    public void An_email_message_prints_neither_its_address_nor_its_subject_nor_its_bodies()
     {
-        // An embedding app's sender might log the message it was given.
+        // An embedding app's sender might log the message it was given, and a tenant's subject may hold the recipient's name.
         var printed = Message.ToString();
 
-        Assert.DoesNotContain(Message.To, printed);
-        Assert.DoesNotContain("secret-link", printed);
-        Assert.Contains(Message.Subject, printed);
+        Assert.Equal("EmailMessage", printed);
     }
 
     private sealed class ListLogger : ILogger<LogEmailSender>

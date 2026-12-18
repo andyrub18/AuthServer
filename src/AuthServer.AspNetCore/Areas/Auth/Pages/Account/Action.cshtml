@@ -5,10 +5,10 @@
     var purpose = Model.Used?.Purpose ?? Model.Pending?.Token.Purpose;
     ViewData["Title"] = purpose switch
     {
-        ActionPurpose.Invitation => "Set up your account",
-        ActionPurpose.PasswordReset => "Set a new password",
-        ActionPurpose.EmailChange => "Confirm your new email address",
-        _ => "Confirm your email",
+        ActionPurpose.Invitation => PageTexts.Action_InvitationTitle,
+        ActionPurpose.PasswordReset => PageTexts.Action_ResetTitle,
+        ActionPurpose.EmailChange => PageTexts.Action_EmailChangeTitle,
+        _ => PageTexts.Action_VerifyTitle,
     };
 }
 
@@ -17,34 +17,34 @@
     {
         @if (Model.Used.Purpose == ActionPurpose.EmailVerification)
         {
-            <h1>Email confirmed</h1>
-            <p class="notice">Your email address is confirmed. You can now sign in.</p>
+            <h1>@PageTexts.Action_EmailConfirmed</h1>
+            <p class="notice">@PageTexts.Action_EmailConfirmedText</p>
         }
         else if (Model.Used.Purpose == ActionPurpose.EmailChange)
         {
-            <h1>Email address changed</h1>
-            <p class="notice">Your email address is now <strong>@Model.Used.NewEmail</strong>. You were signed out everywhere: sign in with the new address.</p>
+            <h1>@PageTexts.Action_EmailChanged</h1>
+            <p class="notice">@Texts.WithStrong(PageTexts.Action_EmailChangedText, Model.Used.NewEmail)</p>
         }
         else
         {
-            <h1>Password set</h1>
-            <p class="notice">Your password is set. You can now sign in with it.</p>
+            <h1>@PageTexts.Action_PasswordSet</h1>
+            <p class="notice">@PageTexts.Action_PasswordSetText</p>
         }
 
         @if (Model.Return is not null)
         {
-            <p><a href="@Model.Return.Uri" rel="noreferrer">Continue to @Model.Return.DisplayName</a></p>
+            <p><a href="@Model.Return.Uri" rel="noreferrer">@Texts.Format(PageTexts.Action_Continue, Model.Return.DisplayName)</a></p>
         }
         else
         {
-            <p><a asp-page="./Login">Go to sign in</a></p>
+            <p><a asp-page="./Login">@PageTexts.Common_GoToSignIn</a></p>
         }
     }
     else if (Model.Error is not null)
     {
-        <h1>@(Model.Error == ActionTokenService.InvalidLink ? "Link not valid" : "The link couldn't be used")</h1>
+        <h1>@(Model.Error == PageTexts.Action_Invalid ? PageTexts.Action_InvalidTitle : PageTexts.Action_FailedTitle)</h1>
         <p>@Model.Error</p>
-        <p><a asp-page="./Login">Go to sign in</a></p>
+        <p><a asp-page="./Login">@PageTexts.Common_GoToSignIn</a></p>
     }
     else if (Model.Pending is not null && Model.SetsPassword)
     {
@@ -53,44 +53,44 @@
         <form method="post" asp-page="./Action" class="stacked">
             <input type="hidden" asp-for="Token" />
             <div asp-validation-summary="ModelOnly" class="errors"></div>
-            <p>Choose a password for <strong>@Model.Pending.User.Email</strong>.</p>
+            <p>@Texts.WithStrong(PageTexts.Action_ChoosePasswordFor, Model.Pending.User.Email)</p>
             <input type="email" name="username" value="@Model.Pending.User.Email" autocomplete="username" readonly hidden />
 
-            <label asp-for="Input.Password"></label>
+            <label asp-for="Input.Password">@PageTexts.Action_NewPassword</label>
             <input asp-for="Input.Password" autocomplete="new-password" />
-            <span class="hint">At least 8 characters, with upper and lower case letters and a digit.</span>
+            <span class="hint">@Texts.Format(PageTexts.Common_PasswordHint, Model.RequiredLength)</span>
             <span asp-validation-for="Input.Password" class="field-error"></span>
 
-            <label asp-for="Input.ConfirmPassword"></label>
+            <label asp-for="Input.ConfirmPassword">@PageTexts.Action_ConfirmPassword</label>
             <input asp-for="Input.ConfirmPassword" autocomplete="new-password" />
             <span asp-validation-for="Input.ConfirmPassword" class="field-error"></span>
 
             <div class="actions">
-                <button type="submit">Set password</button>
+                <button type="submit">@PageTexts.Action_SetPassword</button>
             </div>
         </form>
     }
     else if (Model.Pending is not null && Model.ChangesEmail)
     {
-        <h1>Confirm your new email address</h1>
+        <h1>@PageTexts.Action_EmailChangeTitle</h1>
         @* Only the new address: whoever holds this link may not be the account's owner, and mustn't learn its current address. *@
         <form method="post" asp-page="./Action" class="stacked">
             <input type="hidden" asp-for="Token" />
-            <p>Make <strong>@Model.Pending.Token.NewEmail</strong> your account's email address. You'll be signed out everywhere, and sign in with it.</p>
+            <p>@Texts.WithStrong(PageTexts.Action_MakeAddress, Model.Pending.Token.NewEmail)</p>
             <div class="actions">
-                <button type="submit">Confirm</button>
+                <button type="submit">@PageTexts.Action_Confirm</button>
             </div>
         </form>
     }
     else if (Model.Pending is not null)
     {
-        <h1>Confirm your email</h1>
+        <h1>@PageTexts.Action_VerifyTitle</h1>
         @* Posts to the bare page: the secret travels in the body, not in a second URL. *@
         <form method="post" asp-page="./Action" class="stacked">
             <input type="hidden" asp-for="Token" />
-            <p>Confirm that <strong>@Model.Pending.User.Email</strong> is your email address. If you have no account here, close this page.</p>
+            <p>@Texts.WithStrong(PageTexts.Action_ConfirmThat, Model.Pending.User.Email)</p>
             <div class="actions">
-                <button type="submit">Confirm</button>
+                <button type="submit">@PageTexts.Action_Confirm</button>
             </div>
         </form>
     }

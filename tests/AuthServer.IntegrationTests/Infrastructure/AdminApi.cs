@@ -22,6 +22,14 @@ public static class AdminApi
         return http.SendAsync(request, cancellationToken ?? Cancellation);
     }
 
+    /// <summary>An image as a request's body, with its <c>Content-Type</c>: what <c>PUT /tenant/logo</c> takes.</summary>
+    public static ByteArrayContent Image(byte[] content, string contentType)
+    {
+        var image = new ByteArrayContent(content);
+        image.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+        return image;
+    }
+
     public static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response)
     {
         var text = await response.Content.ReadAsStringAsync(Cancellation);

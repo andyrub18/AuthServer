@@ -1,10 +1,10 @@
 @page
 @{
-    ViewData["Title"] = "Access denied";
+    ViewData["Title"] = PageTexts.AccessDenied_Title;
 }
 
 <section class="card narrow">
-    <h1>Access denied</h1>
-    <p>Your account doesn't have access to this page.</p>
-    <p><a asp-page="/Index">Back to your account</a></p>
+    <h1>@PageTexts.AccessDenied_Title</h1>
+    <p>@PageTexts.AccessDenied_Text</p>
+    <p><a asp-page="/Index">@PageTexts.Common_BackToAccount</a></p>
 </section>

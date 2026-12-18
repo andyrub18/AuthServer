@@ -1,49 +1,49 @@
 @page
 @model IndexModel
 @{
-    ViewData["Title"] = "Your account";
+    ViewData["Title"] = PageTexts.Account_Title;
 }
 
 <section class="card">
-    <h1>Your account</h1>
+    <h1>@PageTexts.Account_Title</h1>
     @if (Model.DoneMessage is not null)
     {
         <p class="notice">@Model.DoneMessage</p>
     }
     <dl class="details">
-        <dt>Name</dt>
+        <dt>@PageTexts.Account_Name</dt>
         <dd>@Model.FullName</dd>
-        <dt>Email</dt>
+        <dt>@PageTexts.Common_Email</dt>
         <dd>@Model.Email</dd>
     </dl>
-    <p><a asp-page="/Account/ChangePassword">Change your password</a> · <a asp-page="/Account/ChangeEmail">Change your email address</a></p>
+    <p><a asp-page="/Account/ChangePassword">@PageTexts.Account_ChangePassword</a> · <a asp-page="/Account/ChangeEmail">@PageTexts.Account_ChangeEmail</a></p>
     @if (Model.IsAdministrator)
     {
-        <p><a asp-page="/Admin/Index">Go to administration</a></p>
+        <p><a asp-page="/Admin/Index">@PageTexts.Account_Administration</a></p>
     }
 </section>
 
 <section class="card">
-    <h2>Your sessions</h2>
+    <h2>@PageTexts.Account_Sessions</h2>
     <table>
         <thead>
-        <tr><th>Signed in</th><th>Last active</th><th></th></tr>
+        <tr><th>@PageTexts.Account_SignedIn</th><th>@PageTexts.Account_LastActive</th><th></th></tr>
         </thead>
         <tbody>
         @foreach (var session in Model.Sessions)
         {
             <tr>
-                <td>@session.CreatedAt.ToString("yyyy-MM-dd HH:mm 'UTC'")</td>
-                <td>@session.LastSeenAt.ToString("yyyy-MM-dd HH:mm 'UTC'")</td>
-                <td>@(session.Id == Model.CurrentSessionId ? "This browser" : "")</td>
+                <td>@session.CreatedAt.ToString("yyyy-MM-dd HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture)</td>
+                <td>@session.LastSeenAt.ToString("yyyy-MM-dd HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture)</td>
+                <td>@(session.Id == Model.CurrentSessionId ? PageTexts.Account_ThisBrowser : "")</td>
             </tr>
         }
         </tbody>
     </table>
     <form method="post" asp-page-handler="SignOutEverywhere" class="stacked">
-        <p class="muted">Signs you out of every browser, and of the apps that stay signed in for you.</p>
+        <p class="muted">@PageTexts.Account_SignOutEverywhereHint</p>
         <div class="actions">
-            <button type="submit">Sign out everywhere</button>
+            <button type="submit">@PageTexts.Account_SignOutEverywhere</button>
         </div>
     </form>
 </section>

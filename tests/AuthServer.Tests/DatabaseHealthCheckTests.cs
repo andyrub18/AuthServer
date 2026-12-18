@@ -45,5 +45,7 @@ public sealed class DatabaseHealthCheckTests
         public Task AddAsync(Tenant tenant, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
         public Task UpdateAsync(Tenant tenant, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task UpdateSettingsAsync(Tenant tenant, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }

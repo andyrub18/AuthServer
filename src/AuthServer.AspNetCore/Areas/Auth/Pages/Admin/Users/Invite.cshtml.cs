@@ -15,7 +15,7 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Users;
 /// password (ADR-0012).
 /// </summary>
 public sealed class InviteModel(
-    UserAdminService users, ActionTokenService actionTokens, IEmailSender emailSender, ITenantContext tenantContext,
+    UserAdminService users, ActionTokenService actionTokens, EmailComposer emailComposer, IEmailSender emailSender, ITenantContext tenantContext,
     AuthServerSignInManager signInManager, AuditService audit) : PageModel
 {
     [BindProperty]
@@ -56,7 +56,7 @@ public sealed class InviteModel(
         }
 
         var sent = await ActionEmail.SendAsync(
-            created.Value!, tenantContext.Current!, ActionPurpose.Invitation, options: null, actionTokens, emailSender, Request, cancellationToken);
+            created.Value!, tenantContext.Current!, ActionPurpose.Invitation, options: null, actionTokens, emailComposer, emailSender, Request, cancellationToken);
         if (!sent.Succeeded)
         {
             // Logged by the user's id (ADR-0013). The user stays: inviting again would find the address taken.

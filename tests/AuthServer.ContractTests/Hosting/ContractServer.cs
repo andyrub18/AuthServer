@@ -38,7 +38,10 @@ public sealed partial class ContractServer : IAsyncLifetime
     /// <summary>The tenant the suite works in.</summary>
     public string Tenant { get; private set; } = string.Empty;
 
-    /// <summary>A service client of <see cref="Tenant"/> with <c>admin.users.manage</c>, <c>admin.audit.read</c> and <c>admin.clients.manage</c>.</summary>
+    /// <summary>
+    /// A service client of <see cref="Tenant"/> with <c>admin.users.manage</c>, <c>admin.audit.read</c>, <c>admin.clients.manage</c> and
+    /// <c>admin.tenant.manage</c>.
+    /// </summary>
     public ContractCredentials Client { get; private set; } = null!;
 
     /// <summary>A service client of the operators' tenant with <c>admin.tenants.manage</c>; null when none was given.</summary>

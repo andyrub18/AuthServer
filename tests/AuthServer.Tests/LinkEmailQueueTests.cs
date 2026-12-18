@@ -16,8 +16,8 @@ public sealed class LinkEmailQueueTests
     public void A_queued_email_prints_neither_its_address_nor_its_link()
     {
         var userId = Guid.NewGuid();
-        var email = new QueuedLinkEmail(Tenant, userId, ActionPurpose.PasswordReset, "the-secret",
-            new EmailMessage("someone@example.test", "Set a new password", "<a href=\"https://x/?token=the-secret\">", "https://x/?token=the-secret"));
+        var email = new QueuedLinkEmail(Tenant, userId, ActionPurpose.PasswordReset, "the-secret", EmailMessages.PasswordResetRequested,
+            new EmailRecipient("someone@example.test", "Alex", "Morgan", "fr"), "https://x/?token=the-secret", TimeSpan.FromHours(1));
 
         var printed = email.ToString();
 
@@ -48,7 +48,7 @@ public sealed class LinkEmailQueueTests
     public async Task The_sender_sees_the_tenant_that_queued_the_email()
     {
         var seen = new List<CurrentTenant?>();
-        await using var services = Services(provider => new Sender(() => seen.Add(provider.GetRequiredService<ITenantContext>().Current)));
+        await using var services = Services(provider => new Sender(_ => seen.Add(provider.GetRequiredService<ITenantContext>().Current)));
 
         await SendAsync(services, Email());
 
@@ -56,10 +56,24 @@ public sealed class LinkEmailQueueTests
     }
 
     [Fact]
+    public async Task The_email_is_composed_in_the_tenant_that_queued_it()
+    {
+        var sent = new List<EmailMessage>();
+        await using var services = Services(_ => new Sender(sent.Add));
+
+        await SendAsync(services, Email());
+
+        var message = Assert.Single(sent);
+        Assert.Equal("a@example.test", message.To);
+        Assert.Contains("Acme", message.TextBody, StringComparison.Ordinal);
+        Assert.Contains("https://x/?token=secret", message.TextBody, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_scope_that_fails_to_close_doesn_t_stop_the_next_email()
     {
         var sent = 0;
-        await using var services = Services(_ => new Sender(() => sent++, failsToClose: true));
+        await using var services = Services(_ => new Sender(_ => sent++, failsToClose: true));
 
         await SendAsync(services, Email(), Email());
 
@@ -71,6 +85,10 @@ public sealed class LinkEmailQueueTests
             .AddScoped<TenantContext>()
             .AddScoped<ITenantContext>(provider => provider.GetRequiredService<TenantContext>())
             .AddScoped(sender)
+            .AddScoped<IEmailTemplateStore, EmailTemplateTests.FakeTemplateStore>()
+            .AddScoped<ITenantLogoStore, EmailTemplateTests.FakeLogoStore>()
+            .AddScoped<ITenantPublicUrls, EmailTemplateTests.FakePublicUrls>()
+            .AddScoped<EmailComposer>()
             .BuildServiceProvider();
 
     // Queues the emails, then stops the sender, which sends what's queued first.
@@ -85,11 +103,11 @@ public sealed class LinkEmailQueueTests
         await sender.StopAsync(TestContext.Current.CancellationToken);
     }
 
-    private sealed class Sender(Action onSend, bool failsToClose = false) : IEmailSender, IAsyncDisposable
+    private sealed class Sender(Action<EmailMessage> onSend, bool failsToClose = false) : IEmailSender, IAsyncDisposable
     {
         public Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
         {
-            onSend();
+            onSend(message);
             return Task.CompletedTask;
         }
 
@@ -97,5 +115,6 @@ public sealed class LinkEmailQueueTests
     }
 
     private static QueuedLinkEmail Email() =>
-        new(Tenant, Guid.NewGuid(), ActionPurpose.PasswordReset, "secret", new EmailMessage("a@example.test", "s", "h", "t"));
+        new(Tenant, Guid.NewGuid(), ActionPurpose.PasswordReset, "secret", EmailMessages.PasswordResetRequested,
+            new EmailRecipient("a@example.test", null, null, null), "https://x/?token=secret", TimeSpan.FromHours(1));
 }

@@ -1,0 +1,66 @@
+@page "{message}/{language}"
+@model AuthServer.AspNetCore.Areas.Auth.Pages.Admin.EmailTemplates.EditModel
+@using AuthServer.Core.Email
+@{
+    ViewData["Title"] = "Email template";
+}
+
+<section class="card">
+    <h1>@Model.Description</h1>
+    <dl class="details">
+        <dt>Email</dt>
+        <dd><code>@Model.Message</code></dd>
+        <dt>Language</dt>
+        <dd>@Languages.NativeName(Model.Language) <span class="muted">@Model.Language</span></dd>
+        <dt>Template</dt>
+        <dd>@(Model.Custom ? "The tenant's own" : "AuthServer's")</dd>
+    </dl>
+    @if (Model.Notice is { } notice)
+    {
+        <p class="notice">@notice</p>
+    }
+    <form method="post" class="stacked">
+        <div asp-validation-summary="ModelOnly" class="errors"></div>
+
+        <label asp-for="Input.Subject">Subject</label>
+        <input asp-for="Input.Subject" maxlength="@EmailTemplateRules.MaxSubjectLength" />
+
+        <label asp-for="Input.Body">Body</label>
+        <textarea asp-for="Input.Body" rows="12" maxlength="@EmailTemplateRules.MaxBodyLength"></textarea>
+        <span class="hint">
+            Plain text: a blank line starts a paragraph. Placeholders: @string.Join(", ", Model.Placeholders.Select(EmailPlaceholders.Of)).
+            @if (EmailMessages.HasLink(Model.Message))
+            {
+                <text>The body holds {{link}} once: it becomes a button labeled with the subject, followed by the address.</text>
+            }
+        </span>
+
+        <div class="actions">
+            <button type="submit">Save</button>
+            <button type="submit" asp-page-handler="Preview" class="secondary">Preview</button>
+            <a asp-page="./Index">Back to the templates</a>
+        </div>
+    </form>
+    @if (Model.Custom)
+    {
+        <div class="actions">
+            <a class="button danger" asp-page="./Reset" asp-route-message="@Model.Message" asp-route-language="@Model.Language">Go back to AuthServer's template…</a>
+        </div>
+    }
+</section>
+
+@if (Model.Preview is { } preview)
+{
+    <section class="card">
+        <h2>Preview</h2>
+        <p class="muted">With sample names and times. Not saved.</p>
+        <dl class="details">
+            <dt>Subject</dt>
+            <dd>@preview.Subject</dd>
+        </dl>
+        @* No script runs in it: the sandbox allows nothing. *@
+        <iframe class="preview" sandbox srcdoc="@preview.HtmlBody" title="The email's HTML"></iframe>
+        <h3>Text version</h3>
+        <pre>@preview.TextBody</pre>
+    </section>
+}

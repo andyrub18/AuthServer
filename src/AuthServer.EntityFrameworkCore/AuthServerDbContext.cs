@@ -2,7 +2,9 @@ using System.Linq.Expressions;
 using System.Reflection;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Audit;
+using AuthServer.Core.Email;
 using AuthServer.Core.Keys;
+using AuthServer.Core.Localization;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
@@ -50,6 +52,10 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
 
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
+    public DbSet<TenantLogo> TenantLogos => Set<TenantLogo>();
+
+    public DbSet<EmailTemplate> EmailTemplates => Set<EmailTemplate>();
+
     /// <summary>The tenant the query filters and the connection's row-level security setting use. None matches no row.</summary>
     internal Guid? CurrentTenantId => tenantContext.Current?.Id;
 
@@ -76,6 +82,29 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
             tenant.Property(t => t.DisplayName).HasMaxLength(TenantService.MaxDisplayNameLength);
             tenant.Property(t => t.Status).HasConversion<string>().HasMaxLength(20);
             tenant.Property(t => t.SignUp).HasConversion<string>().HasMaxLength(20);
+            // ADR-0016: existing tenants start with English alone. TenantSettingsService checks the values.
+            tenant.Property(t => t.Languages).HasColumnType("text[]").HasDefaultValueSql("'{en}'::text[]");
+            tenant.Property(t => t.DefaultLanguage).HasColumnType("text").HasDefaultValue(Languages.English);
+            tenant.Property(t => t.AccentColor).HasColumnType("text");
+            tenant.Property(t => t.EmailSenderName).HasColumnType("text");
+        });
+
+        builder.Entity<TenantLogo>(logo =>
+        {
+            logo.ToTable("tenant_logos");
+            logo.HasIndex(l => l.TenantId).IsUnique();
+            logo.Property(l => l.ContentType).HasMaxLength(20);
+            logo.Property(l => l.ContentHash).HasMaxLength(64);
+        });
+
+        builder.Entity<EmailTemplate>(template =>
+        {
+            template.ToTable("email_templates");
+            template.HasIndex(t => new { t.TenantId, t.Message, t.Language }).IsUnique();
+            template.Property(t => t.Message).HasMaxLength(40);
+            template.Property(t => t.Language).HasMaxLength(UserAdminService.MaxLanguageLength);
+            template.Property(t => t.Subject).HasMaxLength(EmailTemplateRules.MaxSubjectLength);
+            template.Property(t => t.Body).HasMaxLength(EmailTemplateRules.MaxBodyLength);
         });
 
         builder.Entity<User>(user =>

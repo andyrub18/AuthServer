@@ -1,0 +1,344 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Layout_Administration" xml:space="preserve">
+    <value>Administration</value>
+  </data>
+  <data name="Layout_SignOut" xml:space="preserve">
+    <value>Sign out</value>
+  </data>
+  <data name="Layout_Language" xml:space="preserve">
+    <value>Language</value>
+  </data>
+  <data name="Validation_Required" xml:space="preserve">
+    <value>Fill in this field.</value>
+  </data>
+  <data name="Validation_Email" xml:space="preserve">
+    <value>Enter a valid email address.</value>
+  </data>
+  <data name="Validation_TooLong" xml:space="preserve">
+    <value>Use at most {1} characters.</value>
+    <comment>{1} is the most characters allowed ({0}, the field, and {2}, the fewest, are unused).</comment>
+  </data>
+  <data name="Common_Email" xml:space="preserve">
+    <value>Email</value>
+  </data>
+  <data name="Common_Password" xml:space="preserve">
+    <value>Password</value>
+  </data>
+  <data name="Common_CurrentPassword" xml:space="preserve">
+    <value>Current password</value>
+  </data>
+  <data name="Common_PasswordHint" xml:space="preserve">
+    <value>At least {0} characters, with upper and lower case letters and a digit.</value>
+    <comment>{0} is the fewest characters.</comment>
+  </data>
+  <data name="Common_BackToSignIn" xml:space="preserve">
+    <value>Back to sign in</value>
+  </data>
+  <data name="Common_GoToSignIn" xml:space="preserve">
+    <value>Go to sign in</value>
+  </data>
+  <data name="Common_BackToAccount" xml:space="preserve">
+    <value>Back to your account</value>
+  </data>
+  <data name="Common_SendLink" xml:space="preserve">
+    <value>Send the link</value>
+  </data>
+  <data name="Common_CheckEmail" xml:space="preserve">
+    <value>Check your email</value>
+  </data>
+  <data name="Common_WrongCurrentPassword" xml:space="preserve">
+    <value>That isn't your current password.</value>
+  </data>
+  <data name="Common_LockedOut" xml:space="preserve">
+    <value>Too many failed attempts. Try again in a few minutes.</value>
+  </data>
+  <data name="Common_EmailNotSent" xml:space="preserve">
+    <value>The email couldn't be sent: try again later.</value>
+  </data>
+  <data name="Password_TooShort" xml:space="preserve">
+    <value>Use at least {0} characters.</value>
+  </data>
+  <data name="Password_RequiresDigit" xml:space="preserve">
+    <value>Use at least one digit (0-9).</value>
+  </data>
+  <data name="Password_RequiresLower" xml:space="preserve">
+    <value>Use at least one lowercase letter.</value>
+  </data>
+  <data name="Password_RequiresUpper" xml:space="preserve">
+    <value>Use at least one uppercase letter.</value>
+  </data>
+  <data name="Password_RequiresNonAlphanumeric" xml:space="preserve">
+    <value>Use at least one character that isn't a letter or a digit.</value>
+  </data>
+  <data name="Password_RequiresUniqueChars" xml:space="preserve">
+    <value>Use at least {0} different characters.</value>
+  </data>
+  <data name="Password_Rejected" xml:space="preserve">
+    <value>Choose another password.</value>
+  </data>
+  <data name="Login_Title" xml:space="preserve">
+    <value>Sign in</value>
+  </data>
+  <data name="Login_RememberMe" xml:space="preserve">
+    <value>Keep me signed in</value>
+  </data>
+  <data name="Login_Submit" xml:space="preserve">
+    <value>Sign in</value>
+  </data>
+  <data name="Login_Forgot" xml:space="preserve">
+    <value>Forgot your password?</value>
+  </data>
+  <data name="Login_NoAccount" xml:space="preserve">
+    <value>No account?</value>
+  </data>
+  <data name="Login_CreateOne" xml:space="preserve">
+    <value>Create one</value>
+  </data>
+  <data name="Login_Invalid" xml:space="preserve">
+    <value>Invalid email or password.</value>
+  </data>
+  <data name="Login_ConfirmLinkInEmail" xml:space="preserve">
+    <value>Confirm your email address before signing in. The link is in the email we sent you.</value>
+  </data>
+  <data name="Login_ConfirmNewLinkSent" xml:space="preserve">
+    <value>Confirm your email address before signing in. We've sent you a new link.</value>
+  </data>
+  <data name="Login_ConfirmLinkNotSent" xml:space="preserve">
+    <value>Confirm your email address before signing in. We couldn't send a new link: try again in a few minutes.</value>
+  </data>
+  <data name="Register_Title" xml:space="preserve">
+    <value>Create an account</value>
+  </data>
+  <data name="Register_FirstName" xml:space="preserve">
+    <value>First name</value>
+  </data>
+  <data name="Register_LastName" xml:space="preserve">
+    <value>Last name</value>
+  </data>
+  <data name="Register_Submit" xml:space="preserve">
+    <value>Create account</value>
+  </data>
+  <data name="Register_HaveAccount" xml:space="preserve">
+    <value>I already have an account</value>
+  </data>
+  <data name="Register_CreatedTitle" xml:space="preserve">
+    <value>Account created</value>
+  </data>
+  <data name="Register_EmailNotSent" xml:space="preserve">
+    <value>Your account is created, but we couldn't send the confirmation email. Sign in to get a new link.</value>
+  </data>
+  <data name="Register_Sent" xml:space="preserve">
+    <value>We sent a link to {0}. Open it to confirm your address, then sign in.</value>
+  </data>
+  <data name="Register_EmailTaken" xml:space="preserve">
+    <value>An account already uses this address.</value>
+  </data>
+  <data name="Register_EmailInvalid" xml:space="preserve">
+    <value>The email address is not valid.</value>
+  </data>
+  <data name="Register_Failed" xml:space="preserve">
+    <value>The account couldn't be created. Try again.</value>
+  </data>
+  <data name="Forgot_Title" xml:space="preserve">
+    <value>Forgot your password?</value>
+  </data>
+  <data name="Forgot_Intro" xml:space="preserve">
+    <value>Type the email address of your account. We'll send it a link to set a new password.</value>
+  </data>
+  <data name="Forgot_Answer" xml:space="preserve">
+    <value>If an account uses this address, we've sent it a link to set a new password. The link works for {0}.</value>
+  </data>
+  <data name="Forgot_NothingArrived" xml:space="preserve">
+    <value>Nothing arrived? Check your spam folder. You can ask again in a few minutes.</value>
+  </data>
+  <data name="Action_InvitationTitle" xml:space="preserve">
+    <value>Set up your account</value>
+  </data>
+  <data name="Action_ResetTitle" xml:space="preserve">
+    <value>Set a new password</value>
+  </data>
+  <data name="Action_EmailChangeTitle" xml:space="preserve">
+    <value>Confirm your new email address</value>
+  </data>
+  <data name="Action_VerifyTitle" xml:space="preserve">
+    <value>Confirm your email</value>
+  </data>
+  <data name="Action_EmailConfirmed" xml:space="preserve">
+    <value>Email confirmed</value>
+  </data>
+  <data name="Action_EmailConfirmedText" xml:space="preserve">
+    <value>Your email address is confirmed. You can now sign in.</value>
+  </data>
+  <data name="Action_EmailChanged" xml:space="preserve">
+    <value>Email address changed</value>
+  </data>
+  <data name="Action_EmailChangedText" xml:space="preserve">
+    <value>Your email address is now {0}. You were signed out everywhere: sign in with the new address.</value>
+  </data>
+  <data name="Action_PasswordSet" xml:space="preserve">
+    <value>Password set</value>
+  </data>
+  <data name="Action_PasswordSetText" xml:space="preserve">
+    <value>Your password is set. You can now sign in with it.</value>
+  </data>
+  <data name="Action_Continue" xml:space="preserve">
+    <value>Continue to {0}</value>
+  </data>
+  <data name="Action_InvalidTitle" xml:space="preserve">
+    <value>Link not valid</value>
+  </data>
+  <data name="Action_FailedTitle" xml:space="preserve">
+    <value>The link couldn't be used</value>
+  </data>
+  <data name="Action_Invalid" xml:space="preserve">
+    <value>This link is invalid or has expired.</value>
+  </data>
+  <data name="Action_EmailTaken" xml:space="preserve">
+    <value>This address is used by another account.</value>
+  </data>
+  <data name="Action_Failed" xml:space="preserve">
+    <value>The link couldn't be used. Try again.</value>
+  </data>
+  <data name="Action_ChoosePasswordFor" xml:space="preserve">
+    <value>Choose a password for {0}.</value>
+  </data>
+  <data name="Action_NewPassword" xml:space="preserve">
+    <value>New password</value>
+  </data>
+  <data name="Action_ConfirmPassword" xml:space="preserve">
+    <value>Confirm the password</value>
+  </data>
+  <data name="Action_SetPassword" xml:space="preserve">
+    <value>Set password</value>
+  </data>
+  <data name="Action_PasswordsDontMatch" xml:space="preserve">
+    <value>The passwords don't match.</value>
+  </data>
+  <data name="Action_MakeAddress" xml:space="preserve">
+    <value>Make {0} your account's email address. You'll be signed out everywhere, and sign in with it.</value>
+  </data>
+  <data name="Action_Confirm" xml:space="preserve">
+    <value>Confirm</value>
+  </data>
+  <data name="Action_ConfirmThat" xml:space="preserve">
+    <value>Confirm that {0} is your email address. If you have no account here, close this page.</value>
+  </data>
+  <data name="Account_Title" xml:space="preserve">
+    <value>Your account</value>
+  </data>
+  <data name="Account_Name" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="Account_ChangePassword" xml:space="preserve">
+    <value>Change your password</value>
+  </data>
+  <data name="Account_ChangeEmail" xml:space="preserve">
+    <value>Change your email address</value>
+  </data>
+  <data name="Account_Administration" xml:space="preserve">
+    <value>Go to administration</value>
+  </data>
+  <data name="Account_Sessions" xml:space="preserve">
+    <value>Your sessions</value>
+  </data>
+  <data name="Account_SignedIn" xml:space="preserve">
+    <value>Signed in</value>
+  </data>
+  <data name="Account_LastActive" xml:space="preserve">
+    <value>Last active</value>
+  </data>
+  <data name="Account_ThisBrowser" xml:space="preserve">
+    <value>This browser</value>
+  </data>
+  <data name="Account_SignOutEverywhereHint" xml:space="preserve">
+    <value>Signs you out of every browser, and of the apps that stay signed in for you.</value>
+  </data>
+  <data name="Account_SignOutEverywhere" xml:space="preserve">
+    <value>Sign out everywhere</value>
+  </data>
+  <data name="Account_PasswordChanged" xml:space="preserve">
+    <value>Your password is changed. Every other browser, and the apps that stay signed in for you, were signed out.</value>
+  </data>
+  <data name="ChangePassword_Title" xml:space="preserve">
+    <value>Change your password</value>
+  </data>
+  <data name="ChangePassword_New" xml:space="preserve">
+    <value>New password</value>
+  </data>
+  <data name="ChangePassword_Again" xml:space="preserve">
+    <value>The new password again</value>
+  </data>
+  <data name="ChangePassword_OthersSignedOut" xml:space="preserve">
+    <value>Every other browser, and the apps that stay signed in for you, will be signed out. This one stays signed in.</value>
+  </data>
+  <data name="ChangePassword_Submit" xml:space="preserve">
+    <value>Change password</value>
+  </data>
+  <data name="ChangePassword_Mismatch" xml:space="preserve">
+    <value>The new passwords don't match.</value>
+  </data>
+  <data name="ChangeEmail_Title" xml:space="preserve">
+    <value>Change your email address</value>
+  </data>
+  <data name="ChangeEmail_SentTitle" xml:space="preserve">
+    <value>Check your new address</value>
+  </data>
+  <data name="ChangeEmail_Sent" xml:space="preserve">
+    <value>We've sent a link to {0}. Your address changes when you open it.</value>
+  </data>
+  <data name="ChangeEmail_Until" xml:space="preserve">
+    <value>Until then, keep signing in with your current address. Changing it signs you out everywhere.</value>
+  </data>
+  <data name="ChangeEmail_Intro" xml:space="preserve">
+    <value>Your address is {0}. We'll send a link to the new one: your address changes when you open it.</value>
+  </data>
+  <data name="ChangeEmail_New" xml:space="preserve">
+    <value>New email address</value>
+  </data>
+  <data name="ChangeEmail_TooSoon" xml:space="preserve">
+    <value>You asked to change your address a few minutes ago. Use the link we sent, or try again in a few minutes.</value>
+  </data>
+  <data name="ChangeEmail_Same" xml:space="preserve">
+    <value>That's already your address.</value>
+  </data>
+  <data name="ChangeEmail_Invalid" xml:space="preserve">
+    <value>The email address is not valid.</value>
+  </data>
+  <data name="Logout_Title" xml:space="preserve">
+    <value>Sign out</value>
+  </data>
+  <data name="Logout_Question" xml:space="preserve">
+    <value>Sign out of every application that uses this account on this device?</value>
+  </data>
+  <data name="Logout_Submit" xml:space="preserve">
+    <value>Sign out</value>
+  </data>
+  <data name="AccessDenied_Title" xml:space="preserve">
+    <value>Access denied</value>
+  </data>
+  <data name="AccessDenied_Text" xml:space="preserve">
+    <value>Your account doesn't have access to this page.</value>
+  </data>
+  <data name="Error_Title" xml:space="preserve">
+    <value>Error</value>
+  </data>
+  <data name="Error_Heading" xml:space="preserve">
+    <value>Something went wrong</value>
+  </data>
+  <data name="Error_Text" xml:space="preserve">
+    <value>The request could not be completed. Try again, or contact your administrator with this reference:</value>
+  </data>
+</root>

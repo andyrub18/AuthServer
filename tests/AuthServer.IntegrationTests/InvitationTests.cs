@@ -71,7 +71,7 @@ public sealed class InvitationTests(AuthServerFactory factory)
         var response = await browser.Http.SendAsync(request, Cancellation);
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-        var link = factory.Emails.LastSentTo(user.Email!)!.TextBody.Split(Environment.NewLine)[^1];
+        var link = TestData.UrlIn(factory.Emails.LastSentTo(user.Email!)!);
         Assert.StartsWith(AuthServerFactory.PublicOrigin + factory.Tenant.Url("Auth/Account/Action?token="), link);
     }
 
@@ -101,7 +101,7 @@ public sealed class InvitationTests(AuthServerFactory factory)
         var weak = await ReadAsync(await SetPasswordAsync(browser, link, "short"));
         var mismatched = await ReadAsync(await SetPasswordAsync(browser, link, NewPassword, confirm: NewPassword + "x"));
 
-        Assert.Contains("Passwords must be at least 8 characters.", weak);
+        Assert.Contains("Use at least 8 characters.", weak);
         Assert.Contains("The passwords don&#x27;t match.", mismatched);
         Assert.Equal(UserStatus.Invited, (await FindUserAsync(id))!.Status);
         Assert.Contains("Password set", await ReadAsync(await SetPasswordAsync(browser, link, NewPassword)));

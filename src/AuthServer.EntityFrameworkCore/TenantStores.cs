@@ -1,3 +1,4 @@
+using AuthServer.Core.Email;
 using AuthServer.Core.Keys;
 using AuthServer.Core.Tenancy;
 using Microsoft.EntityFrameworkCore;
@@ -30,12 +31,75 @@ internal sealed class TenantStore(AuthServerDbContext db) : ITenantStore
         db.Entry(tenant).State = EntityState.Detached;
     }
 
-    public async Task UpdateAsync(Tenant tenant, CancellationToken cancellationToken = default)
+    // Each writes its own columns: an operator's change and a tenant administrator's don't undo each other.
+    public Task UpdateAsync(Tenant tenant, CancellationToken cancellationToken = default) =>
+        db.Tenants.Where(row => row.Id == tenant.Id).ExecuteUpdateAsync(set => set
+            .SetProperty(row => row.DisplayName, tenant.DisplayName)
+            .SetProperty(row => row.SignUp, tenant.SignUp)
+            .SetProperty(row => row.Status, tenant.Status), cancellationToken);
+
+    public Task UpdateSettingsAsync(Tenant tenant, CancellationToken cancellationToken = default) =>
+        db.Tenants.Where(row => row.Id == tenant.Id).ExecuteUpdateAsync(set => set
+            .SetProperty(row => row.Languages, tenant.Languages)
+            .SetProperty(row => row.DefaultLanguage, tenant.DefaultLanguage)
+            .SetProperty(row => row.AccentColor, tenant.AccentColor)
+            .SetProperty(row => row.EmailSenderName, tenant.EmailSenderName), cancellationToken);
+}
+
+internal sealed class TenantLogoStore(AuthServerDbContext db) : ITenantLogoStore
+{
+    public Task<TenantLogoInfo?> FindInfoAsync(CancellationToken cancellationToken = default) =>
+        db.TenantLogos.AsNoTracking()
+            .Select(logo => new TenantLogoInfo(logo.ContentType, logo.ContentHash, logo.UpdatedAt))
+            .SingleOrDefaultAsync(cancellationToken);
+
+    public Task<TenantLogo?> FindAsync(CancellationToken cancellationToken = default) =>
+        db.TenantLogos.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+
+    // One statement, so two uploads at once leave one logo rather than a conflict. Row-level security checks the tenant.
+    public async Task SaveAsync(
+        string contentType, byte[] content, string contentHash, DateTimeOffset updatedAt, CancellationToken cancellationToken = default)
     {
-        db.Tenants.Update(tenant);
-        await db.SaveChangesAsync(cancellationToken);
-        db.Entry(tenant).State = EntityState.Detached;
+        var tenantId = db.CurrentTenantId ?? throw new InvalidOperationException("A logo belongs to a tenant.");
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO auth.tenant_logos (id, tenant_id, content_type, content, content_hash, updated_at)
+            VALUES ({Guid.CreateVersion7()}, {tenantId}, {contentType}, {content}, {contentHash}, {updatedAt})
+            ON CONFLICT (tenant_id) DO UPDATE SET content_type = excluded.content_type, content = excluded.content,
+                content_hash = excluded.content_hash, updated_at = excluded.updated_at
+            """, cancellationToken);
     }
+
+    public async Task<bool> DeleteAsync(CancellationToken cancellationToken = default) =>
+        await db.TenantLogos.ExecuteDeleteAsync(cancellationToken) > 0;
+}
+
+internal sealed class EmailTemplateStore(AuthServerDbContext db) : IEmailTemplateStore
+{
+    public Task<EmailTemplate?> FindAsync(string message, string language, CancellationToken cancellationToken = default) =>
+        db.EmailTemplates.AsNoTracking()
+            .SingleOrDefaultAsync(template => template.Message == message && template.Language == language, cancellationToken);
+
+    public async Task<IReadOnlyList<EmailTemplate>> ListAsync(CancellationToken cancellationToken = default) =>
+        await db.EmailTemplates.AsNoTracking()
+            .OrderBy(template => template.Message).ThenBy(template => template.Language)
+            .ToListAsync(cancellationToken);
+
+    // One statement, as for logos: two saves at once leave the later one.
+    public async Task SaveAsync(
+        string message, string language, string subject, string body, DateTimeOffset updatedAt, CancellationToken cancellationToken = default)
+    {
+        var tenantId = db.CurrentTenantId ?? throw new InvalidOperationException("A template belongs to a tenant.");
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO auth.email_templates (id, tenant_id, message, language, subject, body, updated_at)
+            VALUES ({Guid.CreateVersion7()}, {tenantId}, {message}, {language}, {subject}, {body}, {updatedAt})
+            ON CONFLICT (tenant_id, message, language) DO UPDATE SET subject = excluded.subject, body = excluded.body,
+                updated_at = excluded.updated_at
+            """, cancellationToken);
+    }
+
+    public async Task<bool> DeleteAsync(string message, string language, CancellationToken cancellationToken = default) =>
+        await db.EmailTemplates.Where(template => template.Message == message && template.Language == language)
+            .ExecuteDeleteAsync(cancellationToken) > 0;
 }
 
 internal sealed class SigningKeyStore(AuthServerDbContext db) : ISigningKeyStore

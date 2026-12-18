@@ -1,0 +1,17 @@
+@page
+@model AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Settings.RemoveLogoModel
+@{
+    ViewData["Title"] = "Remove the logo";
+}
+
+<section class="card">
+    <h1>Remove the logo</h1>
+    <p><img src="@Model.LogoUrl" alt="The current logo" class="logo-preview" /></p>
+    <p>Pages and emails show the tenant's name instead. This can't be undone: to have the logo back, upload its file again.</p>
+    <form method="post" class="stacked">
+        <div class="actions">
+            <button type="submit" class="danger">Remove the logo</button>
+            <a asp-page="./Index">Cancel</a>
+        </div>
+    </form>
+</section>

@@ -1,15 +1,15 @@
 @page
 @model LogoutModel
 @{
-    ViewData["Title"] = "Sign out";
+    ViewData["Title"] = PageTexts.Logout_Title;
 }
 
 <section class="card narrow">
-    <h1>Sign out</h1>
+    <h1>@PageTexts.Logout_Title</h1>
     <form method="post" class="stacked">
-        <p>Sign out of every application that uses this account on this device?</p>
+        <p>@PageTexts.Logout_Question</p>
         <div class="actions">
-            <button type="submit">Sign out</button>
+            <button type="submit">@PageTexts.Logout_Submit</button>
         </div>
     </form>
 </section>

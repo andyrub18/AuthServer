@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using AuthServer.AspNetCore.Identity;
+using AuthServer.AspNetCore.Localization;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Email;
@@ -15,6 +16,7 @@ public sealed class RegisterModel(
     UserManager<User> userManager,
     ActionTokenService actionTokens,
     AuditService audit,
+    EmailComposer emailComposer,
     IEmailSender emailSender,
     ITenantContext tenantContext,
     TimeProvider timeProvider) : PageModel
@@ -23,6 +25,9 @@ public sealed class RegisterModel(
     public InputModel Input { get; set; } = new();
 
     public bool Registered { get; private set; }
+
+    /// <summary>The fewest characters a password has, for the hint.</summary>
+    public int RequiredLength => userManager.Options.Password.RequiredLength;
 
     /// <summary>The account was created, but its confirmation email couldn't be sent: signing in sends a new one (ADR-0014).</summary>
     public bool EmailNotSent { get; private set; }
@@ -52,10 +57,10 @@ public sealed class RegisterModel(
         var result = await userManager.CreateAsync(user, Input.Password);
         if (!result.Succeeded)
         {
-            // The email doubles as the user name, so Identity reports a duplicate twice; show it once.
-            var errors = result.Errors.Where(error => error.Code != nameof(IdentityErrorDescriber.DuplicateUserName));
+            // Identity's codes, in the page's language. The email doubles as the user name, so a duplicate is reported twice: once is shown.
+            var errors = result.Errors.Select(error => Texts.Describe(error, userManager.Options.Password)).Distinct(StringComparer.Ordinal);
             foreach (var error in errors)
-                ModelState.AddModelError(string.Empty, error.Description);
+                ModelState.AddModelError(string.Empty, error);
             return Page();
         }
 
@@ -66,7 +71,7 @@ public sealed class RegisterModel(
         // A send that failed was logged by the user's id (ADR-0013). Sign-up already says when an address is taken, so saying the
         // email wasn't sent tells no more.
         var sent = await ActionEmail.SendAsync(
-            user, tenantContext.Current!, ActionPurpose.EmailVerification, options: null, actionTokens, emailSender, Request, cancellationToken);
+            user, tenantContext.Current!, ActionPurpose.EmailVerification, options: null, actionTokens, emailComposer, emailSender, Request, cancellationToken);
         EmailNotSent = !sent.Succeeded;
         Registered = true;
         return Page();
@@ -74,21 +79,19 @@ public sealed class RegisterModel(
 
     public sealed class InputModel
     {
-        [Required]
-        [StringLength(100)]
-        [Display(Name = "First name")]
+        [Required(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Required))]
+        [StringLength(UserAdminService.MaxNameLength, ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_TooLong))]
         public string FirstName { get; set; } = string.Empty;
 
-        [Required]
-        [StringLength(100)]
-        [Display(Name = "Last name")]
+        [Required(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Required))]
+        [StringLength(UserAdminService.MaxNameLength, ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_TooLong))]
         public string LastName { get; set; } = string.Empty;
 
-        [Required]
-        [EmailAddress]
+        [Required(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Required))]
+        [EmailAddress(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Email))]
         public string Email { get; set; } = string.Empty;
 
-        [Required]
+        [Required(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Required))]
         [DataType(DataType.Password)]
         public string Password { get; set; } = string.Empty;
     }

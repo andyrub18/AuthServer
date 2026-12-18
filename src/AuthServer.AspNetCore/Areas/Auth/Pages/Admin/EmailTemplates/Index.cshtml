@@ -1,0 +1,49 @@
+@page
+@model AuthServer.AspNetCore.Areas.Auth.Pages.Admin.EmailTemplates.IndexModel
+@using AuthServer.AspNetCore.Areas.Auth.Pages.Admin.EmailTemplates
+@using AuthServer.Core.Email
+@{
+    ViewData["Title"] = "Email templates";
+}
+
+<section class="card">
+    <h1>Email templates</h1>
+    <p class="muted">Each email goes in its recipient's language when the tenant has it, else in the default language. A template is plain
+        text with placeholders such as {{tenant}}: AuthServer lays it out in the tenant's look.</p>
+    <table>
+        <thead>
+        <tr>
+            <th>Email</th>
+            @foreach (var language in Model.Languages)
+            {
+                <th>@Languages.NativeName(language)</th>
+            }
+        </tr>
+        </thead>
+        <tbody>
+        @foreach (var message in EmailMessages.All)
+        {
+            <tr>
+                <td>@IndexModel.Describe(message) <span class="muted"><code>@message</code></span></td>
+                @foreach (var language in Model.Languages)
+                {
+                    <td>
+                        <a asp-page="./Edit" asp-route-message="@message" asp-route-language="@language">
+                            @(Model.Custom.Contains((message, language)) ? "Custom" : "Default")
+                        </a>
+                    </td>
+                }
+            </tr>
+        }
+        </tbody>
+    </table>
+    @if (Model.Unused.Count > 0)
+    {
+        <p class="muted">Kept but unused, in languages the tenant doesn't enable:
+            @foreach (var template in Model.Unused)
+            {
+                <a asp-page="./Edit" asp-route-message="@template.Message" asp-route-language="@template.Language"><code>@template.Message</code> (@template.Language)</a>
+            }
+        </p>
+    }
+</section>

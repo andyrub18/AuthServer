@@ -51,6 +51,7 @@ internal static partial class AdminApiEndpoints
 
         MapClientsAndScopes(api);
         MapTenants(api);
+        MapTenant(api);
     }
 
     private static async Task<IResult> CreateUserAsync(
@@ -234,6 +235,7 @@ internal static partial class AdminApiEndpoints
         [FromServices] UserAdminService users,
         [FromServices] ClientService clients,
         [FromServices] ActionTokenService actionTokens,
+        [FromServices] EmailComposer emailComposer,
         [FromServices] IEmailSender emailSender,
         [FromServices] ITenantContext tenantContext,
         CancellationToken cancellationToken)
@@ -277,6 +279,7 @@ internal static partial class AdminApiEndpoints
             purpose,
             new ActionLinkOptions(body.ClientId, body.RedirectUri, lifetime),
             actionTokens,
+            emailComposer,
             emailSender,
             context.Request,
             cancellationToken);

@@ -27,10 +27,13 @@ public static class AdminScopes
     /// <summary>Read, create and change tenants, creating each one's first administrator. Only in the operators' tenant (ADR-0007).</summary>
     public const string TenantsManage = "admin.tenants.manage";
 
+    /// <summary>Read and change the tenant's own languages, branding and email templates (ADR-0016).</summary>
+    public const string TenantManage = "admin.tenant.manage";
+
     /// <summary>The audience of access tokens for the admin API.</summary>
     public const string Audience = "authserver-admin";
 
-    public static IReadOnlyList<string> All { get; } = [UsersRead, UsersManage, AuditRead, ClientsManage, TenantsManage];
+    public static IReadOnlyList<string> All { get; } = [UsersRead, UsersManage, AuditRead, ClientsManage, TenantsManage, TenantManage];
 
     /// <summary>Whether <paramref name="scope"/> is in the admin API's reserved namespace, whether it exists or not.</summary>
     public static bool IsReserved(string scope) => scope.StartsWith(Prefix, StringComparison.Ordinal);
