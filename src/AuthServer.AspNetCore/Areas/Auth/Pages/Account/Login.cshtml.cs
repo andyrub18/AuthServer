@@ -38,12 +38,11 @@ public sealed class LoginModel(AuthServerSignInManager signInManager, UserManage
         if (result.IsLockedOut)
             return "Too many failed attempts. Try again in a few minutes.";
 
-        // Identity reports an unconfirmed email before checking the password. Only say so when the
-        // password is right, so the message can't be used to find out which addresses have accounts.
+        // The sign-in manager answers NotAllowed for an unconfirmed account only once the password is right, after counting
+        // wrong ones toward the lockout, so the message can't tell which addresses have accounts.
         // A disabled account gets the common answer: nothing the user can do about it here.
         if (result.IsNotAllowed
-            && await userManager.FindByNameAsync(Input.Email) is { DisabledAt: null, EmailConfirmed: false } user
-            && await userManager.CheckPasswordAsync(user, Input.Password))
+            && await userManager.FindByNameAsync(Input.Email) is { DisabledAt: null, EmailConfirmed: false })
             return "Confirm your email address before signing in. The link is in the email we sent you.";
 
         return "Invalid email or password.";

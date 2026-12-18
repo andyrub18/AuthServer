@@ -75,10 +75,12 @@ public sealed partial class AuditTests(AuthServerFactory factory)
             value => Assert.DoesNotContain(email.Split('@')[0], value ?? string.Empty, StringComparison.OrdinalIgnoreCase));
     }
 
-    [Fact]
-    public async Task The_attempt_that_locks_an_account_and_those_after_it_are_recorded()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_attempt_that_locks_an_account_and_those_after_it_are_recorded(bool emailConfirmed)
     {
-        var user = await factory.CreateUserAsync(factory.Tenant);
+        var user = await factory.CreateUserAsync(factory.Tenant, emailConfirmed);
         using var browser = factory.CreateBrowser();
 
         for (var attempt = 0; attempt < 5; attempt++)

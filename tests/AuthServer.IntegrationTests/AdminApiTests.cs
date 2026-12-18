@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using AuthServer.Core;
 using AuthServer.Core.ApiScopes;
+using AuthServer.Core.Audit;
 using AuthServer.Core.Clients;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Users;
@@ -357,6 +358,28 @@ public sealed class AdminApiTests(AuthServerFactory factory)
         var page = await signIn.Content.ReadAsStringAsync(Cancellation);
         Assert.Contains("Invalid email or password.", page);
         Assert.DoesNotContain("Confirm your email address", page);
+    }
+
+    [Fact]
+    public async Task A_disabled_user_with_an_unconfirmed_email_is_never_locked_out()
+    {
+        var user = await factory.CreateUserAsync(factory.Tenant, emailConfirmed: false);
+        var token = await ServiceTokenAsync(factory.Tenant, AdminScopes.UsersManage);
+        using var browser = factory.CreateBrowser();
+        await AdminApi.SendAsync(browser.Http, factory.Tenant, token, HttpMethod.Post, $"users/{user.Id}/disable");
+
+        // A lockout message would tell which disabled accounts exist: their guesses aren't counted.
+        for (var attempt = 0; attempt < 6; attempt++)
+        {
+            var signIn = await browser.SubmitFormAsync(factory.Tenant.Url("Auth/Account/Login"), ("Input.Email", user.Email!), ("Input.Password", "Wrong-Passw0rd"));
+            Assert.Contains("Invalid email or password.", await signIn.Content.ReadAsStringAsync(Cancellation));
+        }
+
+        var events = await factory.AuditEventsAboutAsync(factory.Tenant, AuditSubject.User(user.Id));
+        var failures = events.Where(e => e.Action == AuditActions.UserSignInFailed).ToList();
+        Assert.Equal(6, failures.Count);
+        Assert.All(failures, e => Assert.Equal(AuditReasons.Disabled, e.Reason));
+        Assert.DoesNotContain(events, e => e.Action == AuditActions.UserLockedOut);
     }
 
     [Fact]

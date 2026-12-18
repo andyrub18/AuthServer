@@ -102,6 +102,12 @@ public static class AuditReasons
     public const string UnknownAccount = "unknown_account";
     public const string WrongPassword = "wrong_password";
     public const string LockedOut = "locked_out";
+
+    /// <summary>
+    /// The account's address isn't confirmed. On <c>user.sign_in_failed</c> the password was right: a wrong one records
+    /// <c>wrong_password</c> since 2026-12-18 (before, this reason covered both). On <c>user.reauthentication_failed</c> the account
+    /// was refused before its password was checked.
+    /// </summary>
     public const string EmailUnconfirmed = "email_unconfirmed";
     public const string Disabled = "disabled";
 }

@@ -1,7 +1,7 @@
 # AuthServer: vision and offering
 
 - **Status:** Draft, under discussion with the project owner. Sections marked **Proposed** aren't decided; section 9 lists what is.
-- **Last reviewed:** 2026-12-15
+- **Last reviewed:** 2026-12-18
 - **Name:** "AuthServer" is a placeholder.
 
 ## 1. What it is
@@ -298,8 +298,15 @@ Still open:
   (a tenant-owned table), so a deleted item isn't made again (decided with the owner after the security review of ADR-0009,
   2026-12-15).
 - Account enumeration on the sign-in page: "Too many failed attempts" only ever shows for an account that exists, so repeated
-  attempts tell which addresses have accounts (CLAUDE.md rule 6). Registration, in tenants with open sign-up, also says when an
-  address is taken. Decide the answers before rate limiting (step 5) (found while reviewing ADR-0006, 2026-12-14).
+  attempts tell which addresses have accounts (CLAUDE.md rule 6). Since 2026-12-18 unconfirmed accounts lock too: their wrong
+  passwords used to go uncounted, so anyone could guess them without limit. Registration, in tenants with open sign-up, also
+  says when an address is taken. Decide the answers before rate limiting (step 5): Keycloak, for one, gives a temporarily locked
+  account its usual answer (found while reviewing ADR-0006, 2026-12-14).
+- Parallel guesses get around the lockout, for every account: attempts sent at once each load the user, only the first count
+  of failures is saved (Identity's concurrency stamp), and the others answer 500 with no audit event. An account whose count
+  is 0 (new, just signed in, or just out of a lockout) can be tried many times for one counted failure. Making the check and
+  the count one unit per user replaces Identity's counter, so it needs an ADR (found in the security review of the
+  unconfirmed accounts' lockout fix, 2026-12-18).
 - Under the `profile` scope alone, tokens and userinfo carry the user's email address: `preferred_username` is the user name,
   which is the email, and `name` falls back to the email when the user has no full name. Decide what `profile` should reveal
   without the `email` scope (found while reviewing ADR-0005, 2026-12-14).
