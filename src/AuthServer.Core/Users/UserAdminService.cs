@@ -290,35 +290,13 @@ public sealed partial class UserAdminService(
                 // Even when ending the sessions fails (a concurrent write to the user, a database fault): the address changed, and
                 // the stamp with it, so the old address hears of it. The failure then reaches the caller without the event, since
                 // the context may still hold the failed write. Never throws.
-                data["notice"] = await NotifyOldAddressAsync(user.Id, before.Email, before.EmailConfirmed);
+                data["notice"] = await EmailChangedNotice.SendAsync(emailSender, logger, user.Id, before.Email, before.EmailConfirmed,
+                    tenantContext.Current?.DisplayName, timeProvider.GetUtcNow());
             }
         }
 
         await audit.RecordAsync(new AuditRecord(AuditActions.UserUpdated, AuditSubject.User(user.Id), Data: data));
         return AdminResult<User>.Success(user);
-    }
-
-    // ADR-0011: someone else changed the address, so the old one hears of it, when it was verified: an unverified one may not be the
-    // user's, and an email there would tell a stranger the account exists. Best effort: the change stands if the email can't go, and
-    // the sender's own failures, a timeout included, only make the event say so.
-    private async Task<string> NotifyOldAddressAsync(Guid userId, string? oldAddress, bool oldAddressVerified)
-    {
-        if (!oldAddressVerified || string.IsNullOrEmpty(oldAddress))
-            return EmailChangedNotice.None;
-
-        try
-        {
-            await emailSender.SendAsync(
-                EmailChangedNotice.For(oldAddress, tenantContext.Current?.DisplayName, timeProvider.GetUtcNow()), CancellationToken.None);
-            return EmailChangedNotice.Sent;
-        }
-        catch (Exception exception)
-        {
-            // The exception's type only: a mail server's answer often quotes the recipient's address.
-            logger.LogWarning(
-                "The notice that user {UserId}'s email address changed couldn't be sent ({Error}).", userId, exception.GetType().FullName);
-            return EmailChangedNotice.Failed;
-        }
     }
 
     /// <summary>
@@ -409,8 +387,10 @@ public sealed partial class UserAdminService(
         return errors;
     }
 
+    private IEnumerable<string> UserNameErrors(string email) => UserNameErrors(userManager, email);
+
     // The email is the user name too: Identity allows only some characters in user names.
-    private IEnumerable<string> UserNameErrors(string email)
+    internal static IEnumerable<string> UserNameErrors(UserManager<User> userManager, string email)
     {
         var allowed = userManager.Options.User.AllowedUserNameCharacters;
         if (!string.IsNullOrEmpty(allowed) && email.Any(character => !allowed.Contains(character)))

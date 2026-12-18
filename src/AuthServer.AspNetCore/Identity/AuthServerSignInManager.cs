@@ -154,6 +154,30 @@ public sealed class AuthServerSignInManager : SignInManager<User>
     }
 
     /// <summary>
+    /// Issues this browser's cookie again after the user's security stamp changed in this request (a password change, ADR-0014), in
+    /// the same session: its <c>sid</c>, sign-in time and methods stay, and the new stamp keeps it past the stamp check. Identity's
+    /// own would open a new session, through <see cref="SignInWithClaimsAsync"/>. Does nothing unless the request's session cookie is
+    /// <paramref name="user"/>'s and names a session.
+    /// </summary>
+    public override async Task RefreshSignInAsync(User user)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+
+        var current = await Context.AuthenticateAsync(AuthenticationScheme);
+        if (current is not { Succeeded: true, Principal: { } principal }
+            || UserManager.GetUserId(principal) != user.Id.ToString()
+            || ServerSessions.SessionId(principal) is null)
+            return;
+
+        var kept = principal.Claims
+            .Where(claim => claim.Type is ServerSessions.SessionIdClaim or Claims.AuthenticationTime or Claims.AuthenticationMethodReference
+                or ClaimTypes.AuthenticationMethod)
+            .Select(claim => new Claim(claim.Type, claim.Value, claim.ValueType))
+            .ToList();
+        await base.SignInWithClaimsAsync(user, current.Properties, kept);
+    }
+
+    /// <summary>
     /// Ends the browser's session on the server, so a copy of its cookie stops working too, then deletes the cookie. Only the server's
     /// own: Identity's would also sign out of its external and two-factor schemes, which belong to the host app if they exist.
     /// </summary>

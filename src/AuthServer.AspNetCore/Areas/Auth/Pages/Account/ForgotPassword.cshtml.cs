@@ -1,0 +1,83 @@
+using System.ComponentModel.DataAnnotations;
+using System.Globalization;
+using AuthServer.AspNetCore.Identity;
+using AuthServer.Core.ActionTokens;
+using AuthServer.Core.Audit;
+using AuthServer.Core.Tenancy;
+using AuthServer.Core.Users;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.Extensions.Options;
+
+namespace AuthServer.AspNetCore.Areas.Auth.Pages.Account;
+
+/// <summary>
+/// "Forgot your password?" (ADR-0014). Every well-formed address gets the same answer, whether an account has it or not, and
+/// whether its email goes or not. The link is issued during the request; its email is sent in the background, so the answer's time
+/// doesn't depend on the mail server.
+/// </summary>
+public sealed class ForgotPasswordModel(
+    UserManager<User> userManager,
+    ActionTokenService actionTokens,
+    ITenantContext tenantContext,
+    AuditService audit,
+    IOptions<ActionTokenSettings> settings) : PageModel
+{
+    // The address comes from the posted form only, never from a URL.
+    [BindProperty, FromForm]
+    public InputModel Input { get; set; } = new();
+
+    /// <summary>The answer is shown: the same one for every address.</summary>
+    public bool Answered { get; private set; }
+
+    /// <summary>How long the link works, in words: "1 hour".</summary>
+    public string Lifetime => Describe(settings.Value.PasswordResetLifetime);
+
+    public void OnGet()
+    {
+    }
+
+    public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid)
+            return Page();
+
+        // Nobody proved who they are, whoever the browser is signed in as (ADR-0006).
+        audit.Identify(AuditActor.Anonymous);
+
+        // No email for an address without an account, an erased or disabled user, or a link asked for less than the interval ago.
+        if (await userManager.FindByEmailAsync(Input.Email) is { DisabledAt: null } user)
+        {
+            var purpose = LinkFor(user);
+            if (await actionTokens.MayRequestAsync(user, purpose, cancellationToken))
+                await ActionEmail.QueueRequestedAsync(user, tenantContext.Current!, purpose, actionTokens, Request, cancellationToken);
+        }
+
+        Answered = true;
+        return Page();
+    }
+
+    /// <summary>
+    /// The link a user who forgot their password gets, as the console's: a verified address gets a reset, and an unverified one, or
+    /// an invited user's, the link that also verifies it, since the link reaching the address proves it (ADR-0004, ADR-0014).
+    /// </summary>
+    public static ActionPurpose LinkFor(User user) =>
+        user is { Status: UserStatus.Active, EmailConfirmed: true } ? ActionPurpose.PasswordReset : ActionPurpose.Invitation;
+
+    internal static string Describe(TimeSpan lifetime) =>
+        lifetime.TotalHours >= 1 && lifetime.Ticks % TimeSpan.TicksPerHour == 0
+            ? Plural((int)lifetime.TotalHours, "hour")
+            : Plural((int)Math.Ceiling(lifetime.TotalMinutes), "minute");
+
+    private static string Plural(int count, string unit) =>
+        string.Create(CultureInfo.InvariantCulture, $"{count} {unit}{(count == 1 ? "" : "s")}");
+
+    public sealed class InputModel
+    {
+        [Required]
+        [EmailAddress]
+        [StringLength(ActionTokenService.MaxEmailLength)]
+        public string Email { get; set; } = string.Empty;
+    }
+}

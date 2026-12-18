@@ -17,16 +17,21 @@ internal static class ServerSessions
     public static Guid? SessionId(ClaimsPrincipal? principal) =>
         Guid.TryParse(principal?.FindFirst(SessionIdClaim)?.Value, out var id) ? id : null;
 
-    /// <summary>Whether the cookie's session still exists on the server, belongs to the cookie's user, and hasn't expired.</summary>
+    /// <summary>
+    /// Whether the cookie's session still exists on the server, belongs to the cookie's user, hasn't expired, and the cookie
+    /// carries the user's current security stamp.
+    /// </summary>
     public static async Task<bool> ValidateAsync(CookieValidatePrincipalContext context)
     {
         var services = context.HttpContext.RequestServices;
+        var userManager = services.GetRequiredService<UserManager<User>>();
         if (context.Principal is not { } principal
             || SessionId(principal) is not { } sessionId
-            || !Guid.TryParse(services.GetRequiredService<UserManager<User>>().GetUserId(principal), out var userId))
+            || !Guid.TryParse(userManager.GetUserId(principal), out var userId))
             return false;
 
+        var stamp = principal.FindFirst(userManager.Options.ClaimsIdentity.SecurityStampClaimType)?.Value;
         var sessions = services.GetRequiredService<SessionService>();
-        return await sessions.ValidateAsync(sessionId, userId, context.HttpContext.RequestAborted) is not null;
+        return await sessions.ValidateAsync(sessionId, userId, stamp, context.HttpContext.RequestAborted) is not null;
     }
 }

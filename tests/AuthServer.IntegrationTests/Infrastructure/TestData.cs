@@ -1,8 +1,10 @@
 using System.Linq.Expressions;
 using AuthServer.Core;
+using AuthServer.Core.ActionTokens;
 using AuthServer.Core.ApiScopes;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Clients;
+using AuthServer.Core.Email;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
 using AuthServer.EntityFrameworkCore;
@@ -131,6 +133,26 @@ public static class TestData
     }
 
     /// <summary>The secret in a link's <c>token</c> parameter.</summary>
+    /// <summary>The path of the link in an email, as <see cref="LinkSentTo"/> gives it.</summary>
+    public static string LinkIn(EmailMessage message) => Oidc.PathOf(new Uri(message.TextBody.Split(Environment.NewLine)[^1]));
+
+    /// <summary>The user's links (action tokens), used or not, read past the services.</summary>
+    public static Task<List<ActionToken>> LinksOfAsync(this AuthServerFactory factory, TestTenant tenant, Guid userId) =>
+        factory.UseAsync<AuthServerDbContext, List<ActionToken>>(tenant, db =>
+            db.ActionTokens.AsNoTracking().Where(token => token.UserId == userId).OrderBy(token => token.CreatedAt).ToListAsync());
+
+    /// <summary>Waits until <paramref name="condition"/> holds, for what happens after a request answered; fails after 10 seconds.</summary>
+    public static async Task EventuallyAsync(Func<Task<bool>> condition)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
+        while (!await condition())
+        {
+            if (DateTimeOffset.UtcNow > deadline)
+                Assert.Fail("The condition didn't hold within 10 seconds.");
+            await Task.Delay(25, TestContext.Current.CancellationToken);
+        }
+    }
+
     public static string SecretOf(string link) =>
         Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri("https://localhost" + link).Query)["token"].ToString();
 

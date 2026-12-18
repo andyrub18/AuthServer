@@ -49,11 +49,14 @@ public static class AuthServerServiceCollectionExtensions
                      (nameof(options.EmailVerificationLifetime), options.EmailVerificationLifetime),
                      (nameof(options.InvitationLifetime), options.InvitationLifetime),
                      (nameof(options.PasswordResetLifetime), options.PasswordResetLifetime),
+                     (nameof(options.EmailChangeLifetime), options.EmailChangeLifetime),
                  })
         {
             if (lifetime <= TimeSpan.Zero || lifetime > ActionTokenService.MaxLifetime)
                 throw new InvalidOperationException($"AuthServer:{name} must be positive and at most {ActionTokenService.MaxLifetime.TotalDays} days.");
         }
+        if (options.LinkRequestInterval < TimeSpan.Zero || options.LinkRequestInterval > TimeSpan.FromDays(1))
+            throw new InvalidOperationException("AuthServer:LinkRequestInterval must be from 0 (off) to 1 day.");
         if (options.PublicOrigin is { } origin
             && (!origin.IsAbsoluteUri || (origin.Scheme != Uri.UriSchemeHttps && origin.Scheme != Uri.UriSchemeHttp)
                 || !string.IsNullOrEmpty(origin.Query) || !string.IsNullOrEmpty(origin.Fragment)))
@@ -114,6 +117,8 @@ public static class AuthServerServiceCollectionExtensions
         services.AddRazorPages(pages =>
         {
             pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Index", AuthServerDefaults.SignedInPolicy);
+            pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Account/ChangePassword", AuthServerDefaults.SignedInPolicy);
+            pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Account/ChangeEmail", AuthServerDefaults.SignedInPolicy);
             pages.Conventions.AuthorizeAreaFolder(AuthServerDefaults.Area, "/Admin", AuthServerDefaults.AdministratorPolicy);
             pages.Conventions.AuthorizeAreaFolder(AuthServerDefaults.Area, "/Admin/Tenants", AuthServerDefaults.OperatorPolicy);
 
@@ -140,6 +145,9 @@ public static class AuthServerServiceCollectionExtensions
         services.TryAddScoped<SessionService>();
         services.TryAddScoped<ActionTokenService>();
         services.TryAddScoped<UserAdminService>();
+        services.TryAddScoped<AccountService>();
+        services.TryAddSingleton<LinkEmailQueue>();
+        services.AddHostedService<LinkEmailSender>();
         services.TryAddScoped<AuditService>();
         services.TryAddScoped<IAuditContext, HttpAuditContext>();
         services.TryAddScoped<TenantProvisioning>();
@@ -150,6 +158,8 @@ public static class AuthServerServiceCollectionExtensions
             tokens.EmailVerificationLifetime = options.EmailVerificationLifetime;
             tokens.InvitationLifetime = options.InvitationLifetime;
             tokens.PasswordResetLifetime = options.PasswordResetLifetime;
+            tokens.EmailChangeLifetime = options.EmailChangeLifetime;
+            tokens.LinkRequestInterval = options.LinkRequestInterval;
         });
 
         if (string.IsNullOrWhiteSpace(options.Smtp.Host))

@@ -31,7 +31,8 @@ public interface ISessionStore
 {
     Task AddAsync(Session session, CancellationToken cancellationToken = default);
 
-    Task<Session?> FindAsync(Guid id, CancellationToken cancellationToken = default);
+    /// <summary>The session, with its user's current security stamp: the check every request makes reads both at once.</summary>
+    Task<(Session Session, string? UserStamp)?> FindWithStampAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>The user's sessions that haven't expired at <paramref name="now"/>, newest first.</summary>
     Task<IReadOnlyList<Session>> ListActiveAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken = default);
@@ -46,6 +47,9 @@ public interface ISessionStore
 
     /// <summary>Deletes every session of the user, and returns how many there were.</summary>
     Task<int> DeleteForUserAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>Deletes every session of the user but one, and returns how many it deleted.</summary>
+    Task<int> DeleteForUserExceptAsync(Guid userId, Guid keptId, CancellationToken cancellationToken = default);
 
     Task DeleteExpiredForUserAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken = default);
 }

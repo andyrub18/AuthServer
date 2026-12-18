@@ -10,6 +10,19 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages;
 
 public sealed class IndexModel(UserManager<User> userManager, SessionService sessions) : PageModel
 {
+    /// <summary>The <c>done</c> code after a password change (ADR-0014).</summary>
+    public const string PasswordChanged = "password_changed";
+
+    /// <summary>What was just done, as a fixed code: only known codes show a message.</summary>
+    [BindProperty(SupportsGet = true)]
+    public string? Done { get; set; }
+
+    public string? DoneMessage => Done switch
+    {
+        PasswordChanged => "Your password is changed. Every other browser, and the apps that stay signed in for you, were signed out.",
+        _ => null,
+    };
+
     public string? FullName { get; private set; }
 
     public string? Email { get; private set; }

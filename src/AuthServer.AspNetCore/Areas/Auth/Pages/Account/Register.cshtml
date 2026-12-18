@@ -5,7 +5,13 @@
 }
 
 <section class="card narrow">
-    @if (Model.Registered)
+    @if (Model.EmailNotSent)
+    {
+        <h1>Account created</h1>
+        <p class="notice">Your account is created, but we couldn't send the confirmation email. Sign in to get a new link.</p>
+        <p><a asp-page="./Login">Go to sign in</a></p>
+    }
+    else if (Model.Registered)
     {
         <h1>Check your email</h1>
         <p class="notice">We sent a link to <strong>@Model.Input.Email</strong>. Open it to confirm your address, then sign in.</p>
