@@ -24,6 +24,9 @@ public sealed class RegisterModel(
 
     public bool Registered { get; private set; }
 
+    /// <summary>The account was created, but its confirmation email couldn't be sent: signing in sends a new one (ADR-0014).</summary>
+    public bool EmailNotSent { get; private set; }
+
     // Only tenants that opened sign-up have this page.
     private bool SignUpOpen => tenantContext.Current?.SignUp == SignUpMode.Open;
 
@@ -60,8 +63,17 @@ public sealed class RegisterModel(
         audit.Identify(AuditActor.User(user.Id));
         await audit.RecordAsync(new AuditRecord(AuditActions.UserRegistered, AuditSubject.User(user.Id)));
 
-        await ActionEmail.SendAsync(
-            user, tenantContext.Current!, ActionPurpose.EmailVerification, options: null, actionTokens, emailSender, Request, cancellationToken);
+        try
+        {
+            await ActionEmail.SendAsync(
+                user, tenantContext.Current!, ActionPurpose.EmailVerification, options: null, actionTokens, emailSender, Request, cancellationToken);
+        }
+        catch (EmailNotSentException)
+        {
+            // Logged by the user's id (ADR-0013). Sign-up already says when an address is taken, so this tells no more.
+            EmailNotSent = true;
+        }
+
         Registered = true;
         return Page();
     }

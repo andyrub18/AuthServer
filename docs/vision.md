@@ -94,7 +94,7 @@ What it needs from an identity provider, and the generic feature that meets each
 | Credential | TOTP key and recovery codes; passkeys | Identity's `user_tokens`; Identity 10's passkey table (to verify at step 5) | 5 |
 | External login | provider connection, upstream subject | Identity's `user_logins` | 6 |
 | Session | user, created, last seen, expiry, how they authenticated (`amr`), `auth_time`; its id is the `sid` claim | own table, with `tenant_id` ([ADR-0002](adr/0002-server-side-sessions.md)) | 3 (done) |
-| Action token | user, purpose, the actions it performs, the client to return to (with invitations), a hash of the token, expiry, used time | own table, with `tenant_id` ([ADR-0003](adr/0003-stored-action-tokens.md)) | 3 (done: email confirmation, invitations, resets by administrators) |
+| Action token | user, purpose, the actions it performs, the client to return to (with invitations), the pending address (with email changes), a hash of the token, expiry, used time | own table, with `tenant_id` ([ADR-0003](adr/0003-stored-action-tokens.md), [ADR-0014](adr/0014-self-service-account-pages.md)) | 3 (done: email confirmation, invitations, resets by administrators, forgot password, email changes) |
 | Client | client id (unique in its tenant), kind, secret hash, redirect and sign-out URIs, home URL, allowed scopes and grants, lifetime overrides | OpenIddict's `applications`, with `tenant_id` | 1 → 2 |
 | API scope | name, resources (audiences), description | OpenIddict's `scopes`, with `tenant_id` | 1 → 2 |
 | Authorization and token | OpenIddict's own records (refresh tokens, codes, grants) | OpenIddict's tables, with `tenant_id` | 1 → 2 |
@@ -150,7 +150,7 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Protocol | Issuer per tenant, at `/t/<tenant>` | Done |
 | Protocol | Device authorization grant, back-channel logout, pushed authorization requests, token exchange | Later, where OpenIddict supports it |
 | Accounts | Password sign-in, lockout, email confirmation, the same answer for every failure | Done |
-| Accounts | Email links as stored action tokens: single use, a lifetime per purpose, a new link voids the old one, opened by GET and used by POST | Done (email confirmation, invitations, resets sent by administrators) |
+| Accounts | Email links as stored action tokens: single use, a lifetime per purpose, a new link voids the old one, opened by GET and used by POST | Done (email confirmation, invitations, resets sent by administrators, forgot password, email changes) |
 | Accounts | Server-side sessions: ended at once on sign-out, `sid` in ID tokens | Done |
 | Accounts | Sign-up as a tenant setting: closed (the default) or open | Done |
 | Accounts | Sign-up limited to email domains | Later |
@@ -158,10 +158,10 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Accounts | Disabling and enabling users | Done (admin API) |
 | Accounts | Changing a user's names, language and email, and erasing a user, by administrators (the id stays taken) | Done (admin API and console, [ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)) |
 | Accounts | Safeguards on administrators' changes: a verified old address is told when someone else changes it; one's own password is asked again to change another administrator's address, send them a link, disable or erase them, or to invite an administrator | Done ([ADR-0011](adr/0011-administrator-takeover-safeguards.md), [ADR-0012](adr/0012-password-to-invite-an-administrator.md)) |
-| Accounts | Forgot password; changing one's own password and email | Step 3 |
+| Accounts | Forgot password; changing one's own password and email | Done ([ADR-0014](adr/0014-self-service-account-pages.md)) |
 | Accounts | Account page: sessions with "sign out everywhere" | Done |
-| Accounts | Account page: profile, password, MFA | Steps 3–5 |
-| Accounts | Resending the confirmation email, for an expired link | Step 3 |
+| Accounts | Account page: profile, password, MFA | Steps 3–5 (password and email address done, [ADR-0014](adr/0014-self-service-account-pages.md)) |
+| Accounts | Resending the confirmation email, for an expired link | Done: the sign-in page sends a new link once the password is right ([ADR-0014](adr/0014-self-service-account-pages.md)) |
 | Accounts | MFA: TOTP with recovery codes, passkeys; required per tenant or per user | Step 5 |
 | Tenants | Tenants as rows, a system tenant, isolation in the database (query filters and row-level security) | Done |
 | Tenants | Per-tenant settings: languages, password and MFA policy, session and token lifetimes | Steps 3–5 |
@@ -230,7 +230,7 @@ The order, agreed on 2026-12-12: skeleton, tenancy, admin API, localization and 
 | --- | --- | --- |
 | 1 | **Skeleton** on .NET 10 and OpenIddict 7: the four projects, code flow, sessions, admin pages, tests | Done: 33 tests pass |
 | 2 | **Tenancy:** a spike on M1–M3, then an ADR, then tenants, the system tenant, the issuer and signing keys per tenant, `tenant_id` and row-level security on every table, uniqueness per tenant, sign-up setting. The Initial migration is rebuilt (no production data yet) | Done ([ADR-0001](adr/0001-tenancy-model.md), accepted 2026-12-12): 114 tests pass, including two tenants' users, clients, codes, refresh tokens and sessions refused across the boundary, and row-level security checked in SQL |
-| 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators. In progress: server-side sessions and stored action tokens are done ([ADR-0002](adr/0002-server-side-sessions.md), [ADR-0003](adr/0003-stored-action-tokens.md)); service clients, client credentials, the admin API's users endpoints and invitations are built ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); revocation and introspection, with API clients, are built ([ADR-0005](adr/0005-token-revocation-and-introspection.md)); audit events are built ([ADR-0006](adr/0006-audit-events.md)); the rest of the admin API, users, clients, API scopes and tenants, is built, with the console's matching pages ([ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)); the contract suite is built ([ADR-0008](adr/0008-contract-suite.md)); a container image, health endpoints and startup seeding are built, and CI runs the contract suite against the seeded image ([ADR-0009](adr/0009-container-image-and-seeding.md), [ADR-0010](adr/0010-seeding-and-tenants-changes.md)); safeguards against an administrator taking over another's account are built ([ADR-0011](adr/0011-administrator-takeover-safeguards.md), [ADR-0012](adr/0012-password-to-invite-an-administrator.md)) | SGC's port contract passes against AuthServer |
+| 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators. In progress: server-side sessions and stored action tokens are done ([ADR-0002](adr/0002-server-side-sessions.md), [ADR-0003](adr/0003-stored-action-tokens.md)); service clients, client credentials, the admin API's users endpoints and invitations are built ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); revocation and introspection, with API clients, are built ([ADR-0005](adr/0005-token-revocation-and-introspection.md)); audit events are built ([ADR-0006](adr/0006-audit-events.md)); the rest of the admin API, users, clients, API scopes and tenants, is built, with the console's matching pages ([ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)); the contract suite is built ([ADR-0008](adr/0008-contract-suite.md)); a container image, health endpoints and startup seeding are built, and CI runs the contract suite against the seeded image ([ADR-0009](adr/0009-container-image-and-seeding.md), [ADR-0010](adr/0010-seeding-and-tenants-changes.md)); safeguards against an administrator taking over another's account are built ([ADR-0011](adr/0011-administrator-takeover-safeguards.md), [ADR-0012](adr/0012-password-to-invite-an-administrator.md)); users' own account pages, forgot password, a new confirmation link and changing one's password and email address, are built ([ADR-0014](adr/0014-self-service-account-pages.md)) | SGC's port contract passes against AuthServer |
 | 4 | **Localization and branding:** resources for pages and emails in fr, ht, en; tenant languages; per-tenant branding; tenants' own email templates (an ADR first: the template engine must be sandboxed, since tenants write the text) | An invitation in Creole, in the tenant's look |
 | 5 | **MFA and hardening:** TOTP, recovery codes, passkeys, MFA policy, password policy, rate limiting | A tenant that requires MFA can't be entered without it |
 | 6 | **Upstream OpenID Connect** per tenant: Entra ID, Google, generic; routing by email domain; linking rules | A tenant's users sign in with their Entra ID accounts |
@@ -264,7 +264,6 @@ Still open:
 ## Follow-ups
 
 - The OpenID Foundation's conformance suite was planned from step 2 on and isn't set up yet. It needs a reachable test deployment.
-- ADR-0004's follow-up: "forgot password" requiring `PublicOrigin`.
 - ADR-0005's follow-ups: rate limiting on revocation and introspection (step 5); an index on tokens' and authorizations' subject if
   ending a user's sessions gets slow.
 - ADR-0007's follow-ups: `/tenant`, its settings and the email templates (step 4); re-inviting a tenant's first administrator
@@ -273,15 +272,29 @@ Still open:
 - The console can't yet make an existing user an administrator of their tenant, or take that away: only an invitation sets it.
   When it can, giving the flag asks for one's password (ADR-0012).
   An administrator can't disable or erase themselves, or change their own email address, so a tenant keeps one, unless two
-  administrators remove each other at once (found while building the console's user pages, 2026-12-15).
+  administrators remove each other at once (found while building the console's user pages, 2026-12-15). Their own account
+  page changes their address once the new one is verified (ADR-0014).
 - ADR-0011's follow-ups: the email to an old address becomes a template in the user's language (step 4); typing one's password
   again becomes proving it with the strongest factor (step 5), or through the upstream provider (step 6); until then a browser's
-  password manager can fill the password asked again, on a computer left unlocked; the account page tells the old address too
-  when users change their own.
+  password manager can fill the password asked again, on a computer left unlocked.
 - ADR-0012's follow-up: the existing administrators hear of a new one when step 4 brings notification templates.
-- ADR-0013's follow-ups: end a user's earlier links only once the new email has gone (a failed attempt ends them today); a way
-  to ask for a new verification link, and re-inviting a tenant's first administrator, so registration and tenant creation can
-  answer a link that wasn't sent as clearly as the console does.
+- ADR-0013's follow-ups: end a user's earlier links only once the new email has gone (a failed attempt ends them today);
+  tenant creation's answer when the first administrator's invitation can't be sent. Forgot password gives that administrator a
+  way in (ADR-0014), but the admin API's 500 stays until its answer is decided, which changes the contract.
+- ADR-0014's follow-ups: sign-in takes less time for an unknown address (no password hash), and forgot password more for a known
+  one (a few database writes): decide with step 5's enumeration answers, for example by hashing for unknown addresses too. Tell
+  the address when its password changes, with step 4's notification templates. Limits per client address on the account pages
+  (step 5). A durable outbox if step 4's notifications need emails that survive a restart; until then a forgot-password email
+  waiting in memory is lost if the server stops before sending it, or if the queue is full. The interval between links is
+  checked before the link is issued, not in one unit with it, so requests sent at once can each get a link: it holds back
+  floods, not every second email (found while building ADR-0014, 2026-12-18).
+- Found in ADR-0014's security review (2026-12-18): anyone who knows an address can ask "forgot password" for it, which voids
+  an unused invitation or reset link an administrator sent (a new link voids the old one, ADR-0003); the new link lasts an
+  hour and has no way back to the app, and asking again each interval keeps it that way. Letting a link the user asks for
+  leave an administrator's alone needs an ADR. If the browser hangs up while the sign-in page sends a confirmation link, the
+  link may stay unsent, and the interval holds back the next one for 5 minutes. Two users changing to the same address at
+  once: the second to use their link hits the unique index after the link is spent, and gets an error page; the data stays
+  right.
 - Found in ADR-0011's security reviews (2026-12-15): if ending the sessions fails after an address change (a concurrent write
   to the same user, a database fault), the old address is still told but `user.updated` isn't recorded, and a retry finds
   nothing to change; `SessionService.EndAllAsync` could reload the user and rotate the stamp again. The SMTP sender keeps
@@ -312,7 +325,7 @@ Still open:
   without the `email` scope (found while reviewing ADR-0005, 2026-12-14).
 - ADR-0001's other follow-ups: key rotation, a host name per tenant, Identity's `user_logins` key made per tenant before step 6,
   and optionally a separate migrations role.
-- Sweeps for expired sessions, spent action tokens, and OpenIddict's old and revoked tokens and authorizations. Under row-level security each runs tenant by tenant
-  (ADR-0002, ADR-0003).
+- Sweeps for expired sessions, spent action tokens (with their pending addresses, ADR-0014), and OpenIddict's old and revoked
+  tokens and authorizations. Under row-level security each runs tenant by tenant (ADR-0002, ADR-0003).
 - Embedding: `AddIdentityCore` configures the app-wide `IdentityOptions` (password rules, lockout, confirmed email). A host app that
   uses Identity itself shares them. The security stamp validators and their options are no longer shared (ADR-0002).

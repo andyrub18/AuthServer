@@ -1,0 +1,37 @@
+@page
+@model ChangeEmailModel
+@{
+    ViewData["Title"] = "Change your email address";
+}
+
+<section class="card narrow">
+    @if (Model.SentTo is not null)
+    {
+        <h1>Check your new address</h1>
+        <p class="notice">We've sent a link to <strong>@Model.SentTo</strong>. Your address changes when you open it.</p>
+        <p class="muted">Until then, keep signing in with your current address. Changing it signs you out everywhere.</p>
+        <p><a asp-page="/Index">Back to your account</a></p>
+    }
+    else
+    {
+        <h1>Change your email address</h1>
+        <form method="post" class="stacked">
+            <div asp-validation-summary="ModelOnly" class="errors"></div>
+            <p>Your address is <strong>@Model.CurrentEmail</strong>. We'll send a link to the new one: your address changes when you open it.</p>
+            <input type="email" name="username" value="@Model.CurrentEmail" autocomplete="username" readonly hidden />
+
+            <label asp-for="Input.NewEmail"></label>
+            <input asp-for="Input.NewEmail" autocomplete="email" autofocus />
+            <span asp-validation-for="Input.NewEmail" class="field-error"></span>
+
+            <label asp-for="Input.CurrentPassword"></label>
+            <input asp-for="Input.CurrentPassword" autocomplete="current-password" />
+            <span asp-validation-for="Input.CurrentPassword" class="field-error"></span>
+
+            <div class="actions">
+                <button type="submit">Send the link</button>
+            </div>
+        </form>
+        <p class="muted"><a asp-page="/Index">Back to your account</a></p>
+    }
+</section>

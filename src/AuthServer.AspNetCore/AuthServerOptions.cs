@@ -20,8 +20,20 @@ public sealed class AuthServerOptions
     /// <summary>How long an invitation link works, unless the admin API asks for another lifetime.</summary>
     public TimeSpan InvitationLifetime { get; set; } = TimeSpan.FromDays(7);
 
-    /// <summary>How long a link to set a new password works, unless the admin API asks for another lifetime.</summary>
+    /// <summary>
+    /// How long a link to set a new password works, unless the admin API asks for another lifetime. Links asked for with "forgot
+    /// password" work this long, whatever their purpose.
+    /// </summary>
     public TimeSpan PasswordResetLifetime { get; set; } = TimeSpan.FromHours(1);
+
+    /// <summary>How long a link that changes a user's email address works (ADR-0014).</summary>
+    public TimeSpan EmailChangeLifetime { get; set; } = TimeSpan.FromDays(1);
+
+    /// <summary>
+    /// The shortest time between two links of one kind that users ask for themselves: "forgot password", a new confirmation link
+    /// from the sign-in page, an email change (ADR-0014). Zero turns it off; at most 1 day.
+    /// </summary>
+    public TimeSpan LinkRequestInterval { get; set; } = TimeSpan.FromMinutes(5);
 
     /// <summary>
     /// The server's public address, such as <c>https://id.example.com</c> (with the host app's path base, if any). Emailed links are

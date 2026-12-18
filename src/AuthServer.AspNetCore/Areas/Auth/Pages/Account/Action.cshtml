@@ -7,6 +7,7 @@
     {
         ActionPurpose.Invitation => "Set up your account",
         ActionPurpose.PasswordReset => "Set a new password",
+        ActionPurpose.EmailChange => "Confirm your new email address",
         _ => "Confirm your email",
     };
 }
@@ -18,6 +19,11 @@
         {
             <h1>Email confirmed</h1>
             <p class="notice">Your email address is confirmed. You can now sign in.</p>
+        }
+        else if (Model.Used.Purpose == ActionPurpose.EmailChange)
+        {
+            <h1>Email address changed</h1>
+            <p class="notice">Your email address is now <strong>@Model.Used.NewEmail</strong>. You were signed out everywhere: sign in with the new address.</p>
         }
         else
         {
@@ -36,7 +42,7 @@
     }
     else if (Model.Error is not null)
     {
-        <h1>Link not valid</h1>
+        <h1>@(Model.Error == ActionTokenService.InvalidLink ? "Link not valid" : "The link couldn't be used")</h1>
         <p>@Model.Error</p>
         <p><a asp-page="./Login">Go to sign in</a></p>
     }
@@ -64,13 +70,25 @@
             </div>
         </form>
     }
+    else if (Model.Pending is not null && Model.ChangesEmail)
+    {
+        <h1>Confirm your new email address</h1>
+        @* Only the new address: whoever holds this link may not be the account's owner, and mustn't learn its current address. *@
+        <form method="post" asp-page="./Action" class="stacked">
+            <input type="hidden" asp-for="Token" />
+            <p>Make <strong>@Model.Pending.Token.NewEmail</strong> your account's email address. You'll be signed out everywhere, and sign in with it.</p>
+            <div class="actions">
+                <button type="submit">Confirm</button>
+            </div>
+        </form>
+    }
     else if (Model.Pending is not null)
     {
         <h1>Confirm your email</h1>
         @* Posts to the bare page: the secret travels in the body, not in a second URL. *@
         <form method="post" asp-page="./Action" class="stacked">
             <input type="hidden" asp-for="Token" />
-            <p>Confirm that <strong>@Model.Pending.User.Email</strong> is your email address.</p>
+            <p>Confirm that <strong>@Model.Pending.User.Email</strong> is your email address. If you have no account here, close this page.</p>
             <div class="actions">
                 <button type="submit">Confirm</button>
             </div>

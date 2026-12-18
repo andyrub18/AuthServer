@@ -30,6 +30,8 @@ public sealed class ActionModel(ActionTokenService actionTokens, ClientService c
 
     public bool SetsPassword => Pending?.Token.Actions.Contains(UserActions.SetPassword) == true;
 
+    public bool ChangesEmail => Pending?.Token.Actions.Contains(UserActions.ChangeEmail) == true;
+
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
         KeepTokenPrivate();

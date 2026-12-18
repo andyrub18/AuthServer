@@ -1,7 +1,10 @@
 using AuthServer.Core.Audit;
+using AuthServer.Core.Email;
 using AuthServer.Core.Sessions;
+using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace AuthServer.Core.ActionTokens;
@@ -14,8 +17,17 @@ public sealed class ActionTokenSettings
     /// <summary>How long an invitation link works.</summary>
     public TimeSpan InvitationLifetime { get; set; } = TimeSpan.FromDays(7);
 
-    /// <summary>How long a link to set a new password works.</summary>
+    /// <summary>How long a link to set a new password works. Links asked for with "forgot password" work this long, whatever their purpose.</summary>
     public TimeSpan PasswordResetLifetime { get; set; } = TimeSpan.FromHours(1);
+
+    /// <summary>How long a link that changes the user's address works (ADR-0014).</summary>
+    public TimeSpan EmailChangeLifetime { get; set; } = TimeSpan.FromDays(1);
+
+    /// <summary>
+    /// The shortest time between two links of one purpose that a user asks for themselves (ADR-0014): "forgot password", the sign-in
+    /// page's new confirmation link, an email change. Zero turns it off. Links that administrators send don't wait.
+    /// </summary>
+    public TimeSpan LinkRequestInterval { get; set; } = TimeSpan.FromMinutes(5);
 }
 
 /// <summary>
@@ -35,6 +47,9 @@ public sealed class ActionTokenService(
     UserManager<User> userManager,
     SessionService sessions,
     AuditService audit,
+    IEmailSender emailSender,
+    ITenantContext tenantContext,
+    ILogger<ActionTokenService> logger,
     TimeProvider timeProvider,
     IOptions<ActionTokenSettings> settings)
 {
@@ -49,14 +64,25 @@ public sealed class ActionTokenService(
     /// <summary>The new password was refused; the link wasn't used and still works.</summary>
     public static readonly AdminError PasswordRejected = new("password.rejected", "Choose another password.");
 
+    /// <summary>An email change link's address belongs to another account by the time it's used; the link still works.</summary>
+    public static readonly AdminError EmailTaken = new("email.taken", "This address is used by another account.");
+
+    /// <summary>An email change to the address the user already has.</summary>
+    public static readonly AdminError SameEmail = new("email.same", "That's already your address.");
+
+    public static readonly AdminError EmailInvalid = new("email.invalid", "The email address is not valid.");
+
+    // The purposes an administrator or a client can send. An email change needs a pending address, which only the user gives.
+    private static readonly ActionPurpose[] SentByAdministrators = [ActionPurpose.EmailVerification, ActionPurpose.Invitation, ActionPurpose.PasswordReset];
+
     /// <summary>
-    /// The purpose that performs exactly these actions, in any order; null when no purpose does.
+    /// The purpose that performs exactly these actions, in any order, among those administrators send; null when none does.
     /// </summary>
     public static ActionPurpose? PurposeFor(IEnumerable<string> actions)
     {
         ArgumentNullException.ThrowIfNull(actions);
         var set = actions.ToHashSet(StringComparer.Ordinal);
-        foreach (var purpose in Enum.GetValues<ActionPurpose>())
+        foreach (var purpose in SentByAdministrators)
         {
             if (set.SetEquals(ActionsFor(purpose)))
                 return purpose;
@@ -71,15 +97,73 @@ public sealed class ActionTokenService(
         ActionPurpose.EmailVerification => [UserActions.VerifyEmail],
         ActionPurpose.Invitation => [UserActions.VerifyEmail, UserActions.SetPassword],
         ActionPurpose.PasswordReset => [UserActions.SetPassword],
+        ActionPurpose.EmailChange => [UserActions.ChangeEmail],
         _ => throw new ArgumentOutOfRangeException(nameof(purpose)),
     };
 
     /// <summary>
     /// Issues a link for the user and returns its secret, to put in the link: it's never stored. The user's earlier unused links
-    /// with the same purpose stop working.
+    /// with the same purpose stop working. An email change goes through <see cref="IssueEmailChangeAsync"/>.
     /// </summary>
-    public async Task<string> IssueAsync(
+    public Task<string> IssueAsync(
         User user, ActionPurpose purpose, ActionLinkOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        if (purpose == ActionPurpose.EmailChange)
+            throw new ArgumentException("An email change link needs its address: use IssueEmailChangeAsync.", nameof(purpose));
+        return IssueAsync(user, purpose, options, newEmail: null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Issues a link that makes <paramref name="newEmail"/> the user's address once it's opened, and returns its secret, for an
+    /// email to that address (ADR-0014). Until then the user keeps their address. Whether another account has it isn't checked
+    /// here, which would tell the user so: <see cref="UseAsync"/> checks it.
+    /// </summary>
+    public async Task<AdminResult<string>> IssueEmailChangeAsync(User user, string? newEmail, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        newEmail = newEmail?.Trim() ?? string.Empty;
+        var errors = UserAdminService.Validate(newEmail, null, null, null, null).Concat(UserAdminService.UserNameErrors(userManager, newEmail)).ToList();
+        if (newEmail.Length > MaxEmailLength)
+            errors.Add($"The email address is at most {MaxEmailLength} characters long.");
+        if (errors.Count > 0)
+            return AdminResult<string>.Failure(EmailInvalid with { Message = errors[0] }, errors.Skip(1));
+
+        if (string.Equals(userManager.NormalizeEmail(newEmail), userManager.NormalizeEmail(user.Email), StringComparison.Ordinal))
+            return AdminResult<string>.Failure(SameEmail);
+
+        return AdminResult<string>.Success(await IssueAsync(user, ActionPurpose.EmailChange, options: null, newEmail, cancellationToken));
+    }
+
+    /// <summary>Identity's limit on an email address's length (its column's).</summary>
+    public const int MaxEmailLength = 256;
+
+    /// <summary>
+    /// Whether the user may ask for a link of this purpose now (ADR-0014): their latest one, used or not, was issued at least
+    /// <see cref="ActionTokenSettings.LinkRequestInterval"/> ago. Links that administrators send don't ask.
+    /// </summary>
+    public async Task<bool> MayRequestAsync(User user, ActionPurpose purpose, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        var interval = settings.Value.LinkRequestInterval;
+        if (interval <= TimeSpan.Zero)
+            return true;
+
+        var latest = await tokens.LatestCreatedAtAsync(user.Id, purpose, cancellationToken);
+        return latest is null || timeProvider.GetUtcNow() - latest.Value >= interval;
+    }
+
+    /// <summary>
+    /// Deletes an unused link whose email couldn't be sent (ADR-0014): nobody holds its secret, and it mustn't hold back the next
+    /// request through the interval. Its <c>user.link_issued</c> event stays.
+    /// </summary>
+    public async Task DiscardAsync(string secret, CancellationToken cancellationToken = default)
+    {
+        if (ActionTokenSecret.TryHash(secret, out var hash))
+            await tokens.DeleteUnusedAsync(hash, cancellationToken);
+    }
+
+    private async Task<string> IssueAsync(
+        User user, ActionPurpose purpose, ActionLinkOptions? options, string? newEmail, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(user);
         options ??= new ActionLinkOptions();
@@ -104,6 +188,7 @@ public sealed class ActionTokenService(
             SecurityStamp = await userManager.GetSecurityStampAsync(user),
             ClientId = options.ClientId,
             RedirectUri = options.RedirectUri,
+            NewEmail = newEmail,
             CreatedAt = now,
             ExpiresAt = now + lifetime,
         }, cancellationToken);
@@ -152,6 +237,11 @@ public sealed class ActionTokenService(
                 return AdminResult<ActionToken>.Failure(PasswordRejected with { Message = refused[0] }, refused.Skip(1));
         }
 
+        // Checked when it's used, not when it was asked for: only whoever holds the address learns that it has an account.
+        if (pending.Token.Actions.Contains(UserActions.ChangeEmail)
+            && await userManager.FindByEmailAsync(pending.Token.NewEmail ?? string.Empty) is { } other && other.Id != pending.User.Id)
+            return AdminResult<ActionToken>.Failure(EmailTaken);
+
         // Marking it used is the one conditional write: of two clicks at once, only one gets past it.
         if (!await tokens.MarkUsedAsync(pending.Token.Id, timeProvider.GetUtcNow(), cancellationToken))
             return AdminResult<ActionToken>.Failure(InvalidLinkError);
@@ -164,6 +254,7 @@ public sealed class ActionTokenService(
             {
                 UserActions.VerifyEmail => await VerifyEmailAsync(pending),
                 UserActions.SetPassword => await SetPasswordAsync(pending, newPassword!, cancellationToken),
+                UserActions.ChangeEmail => await ChangeEmailAsync(pending),
                 _ => throw new InvalidOperationException($"Unknown action '{action}'."),
             };
 
@@ -224,6 +315,43 @@ public sealed class ActionTokenService(
         return IdentityResult.Success;
     }
 
+    // ADR-0014: one save makes the link's address the user's, confirmed (the link reached it), with the user name and a new security
+    // stamp, checked by Identity's validators. Then, as for an administrator's change (ADR-0011) and with nothing cancellable, the
+    // sessions end, the old address hears of it, and the event says whether it did.
+    private async Task<IdentityResult> ChangeEmailAsync(PendingAction pending)
+    {
+        var user = pending.User;
+        var newEmail = pending.Token.NewEmail ?? throw new InvalidOperationException("An email change link has no address.");
+        var (oldEmail, oldNormalizedEmail, oldVerified, oldUserName, oldNormalizedUserName) =
+            (user.Email, user.NormalizedEmail, user.EmailConfirmed, user.UserName, user.NormalizedUserName);
+
+        user.Email = newEmail;
+        user.UserName = newEmail;
+        user.EmailConfirmed = true;
+        var result = await userManager.UpdateSecurityStampAsync(user);
+        if (!result.Succeeded)
+        {
+            // The user stays tracked: put it back, so no later save in this scope writes the refused values.
+            (user.Email, user.NormalizedEmail, user.EmailConfirmed, user.UserName, user.NormalizedUserName) =
+                (oldEmail, oldNormalizedEmail, oldVerified, oldUserName, oldNormalizedUserName);
+            return result;
+        }
+
+        var data = new Dictionary<string, string>();
+        try
+        {
+            await sessions.EndAllAsync(user, SessionEndCauses.EmailChanged, CancellationToken.None);
+        }
+        finally
+        {
+            data["notice"] = await EmailChangedNotice.SendAsync(
+                emailSender, logger, user.Id, oldEmail, oldVerified, tenantContext.Current?.DisplayName, timeProvider.GetUtcNow());
+        }
+
+        await audit.RecordAsync(new AuditRecord(AuditActions.UserEmailChanged, AuditSubject.User(user.Id), Data: data));
+        return IdentityResult.Success;
+    }
+
     private Task RecordAsync(string action, PendingAction pending) =>
         audit.RecordAsync(new AuditRecord(action, AuditSubject.User(pending.User.Id), ClientId: pending.Token.ClientId,
             Data: new Dictionary<string, string> { ["purpose"] = PurposeCode(pending.Token.Purpose) }));
@@ -234,6 +362,7 @@ public sealed class ActionTokenService(
         ActionPurpose.EmailVerification => "email_verification",
         ActionPurpose.Invitation => "invitation",
         ActionPurpose.PasswordReset => "password_reset",
+        ActionPurpose.EmailChange => "email_change",
         _ => throw new ArgumentOutOfRangeException(nameof(purpose)),
     };
 
@@ -242,6 +371,7 @@ public sealed class ActionTokenService(
         ActionPurpose.EmailVerification => settings.Value.EmailVerificationLifetime,
         ActionPurpose.Invitation => settings.Value.InvitationLifetime,
         ActionPurpose.PasswordReset => settings.Value.PasswordResetLifetime,
+        ActionPurpose.EmailChange => settings.Value.EmailChangeLifetime,
         _ => throw new ArgumentOutOfRangeException(nameof(purpose)),
     };
 }

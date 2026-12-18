@@ -30,36 +30,11 @@ internal static class AdministratorPassword
     public static bool IsAsked(User user, bool isSelf) => user.IsAdministrator && !isSelf;
 
     /// <summary>
-    /// Checks the signed-in administrator's password with Identity, which opens no session, refuses a disabled or locked account,
-    /// and counts a wrong password toward lockout. A refusal records <c>user.reauthentication_failed</c>, and <c>user.locked_out</c>
-    /// when it locks the account, with the other administrator as <c>target</c> when there's one. The password is never kept.
+    /// Checks the signed-in administrator's password (<see cref="CurrentPassword.CheckAsync"/>), with the other administrator as
+    /// the refusal's <c>target</c> when there's one.
     /// </summary>
     public static async Task<bool> ConfirmAsync(
-        AuthServerSignInManager signInManager, AuditService audit, ClaimsPrincipal principal, string password, string action, Guid? target)
-    {
-        var administrator = await signInManager.UserManager.GetUserAsync(principal);
-        if (administrator is null)
-            return false;
-
-        var wasLockedOut = await signInManager.UserManager.IsLockedOutAsync(administrator);
-        var result = await signInManager.CheckPasswordSignInAsync(administrator, password, lockoutOnFailure: true);
-        if (result.Succeeded)
-            return true;
-
-        // Sign-in failures' reasons (ADR-0006), which also make the event's outcome a failure.
-        var reason = result switch
-        {
-            { IsNotAllowed: true } => administrator.DisabledAt is null ? AuditReasons.EmailUnconfirmed : AuditReasons.Disabled,
-            { IsLockedOut: true } when wasLockedOut => AuditReasons.LockedOut,
-            _ => AuditReasons.WrongPassword,
-        };
-        var subject = AuditSubject.User(administrator.Id);
-        var data = new Dictionary<string, string> { ["action"] = action };
-        if (target is { } id)
-            data["target"] = id.ToString();
-        await audit.RecordAsync(new AuditRecord(AuditActions.UserReauthenticationFailed, subject, reason, Data: data));
-        if (result.IsLockedOut && !wasLockedOut)
-            await audit.RecordAsync(new AuditRecord(AuditActions.UserLockedOut, subject));
-        return false;
-    }
+        AuthServerSignInManager signInManager, AuditService audit, ClaimsPrincipal principal, string password, string action, Guid? target) =>
+        await signInManager.UserManager.GetUserAsync(principal) is { } administrator
+        && (await CurrentPassword.CheckAsync(signInManager, audit, administrator, password, action, target)).Succeeded;
 }

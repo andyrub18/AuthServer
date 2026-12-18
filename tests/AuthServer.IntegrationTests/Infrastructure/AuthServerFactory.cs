@@ -226,6 +226,19 @@ public sealed class CapturingEmailSender : IEmailSender
 
     public EmailMessage? LastSentTo(string address) =>
         _messages.LastOrDefault(message => string.Equals(message.To, address, StringComparison.OrdinalIgnoreCase));
+
+    public IReadOnlyList<EmailMessage> SentTo(string address) =>
+        [.. _messages.Where(message => string.Equals(message.To, address, StringComparison.OrdinalIgnoreCase))];
+
+    /// <summary>
+    /// The <paramref name="count"/>th email sent to <paramref name="address"/>, once it's sent: "forgot password" sends its emails
+    /// in the background, after the page answered (ADR-0014).
+    /// </summary>
+    public async Task<EmailMessage> WaitForAsync(string address, int count = 1)
+    {
+        await TestData.EventuallyAsync(() => Task.FromResult(SentTo(address).Count >= count));
+        return SentTo(address)[count - 1];
+    }
 }
 
 /// <summary>An email <see cref="CapturingEmailSender.Hold"/> keeps back: <see cref="Started"/> once the server is sending it.</summary>

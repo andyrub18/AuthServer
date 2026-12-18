@@ -25,6 +25,7 @@
             <button type="submit">Sign in</button>
         </div>
     </form>
+    <p class="muted"><a asp-page="./ForgotPassword">Forgot your password?</a></p>
     @if (TenantContext.Current?.SignUp == SignUpMode.Open)
     {
         <p class="muted">No account? <a asp-page="./Register">Create one</a></p>

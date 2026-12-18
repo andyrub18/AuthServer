@@ -6,14 +6,15 @@ OpenID Connect, and it ships as a library that runs either as its own service or
 
 **Status:** early. Users sign in with the authorization code flow (PKCE required) and get refresh tokens. There are
 self-registration with email confirmation by single-use links, invitations, lockout, userinfo and logout, plus admin pages
-for clients, API scopes and users. Sessions live on the server: users see theirs and can sign out everywhere, and
+for clients, API scopes and users. Users reset a forgotten password, get a new confirmation link by signing in, and change
+their own password and email address. Sessions live on the server: users see theirs and can sign out everywhere, and
 administrators can end a user's sessions. Products' back ends manage their users, clients and API scopes through an admin API,
 as service clients, and the operators' service clients manage tenants.
 Each tenant keeps an append-only record of sign-ins, failures and changes, which its administrators read.
 One server hosts many tenants, each a separate identity provider with its own issuer, users, clients and signing key.
 It runs from a container image, and a seed file can create tenants, clients and users at startup, as test and development
 environments need.
-"Forgot password", the tenant's own settings, MFA and external identity providers are next.
+The tenant's own settings, MFA and external identity providers are next.
 
 ## Layout
 
@@ -57,14 +58,33 @@ manages its clients, API scopes and users, and invites users from **Users**. **A
   toward your lockout ([ADR-0011](docs/adr/0011-administrator-takeover-safeguards.md),
   [ADR-0012](docs/adr/0012-password-to-invite-an-administrator.md)). Like any lockout, it also keeps your apps from signing
   you in or renewing your tokens until it ends.
-- If a link's email can't be sent, the user's page says so; for an invitation, the user is created and their page sends it
-  again ([ADR-0013](docs/adr/0013-when-a-link-email-cannot-be-sent.md)).
+- If a link's email can't be sent, the user's page says so, and the unsent link is deleted; for an invitation, the user is
+  created and their page sends it again ([ADR-0013](docs/adr/0013-when-a-link-email-cannot-be-sent.md),
+  [ADR-0014](docs/adr/0014-self-service-account-pages.md)).
 - When someone else changes a user's verified email address, in the console or through the admin API, the old address gets a
   short email saying so. It names neither the new address nor who changed it, and holds no link. An unverified old address gets
   nothing.
 - A client's page replaces its secret (the old one stops at once, with the tokens the client got for itself) and
   deletes it (with its grants and tokens). An API scope's page deletes it once no client is allowed it. The console
   manages clients that hold admin API scopes; the admin API doesn't.
+
+Users manage their own account at `/t/<tenant>/Auth` ([ADR-0014](docs/adr/0014-self-service-account-pages.md)):
+
+- **Forgot your password?**, on the sign-in page, gives every address the same answer, whether an account has it or not.
+  A verified address gets a link to set a new password; an unverified one, or an invited user's, gets the link that also
+  confirms it. Either works for `PasswordResetLifetime` (1 hour). The link is issued during the request, and its email sent
+  in the background: emails still waiting when the server stops are lost, and the user asks again.
+- Signing in with the right password to an account whose address isn't confirmed sends a new confirmation link. If
+  registration couldn't send the first one, it says so, and signing in sends one.
+- **Change your password** asks for the current one. Every other browser, and the apps that stay signed in for the user, are
+  signed out; this browser stays signed in. A copy of its cookie taken before the change stops working at once: using it
+  ends this browser's session too, and the user signs in again.
+- **Change your email address** asks for the current password, then sends a link to the new address. The address changes
+  only when that link is opened, within `EmailChangeLifetime` (1 day): the user is then signed out everywhere, and a verified
+  old address gets the short email above. Whether another account has the new address is said only to whoever opens the link.
+- A wrong current password counts toward the lockout. Users get at most one link of each kind they ask for per
+  `LinkRequestInterval` (5 minutes); links that administrators send don't wait. Limits per client address come with roadmap
+  step 5.
 
 The compose file creates PostgreSQL's `authserver` role on a new volume only. If you have a volume from an earlier
 version, remove it once: `docker compose down -v`.
@@ -236,8 +256,8 @@ Tokens from one tenant don't validate at an app configured for another, and a cl
   resource as the audience. Any standard JWT library works; no shared secret is needed.
 - ID tokens carry `sid`, the id of the user's session on the server, and `auth_time`, when they signed in.
 - Signing out (`/connect/logout` or the account page) ends that session. Refresh tokens are offline access: they keep
-  working until they expire, the client revokes them, the user signs out everywhere, their password changes, or an
-  administrator ends their sessions or disables them. Each of the last four also revokes the user's tokens.
+  working until they expire, the client revokes them, the user signs out everywhere, their password or email address
+  changes, or an administrator ends their sessions or disables them. Each of the last four also revokes the user's tokens.
 - **Revocation** (`/t/<tenant>/connect/revoke`, RFC 7009): a client revokes only tokens issued to it. Revoking a refresh token,
   as when its user signs out, ends that sign-in's grant: its access tokens too. The user's other sign-ins, on other devices,
   keep working. Service clients revoke their own access tokens.
@@ -327,7 +347,8 @@ never cached (`Cache-Control: no-store`).
 
 Each tenant records what happens to its accounts and settings ([ADR-0006](docs/adr/0006-audit-events.md)): sign-ins and why
 they failed, lockouts, sign-outs, sessions ended, registrations, links issued and used, sign-ins to apps, revocations,
-changes made through the console or the admin API, and an administrator's password refused when the console asked for it again. Each event says who acted (a user, a service client, an operator, an
+changes made through the console or the admin API, password and email changes users make themselves, and a password refused
+when the console or the account pages asked for it again. Each event says who acted (a user, a service client, an operator, an
 operators' service client, `anonymous` or `system`), on what, from which IP address, and with which client. Events hold ids and codes, never an email
 address, a name or anything a person typed. The database refuses to change or delete them. Read them in the console's
 **Audit** page or with `GET /audit-events`. They're kept until retention arrives with roadmap step 5 (one year by default).
@@ -408,7 +429,9 @@ All settings live under `AuthServer` unless noted.
 | `AccessTokenLifetime`, `RefreshTokenLifetime` | Defaults: 1 hour, 14 days. |
 | `SessionLifetime` | How long a session lasts unused, on the server and in its cookie. Default: 8 hours. |
 | `EmailVerificationLifetime` | How long an email confirmation link works. Default: 1 day. |
-| `InvitationLifetime`, `PasswordResetLifetime` | How long an invitation link and a link to set a new password work, unless the admin API asks for another lifetime. Defaults: 7 days, 1 hour. At most 30 days. |
+| `InvitationLifetime`, `PasswordResetLifetime` | How long an invitation link and a link to set a new password work, unless the admin API asks for another lifetime. Links asked for with "Forgot your password?" work `PasswordResetLifetime`, whatever they do. Defaults: 7 days, 1 hour. At most 30 days. |
+| `EmailChangeLifetime` | How long a link that changes a user's email address works. Default: 1 day. At most 30 days. |
+| `LinkRequestInterval` | The shortest time between two links of one kind that users ask for themselves: "Forgot your password?", a new confirmation link, an email change. Default: 5 minutes. `00:00:00` turns it off; at most 1 day. |
 | `PublicOrigin` | The server's public address, such as `https://id.example.com` (with the app's path base, if any). Emailed links are built from it. Required outside Development; there, unset means the request's host. |
 | `DataProtection:Certificate:Path` / `Password` | Not under `AuthServer`, and read by the standalone server only. PFX that encrypts the Data Protection key ring in the database. Required in the `Certificates` mode: the server refuses to start without it. |
 | `ForwardedHeaders:KnownProxies` / `KnownNetworks` | Not under `AuthServer`, and read by the standalone server only. The proxies (IP addresses) and networks (such as `10.0.0.0/8`) whose `X-Forwarded-For` and `X-Forwarded-Proto` the server applies. None: those headers are ignored. A network of every address (`0.0.0.0/0`, `::/0`) and `ASPNETCORE_FORWARDEDHEADERS_ENABLED` stop startup. |
@@ -464,7 +487,9 @@ The admin API reads its own JSON, with its own serializer options, and authentic
 server refuses `/t/` requests. The server doesn't configure Data Protection, since that's app-wide; its signing keys need
 the key ring to survive restarts, and to be encrypted in production. If the app uses ASP.NET Core Identity for its own users,
 its security stamp validators and their settings stay its own: the server's check uses `SecurityStampValidatorOptions` named
-`AuthServer.Session`, and signing out of the server never touches Identity's other cookies.
+`AuthServer.Session`, and signing out of the server never touches Identity's other cookies. `AddAuthServer` registers one
+hosted service, which sends the emails of "Forgot your password?" in the background, through the app's `IEmailSender` if it
+registered one first.
 
 For a readiness probe, `builder.Services.AddHealthChecks().AddAuthServerDatabase()` checks that AuthServer's database answers
 and holds what startup made. The standalone server serves it at `/health/ready`.

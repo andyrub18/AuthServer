@@ -7,8 +7,8 @@ namespace AuthServer.IntegrationTests;
 
 /// <summary>
 /// ADR-0013: when an emailed link can't be sent, the log names the user's id, the link's purpose and the exception's type, never
-/// the mail server's answer, which quotes the address. The console and the admin API say the email wasn't sent; registration and
-/// tenant creation keep their error page, as nothing can send their link again yet.
+/// the mail server's answer, which quotes the address. The console, the admin API and registration say the email wasn't sent, and
+/// the unsent link is deleted (ADR-0014); tenant creation keeps its error page.
 /// </summary>
 public sealed class LinkEmailFailureTests(AuthServerFactory factory)
 {
@@ -86,7 +86,7 @@ public sealed class LinkEmailFailureTests(AuthServerFactory factory)
     }
 
     [Fact]
-    public async Task A_verification_link_registration_can_t_send_keeps_the_address_out_of_the_logs()
+    public async Task A_verification_link_registration_can_t_send_is_said_and_the_next_sign_in_sends_one()
     {
         var email = $"{TestData.Unique("new")}@example.test";
         factory.Emails.Refuse(email);
@@ -95,9 +95,27 @@ public sealed class LinkEmailFailureTests(AuthServerFactory factory)
         var response = await browser.SubmitFormAsync(factory.Tenant.Url("Auth/Account/Register"),
             ("Input.FirstName", "Grace"), ("Input.LastName", "Hopper"), ("Input.Email", email), ("Input.Password", TestData.Password));
 
-        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("we couldn't send the confirmation email. Sign in to get a new link.", await response.Content.ReadAsStringAsync(Cancellation));
         var registered = await factory.UseAsync<UserAdminService, User?>(factory.Tenant, users => users.FindByEmailAsync(email));
         AssertLoggedByIdAlone(registered!);
+        Assert.Empty(await factory.LinksOfAsync(factory.Tenant, registered!.Id));
+    }
+
+    [Fact]
+    public async Task A_link_that_can_t_be_sent_is_deleted()
+    {
+        var user = await factory.CreateUserAsync(factory.Tenant);
+        factory.Emails.Refuse(user.Email!);
+        using var browser = await SignInAsAdministratorAsync();
+        var edit = factory.Tenant.Url($"Auth/Admin/Users/Edit/{user.Id}");
+
+        await browser.PostWithTokenFromAsync(edit, $"{edit}?handler=SendLink", ("purpose", "PasswordReset"));
+
+        // Nobody holds its secret (ADR-0014); its event stays.
+        Assert.Empty(await factory.LinksOfAsync(factory.Tenant, user.Id));
+        Assert.Contains(await factory.AuditEventsAboutAsync(factory.Tenant, Core.Audit.AuditSubject.User(user.Id)),
+            e => e.Action == Core.Audit.AuditActions.UserLinkIssued);
     }
 
     [Fact]

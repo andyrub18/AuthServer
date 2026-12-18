@@ -1,3 +1,4 @@
+using AuthServer.AspNetCore.Areas.Auth.Pages.Account;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Users;
 
@@ -64,10 +65,36 @@ public sealed class UserRulesTests
     [InlineData("")]
     [InlineData("update_profile")]
     [InlineData("verify_email update_profile")]
+    // An email change needs a pending address, which only the user gives (ADR-0014): administrators never send one.
+    [InlineData("change_email")]
     public void Actions_no_purpose_performs_are_refused(string actions) =>
         Assert.Null(ActionTokenService.PurposeFor(actions.Split(' ', StringSplitOptions.RemoveEmptyEntries)));
 
     [Fact]
     public void An_invitation_confirms_the_email_before_setting_the_password() =>
         Assert.Equal([UserActions.VerifyEmail, UserActions.SetPassword], ActionTokenService.ActionsFor(ActionPurpose.Invitation));
+
+    [Fact]
+    public void An_email_change_link_changes_the_email() =>
+        Assert.Equal([UserActions.ChangeEmail], ActionTokenService.ActionsFor(ActionPurpose.EmailChange));
+
+    [Theory]
+    [InlineData(true, true, ActionPurpose.PasswordReset)]
+    [InlineData(true, false, ActionPurpose.Invitation)]
+    [InlineData(false, false, ActionPurpose.Invitation)]
+    public void Forgot_password_sends_a_reset_only_to_a_verified_address(bool hasPassword, bool emailConfirmed, ActionPurpose purpose)
+    {
+        var user = new User { PasswordHash = hasPassword ? "hash" : null, EmailConfirmed = emailConfirmed };
+
+        Assert.Equal(purpose, ForgotPasswordModel.LinkFor(user));
+    }
+
+    [Theory]
+    [InlineData(60, "1 hour")]
+    [InlineData(180, "3 hours")]
+    [InlineData(30, "30 minutes")]
+    [InlineData(90, "90 minutes")]
+    [InlineData(1, "1 minute")]
+    public void Forgot_password_says_how_long_its_link_works(int minutes, string words) =>
+        Assert.Equal(words, ForgotPasswordModel.Describe(TimeSpan.FromMinutes(minutes)));
 }

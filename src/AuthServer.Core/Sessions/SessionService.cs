@@ -29,8 +29,14 @@ public static class SessionEndCauses
     /// <summary>The user was disabled.</summary>
     public const string Disabled = "disabled";
 
-    /// <summary>An administrator changed the user's email address, which they must now verify (ADR-0007).</summary>
+    /// <summary>
+    /// The user's email address changed: by an administrator, and the user must now verify it (ADR-0007), or through a link the
+    /// user asked for on the account page (ADR-0014).
+    /// </summary>
     public const string EmailChanged = "email_changed";
+
+    /// <summary>The user changed their password on the account page: every session but the one they changed it in (ADR-0014).</summary>
+    public const string PasswordChanged = "password_changed";
 
     /// <summary>The user is being erased (ADR-0007).</summary>
     public const string Deleted = "deleted";
@@ -70,14 +76,27 @@ public sealed class SessionService(
     }
 
     /// <summary>
-    /// The session named by a cookie, if it's still the user's and hasn't expired; null otherwise. A live session slides forward.
+    /// The session named by a cookie, if it's still the user's, hasn't expired, and the cookie carries the user's current security
+    /// stamp; null otherwise. A live session slides forward.
     /// </summary>
-    public async Task<Session?> ValidateAsync(Guid sessionId, Guid userId, CancellationToken cancellationToken = default)
+    /// <remarks>
+    /// The stamp is compared on every request, not only at the stamp check's interval: a password change keeps the browser's
+    /// session and gives it a cookie with the new stamp (ADR-0014), so a copy of the cookie from before must stop working at once.
+    /// A cookie with another stamp ends its session, as the stamp check does (ADR-0002): someone holds a copy, or the session
+    /// outlived a change that should have ended it. The browser that changed the password then signs in again.
+    /// </remarks>
+    public async Task<Session?> ValidateAsync(Guid sessionId, Guid userId, string? cookieStamp, CancellationToken cancellationToken = default)
     {
-        var session = await sessions.FindAsync(sessionId, cancellationToken);
+        var found = await sessions.FindWithStampAsync(sessionId, cancellationToken);
         var now = timeProvider.GetUtcNow();
-        if (session is null || !IsLive(session, userId, now))
+        if (found is not var (session, userStamp) || !IsLive(session, userId, now))
             return null;
+
+        if (!string.Equals(cookieStamp, userStamp, StringComparison.Ordinal))
+        {
+            await sessions.DeleteAsync(session.Id, cancellationToken);
+            return null;
+        }
 
         if (NeedsTouch(session, now))
         {
@@ -115,7 +134,27 @@ public sealed class SessionService(
                 "The security stamp could not be rotated: " + string.Join(", ", result.Errors.Select(error => error.Code)));
 
         var ended = await sessions.DeleteForUserAsync(user.Id, cancellationToken);
+        await RevokeAndRecordAsync(user, ended, cause);
+        return ended;
+    }
 
+    /// <summary>
+    /// Ends every session of the user but <paramref name="keptSessionId"/>, and revokes their grants and tokens, as
+    /// <see cref="EndAllAsync"/> does (ADR-0014). The caller has just changed the security stamp, which the kept session's cookie
+    /// is then issued again with. Not cancellable: the stamp already changed.
+    /// </summary>
+    public async Task<int> EndOthersAsync(User user, Guid keptSessionId, string cause)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentException.ThrowIfNullOrEmpty(cause);
+
+        var ended = await sessions.DeleteForUserExceptAsync(user.Id, keptSessionId, CancellationToken.None);
+        await RevokeAndRecordAsync(user, ended, cause);
+        return ended;
+    }
+
+    private async Task RevokeAndRecordAsync(User user, int ended, string cause)
+    {
         // The grants before the tokens: a token issued in between belongs to a revoked grant, which the server refuses anyway.
         // Only sign-ins' ad-hoc grants: a permanent authorization records the user's consent to a client, which no session holds.
         // Both scan the tenant's rows by subject (no index leads with it), as OpenIddict's own stores do. Not cancellable: once the
@@ -126,7 +165,6 @@ public sealed class SessionService(
 
         await audit.RecordAsync(new AuditRecord(AuditActions.UserSessionsEnded, AuditSubject.User(user.Id),
             Data: new Dictionary<string, string> { ["count"] = ended.ToString(CultureInfo.InvariantCulture), ["cause"] = cause }));
-        return ended;
     }
 
     internal static bool IsLive(Session session, Guid userId, DateTimeOffset now) => session.UserId == userId && session.ExpiresAt > now;

@@ -73,25 +73,42 @@ AuthServer can share a process, a DI container and a database with an app that h
 - Razor Pages in `Areas/Auth/Pages`, with the shared layout and `wwwroot/css/authserver.css`. No JavaScript framework, no inline script.
 - Every POST page keeps antiforgery (the Razor Pages default). Never `[IgnoreAntiforgeryToken]`.
 - No account enumeration: an unknown email, a wrong password, a locked or unconfirmed account get the same answer, and
-  "forgot password" always answers as if the account exists.
+  "forgot password" always answers as if the account exists. Only the right password on an unconfirmed account gets
+  "confirm your email address" (and a new link, ADR-0014).
 - Sign-in goes through `AuthServerSignInManager`. A change of password or email updates the security stamp: the cookie's validation
   then ends the user's sessions, and the token endpoint refuses their refresh tokens. Keep both checks.
 - **Sessions** ([ADR-0002](../../docs/adr/0002-server-side-sessions.md)): each sign-in opens a row in `auth.sessions`, named by the cookie's
   `sid`, and the cookie works only while the row lives. Ending all of a user's sessions goes through `SessionService.EndAllAsync`, which
   also rotates the stamp and revokes the user's grants and tokens. The stamp check is `SessionStampValidator`: never Identity's
   `SecurityStampValidator`, `ISecurityStampValidator` or `AddSignInManager`, which reach or replace the host app's own. Signing out
-  deletes the server's cookie only. Override `RefreshSignInAsync` before calling it: as it stands it opens a new session.
+  deletes the server's cookie only. `AuthServerSignInManager.RefreshSignInAsync` keeps the browser in its current session (its
+  `sid`, `auth_time` and `amr`), and only for the user the cookie names: call it after changing the signed-in user's own stamp.
+  `SessionService.EndOthersAsync` ends every session but one, without rotating the stamp, for that case (ADR-0014). So every
+  request also compares the cookie's stamp with the user's (`SessionService.ValidateAsync`, one read with the row): a copy of
+  the kept session's cookie from before the change must not wait for the stamp check's interval. A mismatch ends the session.
 - Emailed links work only while the user's security stamp is the one they were sent under, so a password or email change must go
   through a `UserManager` call that changes the stamp.
 - **Emailed links** ([ADR-0003](../../docs/adr/0003-stored-action-tokens.md)) are stored action tokens, issued by `ActionTokenService` and
   used on the `Account/Action` page. Its GET only shows the link; the POST uses it. Never Identity's token providers.
   Send them through `ActionEmail.SendAsync`, which builds the link from `PublicOrigin` (required outside Development), never from a
-  request's `Host` alone. A send that fails is logged by user id, purpose and exception type, and becomes `EmailNotSentException`
-  (ids only, no inner exception), never the sender's exception
-  ([ADR-0013](../../docs/adr/0013-when-a-link-email-cannot-be-sent.md)). The console's user and Invite pages say the email
-  wasn't sent, and the admin API's action-email answers 503 `email.not_sent`; registration and tenant creation let it reach
-  the error page until their links can be sent again. A page that answers an anonymous request (a future "forgot password")
-  catches it and answers exactly as for an unknown address: a mail outage mustn't tell which accounts exist.
+  request's `Host` alone. A send that fails is logged by user id, purpose and exception type, its link is deleted, and it becomes
+  `EmailNotSentException` (ids only, no inner exception), never the sender's exception
+  ([ADR-0013](../../docs/adr/0013-when-a-link-email-cannot-be-sent.md), amended by
+  [ADR-0014](../../docs/adr/0014-self-service-account-pages.md)). The console's user and Invite pages say the email
+  wasn't sent, the admin API's action-email answers 503 `email.not_sent`, and registration says the account exists but the
+  email wasn't sent; tenant creation still lets it reach the error page (a 500) until its answer is decided.
+- A page that answers an anonymous request about an address never waits on the mail server: forgot password issues the link
+  in the request and hands the email to `LinkEmailQueue` (`ActionEmail.QueueRequestedAsync`). The hosted `LinkEmailSender`
+  sends it in its own scope with the tenant set, and deletes the link if the send fails. The page's answer is one text for
+  every address, sent or not, known or not.
+- **Self-service** ([ADR-0014](../../docs/adr/0014-self-service-account-pages.md)): `Account/ChangePassword` and
+  `Account/ChangeEmail` are under `SignedInPolicy` and ask for the current password through `CurrentPassword.CheckAsync`
+  (lockout counted; a refusal records `user.reauthentication_failed` with the action). A password change ends the user's other
+  sessions (`AccountService.ChangePasswordAsync`) and keeps this one. An email change sends an `EmailChange` link to the new
+  address with the address held in `action_tokens.new_email`; the address switches only when the link is used, and is refused
+  then if another user took it. `PurposeFor` never returns `EmailChange`: administrators change addresses directly (ADR-0007).
+  A link a user asks for (forgot password, a new confirmation link, an email change) waits `LinkRequestInterval` since the
+  user's last link of that purpose (`ActionTokenService.MayRequestAsync`); links administrators send don't.
 - A disabled user (`DisabledAt`) is refused in `AuthServerSignInManager.CanSignInAsync`, so every sign-in and refresh path refuses them.
   Disabling goes through `UserAdminService.DisableAsync`.
 - **Console pages** (`Admin/`) call the same Core services as the admin API, without its limits on administrators and admin
@@ -105,10 +122,10 @@ AuthServer can share a process, a DI container and a database with an app that h
   inviting an administrator ([ADR-0012](../../docs/adr/0012-password-to-invite-an-administrator.md)). A new console action that
   can make an administrator, or take over or lock out another one, asks too. The password binds from the form only
   (`[BindProperty, FromForm]`). Never keep, log or send back the password.
-- `UserAdminService.UpdateAsync` tells a verified old address when the address changes (`EmailChangedNotice`: no new address, no
-  link), best effort: a send failure is logged by user id and type only, since mail servers quote addresses in their errors.
-  Once the change is saved, ending the sessions, the notice and the event take no cancellation token: a caller that hangs up
-  must not skip them.
+- `UserAdminService.UpdateAsync` and an email change link (`ActionTokenService`) tell a verified old address when the address
+  changes (`EmailChangedNotice.SendAsync`: no new address, no link), best effort: a send failure is logged by user id and type
+  only, since mail servers quote addresses in their errors. Once the change is saved, ending the sessions, the notice and the
+  event take no cancellation token: a caller that hangs up must not skip them.
 - UI text is English for now. Localization comes in one step for pages and emails (resx). Don't add another mechanism before it.
 
 ## Admin API
