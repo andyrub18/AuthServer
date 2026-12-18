@@ -281,6 +281,8 @@ Still open:
 - ADR-0013's follow-ups: end a user's earlier links only once the new email has gone (a failed attempt ends them today);
   tenant creation's answer when the first administrator's invitation can't be sent. Forgot password gives that administrator a
   way in (ADR-0014), but the admin API's 500 stays until its answer is decided, which changes the contract.
+- ADR-0015's follow-up: link emails that can't be sent are results, and nothing makes a caller read one but the test each caller
+  has. If a forgotten check slips through, consider an analyzer that requires reading `ActionEmail`'s results (CLAUDE.md rule 8).
 - ADR-0014's follow-ups: sign-in takes less time for an unknown address (no password hash), and forgot password more for a known
   one (a few database writes): decide with step 5's enumeration answers, for example by hashing for unknown addresses too. Tell
   the address when its password changes, with step 4's notification templates. Limits per client address on the account pages

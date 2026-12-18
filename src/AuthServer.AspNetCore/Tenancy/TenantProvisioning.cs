@@ -73,7 +73,13 @@ internal sealed class TenantProvisioning(
                 $"Tenant {tenant.Id} was created, but its first administrator wasn't ({created.Code ?? "unknown"}).");
 
         var actionTokens = scope.ServiceProvider.GetRequiredService<ActionTokenService>();
-        await ActionEmail.SendAsync(
+        var sent = await ActionEmail.SendAsync(
             created.Value!, tenant, ActionPurpose.Invitation, options: null, actionTokens, emailSender, request, cancellationToken);
+
+        // Logged by the user's id (ADR-0013). Tenant creation has no answer for it yet, so it stays an error, as ADR-0015 keeps it
+        // until that answer is decided: it changes the admin API's contract.
+        if (!sent.Succeeded)
+            throw new InvalidOperationException(
+                $"Tenant {tenant.Id} was created, but its first administrator's invitation wasn't sent ({sent.Code}).");
     }
 }

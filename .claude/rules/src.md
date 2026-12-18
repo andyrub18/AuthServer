@@ -91,12 +91,16 @@ AuthServer can share a process, a DI container and a database with an app that h
 - **Emailed links** ([ADR-0003](../../docs/adr/0003-stored-action-tokens.md)) are stored action tokens, issued by `ActionTokenService` and
   used on the `Account/Action` page. Its GET only shows the link; the POST uses it. Never Identity's token providers.
   Send them through `ActionEmail.SendAsync`, which builds the link from `PublicOrigin` (required outside Development), never from a
-  request's `Host` alone. A send that fails is logged by user id, purpose and exception type, its link is deleted, and it becomes
-  `EmailNotSentException` (ids only, no inner exception), never the sender's exception
+  request's `Host` alone. A send that fails is logged by user id, purpose and exception type, its link is deleted, and it comes
+  back as a failed `AdminResult` with `ActionEmail.NotSent` (`email.not_sent`); the sender's exception goes no further
   ([ADR-0013](../../docs/adr/0013-when-a-link-email-cannot-be-sent.md), amended by
-  [ADR-0014](../../docs/adr/0014-self-service-account-pages.md)). The console's user and Invite pages say the email
-  wasn't sent, the admin API's action-email answers 503 `email.not_sent`, and registration says the account exists but the
-  email wasn't sent; tenant creation still lets it reach the error page (a 500) until its answer is decided.
+  [ADR-0014](../../docs/adr/0014-self-service-account-pages.md) and
+  [ADR-0015](../../docs/adr/0015-unsent-link-email-as-a-result.md)). A cancelled request still passes through as a
+  cancellation. The compiler can't make a caller read the result, so every caller of `ActionEmail.SendAsync` and
+  `SendEmailChangeAsync` has an integration test that refuses the email (`factory.Emails.Refuse`) and checks its answer.
+  The console's user and Invite pages say the email wasn't sent, the admin API's action-email answers 503 `email.not_sent`, and
+  registration says the account exists but the email wasn't sent. Tenant creation has no answer yet: `TenantProvisioning`
+  throws, naming the tenant's id and the code, so it reaches the error page (a 500) until its answer is decided.
 - A page that answers an anonymous request about an address never waits on the mail server: forgot password issues the link
   in the request and hands the email to `LinkEmailQueue` (`ActionEmail.QueueRequestedAsync`). The hosted `LinkEmailSender`
   sends it in its own scope with the tenant set, and deletes the link if the send fails. The page's answer is one text for

@@ -19,12 +19,18 @@ internal static partial class ActionEmail
     internal const string ActionPath = "/Auth/Account/Action";
 
     /// <summary>
+    /// A link email that couldn't be sent (ADR-0013, ADR-0015). Every caller reads it and answers: the admin API with 503 and
+    /// this code, the pages with their own text.
+    /// </summary>
+    public static readonly AdminError NotSent = new("email.not_sent", "The email couldn't be sent. Try again later.");
+
+    /// <summary>
     /// Issues a link for the user and emails it. The link opens in <paramref name="tenant"/>, at the configured public origin, or
     /// else through this request's scheme and host.
     /// The user's earlier unused links with the same purpose stop working. If the email can't be sent, this deletes the new link,
-    /// logs the failure by the user's id and throws <see cref="EmailNotSentException"/> (ADR-0013, ADR-0014).
+    /// logs the failure by the user's id and returns <see cref="NotSent"/> (ADR-0013, ADR-0014, ADR-0015).
     /// </summary>
-    public static async Task SendAsync(
+    public static async Task<AdminResult> SendAsync(
         User user,
         CurrentTenant tenant,
         ActionPurpose purpose,
@@ -39,12 +45,13 @@ internal static partial class ActionEmail
         var to = user.Email ?? throw new InvalidOperationException("The user has no email address.");
         var secret = await actionTokens.IssueAsync(user, purpose, options, cancellationToken);
         var message = Compose(to, secret, Describe(purpose, tenant.DisplayName), tenant, request);
-        await DeliverAsync(message, purpose, user.Id, secret, actionTokens, emailSender, request, cancellationToken);
+        return await DeliverAsync(message, purpose, user.Id, secret, actionTokens, emailSender, request, cancellationToken);
     }
 
     /// <summary>
     /// Issues a link that makes <paramref name="newEmail"/> the user's address, and emails it there (ADR-0014). A refused address
-    /// (malformed, or the user's own) comes back as a failure and sends nothing. A failed email throws as <see cref="SendAsync"/> does.
+    /// (malformed, or the user's own) comes back as a failure and sends nothing. A failed email returns <see cref="NotSent"/>, as
+    /// <see cref="SendAsync"/> does.
     /// </summary>
     public static async Task<AdminResult> SendEmailChangeAsync(
         User user,
@@ -62,8 +69,7 @@ internal static partial class ActionEmail
             return new AdminResult(issued.Errors) { Code = issued.Code };
 
         var message = Compose(newEmail!.Trim(), issued.Value!, DescribeEmailChange(tenant.DisplayName), tenant, request);
-        await DeliverAsync(message, ActionPurpose.EmailChange, user.Id, issued.Value!, actionTokens, emailSender, request, cancellationToken);
-        return AdminResult.Success();
+        return await DeliverAsync(message, ActionPurpose.EmailChange, user.Id, issued.Value!, actionTokens, emailSender, request, cancellationToken);
     }
 
     /// <summary>
@@ -108,7 +114,7 @@ internal static partial class ActionEmail
             TextBody: $"{text}{Environment.NewLine}{link}");
     }
 
-    private static async Task DeliverAsync(
+    private static async Task<AdminResult> DeliverAsync(
         EmailMessage message,
         ActionPurpose purpose,
         Guid userId,
@@ -121,17 +127,18 @@ internal static partial class ActionEmail
         try
         {
             await emailSender.SendAsync(message, cancellationToken);
+            return AdminResult.Success();
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            // ADR-0013: a mail server's answer quotes the address, so neither this log nor the exception that follows carries it,
-            // nor the sender's exception itself. A sender's own timeout counts as a failure; the caller going away doesn't.
-            var error = ErrorOf(exception);
-            LinkNotSent(LoggerOf(request), purpose, userId, error);
+            // ADR-0013: a mail server's answer quotes the address, so this log carries the exception's type alone, and the sender's
+            // exception goes no further. A sender's own timeout counts as a failure; the caller going away doesn't, and passes
+            // through as a cancellation (ADR-0015).
+            LinkNotSent(LoggerOf(request), purpose, userId, ErrorOf(exception));
 
             // ADR-0014: nobody holds the link's secret, and an unsent link mustn't hold back the next request through the interval.
             await actionTokens.DiscardAsync(secret, CancellationToken.None);
-            throw new EmailNotSentException(purpose, userId, error);
+            return AdminResult.Failure(NotSent);
         }
     }
 

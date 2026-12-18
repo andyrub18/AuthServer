@@ -63,17 +63,11 @@ public sealed class RegisterModel(
         audit.Identify(AuditActor.User(user.Id));
         await audit.RecordAsync(new AuditRecord(AuditActions.UserRegistered, AuditSubject.User(user.Id)));
 
-        try
-        {
-            await ActionEmail.SendAsync(
-                user, tenantContext.Current!, ActionPurpose.EmailVerification, options: null, actionTokens, emailSender, Request, cancellationToken);
-        }
-        catch (EmailNotSentException)
-        {
-            // Logged by the user's id (ADR-0013). Sign-up already says when an address is taken, so this tells no more.
-            EmailNotSent = true;
-        }
-
+        // A send that failed was logged by the user's id (ADR-0013). Sign-up already says when an address is taken, so saying the
+        // email wasn't sent tells no more.
+        var sent = await ActionEmail.SendAsync(
+            user, tenantContext.Current!, ActionPurpose.EmailVerification, options: null, actionTokens, emailSender, Request, cancellationToken);
+        EmailNotSent = !sent.Succeeded;
         Registered = true;
         return Page();
     }
