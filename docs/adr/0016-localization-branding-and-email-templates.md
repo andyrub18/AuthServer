@@ -1,6 +1,6 @@
 # ADR-0016: Localization, branding and tenants' email templates
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [ADR-0017](0017-names-only-to-proven-addresses.md)
 - **Date:** 2026-12-18
 - **Deciders:** Project owner
 - **Related:** [vision](../vision.md) (step 4, "What it offers", "First consumers"), [ADR-0001](0001-tenancy-model.md) (tenancy),
