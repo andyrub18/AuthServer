@@ -50,7 +50,10 @@ public sealed class ActionToken : ITenantOwned
 /// <summary>Why a link was sent. A newer link with the same purpose voids the older ones.</summary>
 public enum ActionPurpose
 {
-    /// <summary>Confirms the email address: sent after sign-up, or by an administrator.</summary>
+    /// <summary>
+    /// Confirms the email address only: sent by the sign-in page, or by an administrator. Sign-up sends an
+    /// <see cref="Invitation"/>, which also sets the password (ADR-0019).
+    /// </summary>
     EmailVerification,
 
     /// <summary>Sets up an account: confirms the email address and sets the first password.</summary>

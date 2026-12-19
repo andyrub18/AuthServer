@@ -80,6 +80,16 @@ Le lien est valable pendant {{expires}}. Si ce n'était pas vous, ignorez cet e-
 
 Si vous ne vous y attendiez pas, contactez la personne qui gère votre compte chez {{tenant}}.</value>
   </data>
+  <data name="registration_subject" xml:space="preserve">
+    <value>Terminez la création de votre compte</value>
+  </data>
+  <data name="registration_body" xml:space="preserve">
+    <value>Quelqu'un s'est inscrit chez {{tenant}} avec cette adresse e-mail. Pour terminer la création du compte, choisissez un mot de passe grâce à ce lien, qui confirme aussi cette adresse :
+
+{{link}}
+
+Le lien est valable pendant {{expires}}. Si ce n'était pas vous, ignorez cet e-mail.</value>
+  </data>
   <data name="duration_minutes_one" xml:space="preserve">
     <value>{0} minute</value>
   </data>

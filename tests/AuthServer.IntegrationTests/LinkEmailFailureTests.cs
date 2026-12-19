@@ -1,4 +1,5 @@
 using System.Net;
+using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Clients;
 using AuthServer.Core.Email;
 using AuthServer.Core.Users;
@@ -90,20 +91,31 @@ public sealed class LinkEmailFailureTests(AuthServerFactory factory)
     }
 
     [Fact]
-    public async Task A_verification_link_registration_can_t_send_is_said_and_the_next_sign_in_sends_one()
+    public async Task A_registration_email_that_can_t_be_sent_points_to_forgot_password_which_sends_a_link_at_once()
     {
         var email = $"{TestData.Unique("new")}@example.test";
         factory.Emails.Refuse(email);
         using var browser = factory.CreateBrowser();
 
         var response = await browser.SubmitFormAsync(factory.Tenant.Url("Auth/Account/Register"),
-            ("Input.FirstName", "Grace"), ("Input.LastName", "Hopper"), ("Input.Email", email), ("Input.Password", TestData.Password));
+            ("Input.FirstName", "Grace"), ("Input.LastName", "Hopper"), ("Input.Email", email));
 
+        // ADR-0019: the account has no password, so the sign-in page can't send a link; "forgot password" does.
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("we couldn&#x27;t send the confirmation email. Sign in to get a new link.", await response.Content.ReadAsStringAsync(Cancellation));
+        var page = await response.Content.ReadAsStringAsync(Cancellation);
+        Assert.Contains("we couldn&#x27;t send the email to choose your password. Get a new link below.", page);
+        Assert.Contains($"href=\"{factory.Tenant.Url("Auth/Account/ForgotPassword")}\"", page);
         var registered = await factory.UseAsync<UserAdminService, User?>(factory.Tenant, users => users.FindByEmailAsync(email));
         AssertLoggedByIdAlone(registered!);
         Assert.Empty(await factory.LinksOfAsync(factory.Tenant, registered!.Id));
+
+        // The failed link was deleted, so it doesn't hold back the next one through the interval (ADR-0014).
+        factory.Emails.Accept(email);
+        await browser.SubmitFormAsync(factory.Tenant.Url("Auth/Account/ForgotPassword"), ("Input.Email", email));
+
+        var sent = await factory.Emails.WaitForAsync(email);
+        Assert.Equal("Set a password", sent.Subject);
+        Assert.Equal(ActionPurpose.Invitation, Assert.Single(await factory.LinksOfAsync(factory.Tenant, registered.Id)).Purpose);
     }
 
     [Fact]

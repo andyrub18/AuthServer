@@ -80,6 +80,16 @@ The link works for {{expires}}. If it wasn't you, ignore this email: nothing cha
 
 If you didn't expect this, contact whoever manages your account at {{tenant}}.</value>
   </data>
+  <data name="registration_subject" xml:space="preserve">
+    <value>Finish creating your account</value>
+  </data>
+  <data name="registration_body" xml:space="preserve">
+    <value>Someone signed up at {{tenant}} with this email address. To finish creating the account, choose a password through this link, which also confirms this address:
+
+{{link}}
+
+The link works for {{expires}}. If it wasn't you, ignore this email.</value>
+  </data>
   <data name="duration_minutes_one" xml:space="preserve">
     <value>{0} minute</value>
     <comment>How long a link works: {0} is a number. "one" is used for 1 (and 0 in French), "other" for the rest.</comment>

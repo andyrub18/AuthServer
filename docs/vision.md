@@ -150,6 +150,7 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Protocol | Issuer per tenant, at `/t/<tenant>` | Done |
 | Protocol | Device authorization grant, back-channel logout, pushed authorization requests, token exchange | Later, where OpenIddict supports it |
 | Accounts | Password sign-in, lockout, email confirmation, the same answer for every failure | Done |
+| Accounts | Sign-up asks for no password: its emailed link confirms the address and sets the password | Done ([ADR-0019](adr/0019-registration-sets-the-password-through-its-link.md)) |
 | Accounts | Email links as stored action tokens: single use, a lifetime per purpose, a new link voids the old one, opened by GET and used by POST | Done (email confirmation, invitations, resets sent by administrators, forgot password, email changes) |
 | Accounts | Server-side sessions: ended at once on sign-out, `sid` in ID tokens | Done |
 | Accounts | Sign-up as a tenant setting: closed (the default) or open | Done |
@@ -320,11 +321,20 @@ Still open:
   Its security review (2026-12-19) found that a proven address doesn't mean its owner chose the names, so
   [ADR-0018](adr/0018-names-only-in-administrators-password-links.md) keeps them only in an administrator's password link.
   Follow-up: if consumers ask for emails that greet by name, a later ADR can offer a value nobody else can choose.
-- Found in ADR-0017's security review (2026-12-19), for its own ADR: registration's link only verifies the address, so the
-  password of whoever registered it survives the owner's confirmation (ADR-0004's "accounts registered by someone else"). The
-  registrant can still sign in to an account the owner confirmed, and a product that grants that account access by its
-  address hands it to them. Options: a registration link that verifies and sets the password, or asking for the account's
-  password when a link that only verifies is used.
+- Found in ADR-0017's security review (2026-12-19), for its own ADR: registration's link only verified the address, so the
+  password of whoever registered it survived the owner's confirmation (ADR-0004's "accounts registered by someone else").
+  Decided and built in [ADR-0019](adr/0019-registration-sets-the-password-through-its-link.md) (2026-12-19): registration
+  asks for no password, and its link confirms the address and sets the password. Its follow-ups: registering an address
+  that an unfinished registration holds could send it a new link and answer as a new registration, which would help the
+  address's owner and hide that the account exists; unfinished registrations could expire, freeing their addresses.
+- Found in ADR-0019's security review (2026-12-19): a seeded user with a `password` but without `emailVerified` is another
+  account whose password predates the proof of its address (ADR-0019 names only addresses an administrator changed): whoever
+  knows the seed password signs in, the sign-in page sends a confirmation link, and the password survives the owner's click.
+  The README warns operators; closing it (seeding refuses `password` without `emailVerified: true`) would amend ADR-0009.
+  Using a link takes two saves (the address confirmed, then the password set): if the second fails, the address stays
+  confirmed with the old password. Setting a password through a link doesn't clear a lockout, so failed sign-ins on an
+  unfinished registration or invitation can greet its owner with "Too many failed attempts". The console's "Send the
+  invitation again" shows for a user who registered and was never invited.
 - ADR-0006's follow-ups: the audit retention setting (one year by default) and its sweep in step 5, which needs its own way past
   the append-only trigger; an export or stream for a SIEM; a user's view of their recent sign-ins; new events as features land.
 - ADR-0008's follow-ups: CI running the latest release's suite against the current code once releases exist; a package of the

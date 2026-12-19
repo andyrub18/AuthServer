@@ -174,9 +174,9 @@ public sealed class EditModel(
 
     /// <summary>
     /// The links that fit the account: an invitation until a password is set, then a new password. While the address is unconfirmed,
-    /// a link that verifies it and sets a new password comes first: someone else may have registered the address with a password of
-    /// their own, which verifying alone would keep (ADR-0004). Verifying alone fits an address an administrator changed. None while
-    /// disabled.
+    /// a link that verifies it and sets a new password comes first: a password set before the address was verified, such as a
+    /// seeded one or one from a registration before ADR-0019, may not be its owner's, and verifying alone would keep it (ADR-0004).
+    /// Verifying alone fits an address an administrator changed. None while disabled.
     /// </summary>
     public static IReadOnlyList<ActionPurpose> LinksFor(User user) => user.Status switch
     {

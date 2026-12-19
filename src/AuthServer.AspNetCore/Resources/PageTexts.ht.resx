@@ -136,10 +136,10 @@
     <value>Kont lan kreye</value>
   </data>
   <data name="Register_EmailNotSent" xml:space="preserve">
-    <value>Kont ou kreye, men nou pa t ka voye imèl konfimasyon an. Konekte pou w resevwa yon nouvo lyen.</value>
+    <value>Kont ou kreye, men nou pa t ka voye imèl pou chwazi modpas ou a. Mande yon nouvo lyen anba a.</value>
   </data>
   <data name="Register_Sent" xml:space="preserve">
-    <value>Nou voye yon lyen bay {0}. Louvri l pou konfime adrès ou, epi konekte.</value>
+    <value>Nou voye yon lyen bay {0}. Louvri l pou konfime adrès ou epi chwazi modpas ou.</value>
   </data>
   <data name="Register_EmailTaken" xml:space="preserve">
     <value>Gen yon kont ki deja sèvi ak adrès sa a.</value>

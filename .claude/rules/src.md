@@ -75,6 +75,11 @@ AuthServer can share a process, a DI container and a database with an app that h
 - No account enumeration: an unknown email, a wrong password, a locked or unconfirmed account get the same answer, and
   "forgot password" always answers as if the account exists. Only the right password on an unconfirmed account gets
   "confirm your email address" (and a new link, ADR-0014).
+- **Registration** ([ADR-0019](../../docs/adr/0019-registration-sets-the-password-through-its-link.md)) asks for no password:
+  `userManager.CreateAsync(user)` without one, so the account is `Invited`, then `ActionEmail.SendRegistrationAsync`, whose link
+  (the `Invitation` purpose, for `EmailVerificationLifetime`, in the `registration` message) confirms the address and sets the
+  password. Never let a password chosen before the address is proven survive its confirmation: a new way to create an
+  account that a person other than the address's owner can start sets the password through the emailed link too.
 - Sign-in goes through `AuthServerSignInManager`. A change of password or email updates the security stamp: the cookie's validation
   then ends the user's sessions, and the token endpoint refuses their refresh tokens. Keep both checks.
 - **Sessions** ([ADR-0002](../../docs/adr/0002-server-side-sessions.md)): each sign-in opens a row in `auth.sessions`, named by the cookie's
@@ -96,11 +101,12 @@ AuthServer can share a process, a DI container and a database with an app that h
   ([ADR-0013](../../docs/adr/0013-when-a-link-email-cannot-be-sent.md), amended by
   [ADR-0014](../../docs/adr/0014-self-service-account-pages.md) and
   [ADR-0015](../../docs/adr/0015-unsent-link-email-as-a-result.md)). A cancelled request still passes through as a
-  cancellation. The compiler can't make a caller read the result, so every caller of `ActionEmail.SendAsync` and
-  `SendEmailChangeAsync` has an integration test that refuses the email (`factory.Emails.Refuse`) and checks its answer.
-  The console's user and Invite pages say the email wasn't sent, the admin API's action-email answers 503 `email.not_sent`, and
-  registration says the account exists but the email wasn't sent. Tenant creation has no answer yet: `TenantProvisioning`
-  throws, naming the tenant's id and the code, so it reaches the error page (a 500) until its answer is decided.
+  cancellation. The compiler can't make a caller read the result, so every caller of `ActionEmail.SendAsync`,
+  `SendRegistrationAsync` and `SendEmailChangeAsync` has an integration test that refuses the email (`factory.Emails.Refuse`)
+  and checks its answer. The console's user and Invite pages say the email wasn't sent, the admin API's action-email answers
+  503 `email.not_sent`, and registration says the account exists but the email wasn't sent, and points to "forgot password".
+  Tenant creation has no answer yet: `TenantProvisioning` throws, naming the tenant's id and the code, so it reaches the error
+  page (a 500) until its answer is decided.
 - A page that answers an anonymous request about an address never waits on the mail server: forgot password issues the link
   in the request and hands the email to `LinkEmailQueue` (`ActionEmail.QueueRequestedAsync`). The hosted `LinkEmailSender`
   sends it in its own scope with the tenant set, and deletes the link if the send fails. The page's answer is one text for

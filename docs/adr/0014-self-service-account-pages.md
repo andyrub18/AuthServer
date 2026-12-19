@@ -1,6 +1,6 @@
 # ADR-0014: Self-service account pages
 
-- **Status:** Accepted, amended by ADR-0015
+- **Status:** Accepted, amended by ADR-0015 and ADR-0019
 - **Date:** 2026-12-16
 - **Deciders:** Project owner
 - **Related:** [ADR-0002](0002-server-side-sessions.md) (sessions; its follow-up on `RefreshSignInAsync`),

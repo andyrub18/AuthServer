@@ -42,15 +42,54 @@ internal static partial class ActionEmail
         HttpRequest request,
         CancellationToken cancellationToken)
     {
+        return await SendLinkAsync(
+            user, tenant, purpose, MessageFor(purpose), options, lifetimeOf: purpose, actionTokens, emailComposer, emailSender, request,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Registration's link (ADR-0019): it confirms the address and sets the password, so only whoever holds the inbox ever sets
+    /// one. Its purpose is an invitation's, its lifetime <see cref="ActionTokenSettings.EmailVerificationLifetime"/>, and its email
+    /// the <see cref="EmailMessages.Registration"/> message. A failed email returns <see cref="NotSent"/>, as
+    /// <see cref="SendAsync"/> does.
+    /// </summary>
+    public static async Task<AdminResult> SendRegistrationAsync(
+        User user,
+        CurrentTenant tenant,
+        ActionTokenService actionTokens,
+        EmailComposer emailComposer,
+        IEmailSender emailSender,
+        HttpRequest request,
+        CancellationToken cancellationToken)
+    {
+        return await SendLinkAsync(
+            user, tenant, ActionPurpose.Invitation, EmailMessages.Registration, options: null, lifetimeOf: ActionPurpose.EmailVerification,
+            actionTokens, emailComposer, emailSender, request, cancellationToken);
+    }
+
+    // The link lasts as long as a link of lifetimeOf does, unless the options say otherwise.
+    private static async Task<AdminResult> SendLinkAsync(
+        User user,
+        CurrentTenant tenant,
+        ActionPurpose purpose,
+        string message,
+        ActionLinkOptions? options,
+        ActionPurpose lifetimeOf,
+        ActionTokenService actionTokens,
+        EmailComposer emailComposer,
+        IEmailSender emailSender,
+        HttpRequest request,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(tenant);
         ArgumentNullException.ThrowIfNull(emailComposer);
 
         // Whatever can fail before the link is issued, since issuing it ends the user's earlier one.
         EnsureComposesFor(tenant, emailComposer);
-        var (message, recipient, lifetime) = (MessageFor(purpose), EmailRecipient.For(user), actionTokens.LifetimeOf(purpose, options));
+        var (recipient, lifetime) = (EmailRecipient.For(user), actionTokens.LifetimeOf(lifetimeOf, options));
 
-        var secret = await actionTokens.IssueAsync(user, purpose, options, cancellationToken);
+        var secret = await actionTokens.IssueAsync(user, purpose, (options ?? new ActionLinkOptions()) with { Lifetime = lifetime }, cancellationToken);
         var email = await ComposeAsync(message, recipient, secret, lifetime, tenant, actionTokens, emailComposer, request, cancellationToken);
         return await DeliverAsync(email, purpose, user.Id, secret, actionTokens, emailSender, request, cancellationToken);
     }
@@ -185,7 +224,7 @@ internal static partial class ActionEmail
     [LoggerMessage(Level = LogLevel.Warning, Message = "The {Purpose} link for user {UserId} wasn't sent: the queue of emails to send is full.")]
     private static partial void LinkNotQueued(ILogger logger, ActionPurpose purpose, Guid userId);
 
-    // Links that administrators, clients and registration send.
+    // Links that administrators and clients send. Registration's has a message of its own (SendRegistrationAsync).
     private static string MessageFor(ActionPurpose purpose) => purpose switch
     {
         ActionPurpose.EmailVerification => EmailMessages.EmailVerification,

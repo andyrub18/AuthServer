@@ -86,8 +86,8 @@
         <p class="hint">Each link works once, for a limited time. Sending one stops the user's earlier unused link of the same kind.
             @if (Model.Status is UserStatus.Active && !Model.EmailConfirmed)
             {
-                <text>Unless you changed the address yourself, send the link that also sets a new password: someone else may have
-                    registered the address, and verifying alone would keep their password.</text>
+                <text>Unless you changed the address yourself, send the link that also sets a new password: a password set before
+                    the address was verified, such as a seeded one, may not be its owner's, and verifying alone would keep it.</text>
             }
         </p>
         <form method="post" asp-page-handler="SendLink" asp-route-id="@Model.Id" class="stacked">

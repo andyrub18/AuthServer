@@ -8,7 +8,8 @@ internal static class EmailTemplateNames
     public static string Describe(string message) => message switch
     {
         EmailMessages.Invitation => "An administrator's invitation",
-        EmailMessages.EmailVerification => "A link that confirms the address",
+        EmailMessages.Registration => "The link a sign-up sends, to confirm the address and choose a password",
+        EmailMessages.EmailVerification => "A link that confirms the address only",
         EmailMessages.PasswordReset => "An administrator's link to set a new password",
         EmailMessages.PasswordResetRequested => "Forgot password, for a verified account",
         EmailMessages.AccountSetupRequested => "Forgot password, for an account never set up or not verified",

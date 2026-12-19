@@ -25,12 +25,12 @@ public sealed class NamesInEmailsTests(AuthServerFactory factory)
     public async Task Signing_up_with_a_chosen_name_sends_neither_the_name_nor_the_placeholder_to_the_address_given()
     {
         var tenant = await factory.CreateTenantAsync(SignUpMode.Open);
-        await StoreAsBeforeAsync(tenant, EmailMessages.EmailVerification, "Hello {{first_name}}", "Dear {{first_name}} {{last_name}},\n\n{{link}}");
+        await StoreAsBeforeAsync(tenant, EmailMessages.Registration, "Hello {{first_name}}", "Dear {{first_name}} {{last_name}},\n\n{{link}}");
         using var browser = factory.CreateBrowser();
         var email = $"{TestData.Unique("someone-else")}@example.test";
 
         var registered = await browser.SubmitFormAsync(tenant.Url("Auth/Account/Register"),
-            ("Input.FirstName", ChosenFirstName), ("Input.LastName", ChosenLastName), ("Input.Email", email), ("Input.Password", TestData.Password));
+            ("Input.FirstName", ChosenFirstName), ("Input.LastName", ChosenLastName), ("Input.Email", email));
 
         Assert.Contains("Check your email", await registered.Content.ReadAsStringAsync(Cancellation));
         var sent = factory.Emails.LastSentTo(email)!;
@@ -146,6 +146,7 @@ public sealed class NamesInEmailsTests(AuthServerFactory factory)
 
     [Theory]
     [InlineData(EmailMessages.Invitation)]
+    [InlineData(EmailMessages.Registration)]
     [InlineData(EmailMessages.EmailVerification)]
     [InlineData(EmailMessages.AccountSetupRequested)]
     [InlineData(EmailMessages.EmailChange)]
@@ -176,7 +177,7 @@ public sealed class NamesInEmailsTests(AuthServerFactory factory)
         Assert.True(result.Succeeded, string.Join(" ", result.Errors));
     }
 
-    // Straight to the store, as a template saved before ADR-0017 could be: the rules refuse it now.
+    // Straight to the store, past the rules that refuse it, as a template saved before ADR-0017 could be.
     private Task StoreAsBeforeAsync(TestTenant tenant, string message, string subject, string body) =>
         factory.UseAsync<IEmailTemplateStore, bool>(tenant, async store =>
         {

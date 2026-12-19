@@ -150,6 +150,7 @@ public sealed class TenantSettingsContractTests(ContractServer server)
     // ADR-0017 and ADR-0018: names go only into the password link an administrator sends. Each body's only fault is the names.
     [Theory]
     [InlineData("invitation", "Hello {{first_name}} {{last_name}},\n\n{{link}}")]
+    [InlineData("registration", "Hello {{first_name}} {{last_name}},\n\n{{link}}")]
     [InlineData("email_verification", "Hello {{first_name}} {{last_name}},\n\n{{link}}")]
     [InlineData("account_setup_requested", "Hello {{first_name}} {{last_name}},\n\n{{link}}")]
     [InlineData("email_change", "Hello {{first_name}} {{last_name}},\n\n{{link}}")]

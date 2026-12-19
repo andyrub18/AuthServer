@@ -10,7 +10,7 @@ namespace AuthServer.Core.ActionTokens;
 
 public sealed class ActionTokenSettings
 {
-    /// <summary>How long an email confirmation link works.</summary>
+    /// <summary>How long an email confirmation link works, and registration's link, which also sets the password (ADR-0019).</summary>
     public TimeSpan EmailVerificationLifetime { get; set; } = TimeSpan.FromDays(1);
 
     /// <summary>How long an invitation link works.</summary>

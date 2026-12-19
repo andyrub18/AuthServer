@@ -80,6 +80,16 @@ Lyen an bon pandan {{expires}}. Si se pa t ou, pa okipe imèl sa a: anyen pa cha
 
 Si ou pa t ap tann sa, kontakte moun ki jere kont ou nan {{tenant}}.</value>
   </data>
+  <data name="registration_subject" xml:space="preserve">
+    <value>Fin kreye kont ou</value>
+  </data>
+  <data name="registration_body" xml:space="preserve">
+    <value>Yon moun enskri nan {{tenant}} ak adrès imèl sa a. Pou fin kreye kont lan, chwazi yon modpas atravè lyen sa a, ki konfime adrès sa a tou:
+
+{{link}}
+
+Lyen an bon pandan {{expires}}. Si se pa t ou, pa okipe imèl sa a.</value>
+  </data>
   <data name="duration_minutes_one" xml:space="preserve">
     <value>{0} minit</value>
   </data>

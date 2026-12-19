@@ -8,34 +8,6 @@ public sealed class AccountTests(AuthServerFactory factory)
     private string LoginUrl => factory.Tenant.Url("Auth/Account/Login");
 
     [Fact]
-    public async Task Registration_requires_a_confirmed_email_before_signing_in()
-    {
-        using var browser = factory.CreateBrowser();
-        var email = $"{TestData.Unique("new")}@example.test";
-
-        var registered = await browser.SubmitFormAsync(factory.Tenant.Url("Auth/Account/Register"),
-            ("Input.FirstName", "Grace"), ("Input.LastName", "Hopper"), ("Input.Email", email), ("Input.Password", TestData.Password));
-        Assert.Contains("Check your email", await ReadAsync(registered));
-
-        var beforeConfirming = await SignInAsync(browser, email, TestData.Password);
-        Assert.Equal(HttpStatusCode.OK, beforeConfirming.StatusCode);
-        Assert.Contains("Confirm your email address", await ReadAsync(beforeConfirming));
-
-        var link = factory.LinkSentTo(email);
-        var opened = await browser.GetAsync(link);
-        Assert.Contains("Confirm that", await ReadAsync(opened));
-        var stillUnconfirmed = await SignInAsync(browser, email, TestData.Password);
-        Assert.Contains("Confirm your email address", await ReadAsync(stillUnconfirmed));
-
-        // The page's button posts the link's secret in the body, to the page without it.
-        var confirmed = await browser.PostWithTokenFromAsync(link, factory.Tenant.Url("Auth/Account/Action"), ("Token", TestData.SecretOf(link)));
-        Assert.Contains("Email confirmed", await ReadAsync(confirmed));
-
-        var afterConfirming = await SignInAsync(browser, email, TestData.Password);
-        Assert.Equal(HttpStatusCode.Redirect, afterConfirming.StatusCode);
-    }
-
-    [Fact]
     public async Task Unknown_emails_and_wrong_passwords_get_the_same_answer()
     {
         var user = await factory.CreateUserAsync(factory.Tenant);

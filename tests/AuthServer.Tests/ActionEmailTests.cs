@@ -27,6 +27,8 @@ public sealed class ActionEmailTests
             user, LinkTenant, ActionPurpose.Invitation, options: null, actionTokens: null!, composer, sender, request, Cancellation));
         await Assert.ThrowsAsync<InvalidOperationException>(() => ActionEmail.SendEmailChangeAsync(
             user, "new@example.test", LinkTenant, actionTokens: null!, composer, sender, request, Cancellation));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ActionEmail.SendRegistrationAsync(
+            user, LinkTenant, actionTokens: null!, composer, sender, request, Cancellation));
         Assert.Equal(0, sender.Sent);
     }
 
