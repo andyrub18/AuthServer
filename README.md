@@ -231,7 +231,8 @@ so does an app that calls `InitializeAuthServerAsync`.
     scopes, as in the console.
   - users: an optional `id`, which becomes their `sub` and must not belong to another tenant's user, `email`, `firstName`, `lastName`,
     `language`, an optional `password`, `emailVerified`, `administrator`. A user signs in only with a verified address.
-    `emailVerified` stands for the proof a confirmation link gives, so the user's names may then appear in their emails. A user
+    `emailVerified` stands for the proof a confirmation link gives, so an administrator's password link may then greet the user
+    by name. A user
     without a password is invited, but seeding sends no email: send the invitation from the console or the admin API.
 - **The whole file is checked before anything is written:** its JSON (comments are allowed; unknown and repeated members are
   refused), the variables it names, the console's rules, and the server's password rules. Then each tenant is made with its API
@@ -308,19 +309,22 @@ native speaker reviews them. The console stays in English.
   | `invitation` | An administrator's invitation | `{{tenant}}`, `{{link}}`, `{{expires}}` |
   | `email_verification` | A link that confirms the address | the same |
   | `account_setup_requested` | "Forgot your password?", for an unverified or invited account | the same |
+  | `password_reset_requested` | "Forgot your password?", for a verified account | the same |
   | `email_change` | The link sent to a new address | the same |
   | `password_reset` | An administrator's link to set a new password | `{{tenant}}`, `{{first_name}}`, `{{last_name}}`, `{{link}}`, `{{expires}}` |
-  | `password_reset_requested` | "Forgot your password?", for a verified account | the same |
-  | `email_changed` | The notice to an old address | `{{tenant}}`, `{{first_name}}`, `{{last_name}}`, `{{changed_at}}` |
+  | `email_changed` | The notice to an old address | `{{tenant}}`, `{{changed_at}}` |
 
-  A user's names go only into emails to an address they proved is theirs
-  ([ADR-0017](docs/adr/0017-names-only-to-proven-addresses.md)). The first four emails go to an address nobody has proven yet,
-  and whoever chose the names may not own it: someone who signs up with another person's address, or a product's user who
-  invites a stranger. The other three leave the names empty when the address isn't confirmed, as when an administrator sends
-  a new-password link to an address not yet confirmed. A template saved before this rule that holds names where they're no
-  longer offered sends them empty, and the console's editor lists its problems. Names an administrator or a back end sets
-  still reach a confirmed address, and anyone can ask for a "forgot password" email: a product shouldn't let one of its users
-  set another user's names.
+  A user's names go only into `password_reset`, the link an administrator sends, and only to an address the user has confirmed
+  ([ADR-0017](docs/adr/0017-names-only-to-proven-addresses.md),
+  [ADR-0018](docs/adr/0018-names-only-in-administrators-password-links.md)).
+  Whoever chose the names may not own the address: someone who signs up with another person's address, or a product's user who
+  invites a stranger. Anyone can ask for "Forgot your password?", and the notice of an address change warns against whoever
+  made it, so neither greets by name. A template saved before these rules that holds names where they're no longer offered
+  sends them empty, and the console's editor lists its problems. The names `password_reset` carries may still not be the
+  owner's: names an administrator or a back end set, or names chosen by whoever registered the address before its owner
+  confirmed it. A tenant with open sign-up may prefer not to use names. A product shouldn't let one of its users set another
+  user's names. Nor should it send `set_password` itself for a "forgot password" request it can't tie to the account's owner:
+  send users to AuthServer's "Forgot your password?" page instead.
 
   A body holds `{{link}}` exactly once (none in `email_changed`). A subject is one line without `{{link}}`, of at most 200
   characters; a body has at most 5,000. Neither holds a NUL character. Any other `{{…}}` is refused. Values are put in once: a name that contains
@@ -363,7 +367,7 @@ A product's back end manages the tenant's users, clients and API scopes through 
 | `POST /users/{id}/disable`, `/enable` | Disabling refuses sign-in, ends sessions, revokes tokens and voids links. Enabling restores sign-in only | manage |
 | `GET /users/{id}/sessions`, `POST /users/{id}/sessions/end` | Lists the user's sessions; ends them all and revokes the user's tokens | read, manage |
 | `GET /audit-events` | The tenant's audit events, newest first. Optional: `userId`, `action` (an event code), `since` (ISO 8601), `limit` (1 to 200, default 50) and `cursor` (the previous answer's `next`). Answers `{"items": [...], "next": ...}` | `admin.audit.read` |
-| `POST /users/{id}/action-email` | Emails a link. `actions`: `["verify_email", "set_password"]` (an invitation), `["set_password"]` or `["verify_email"]`. Optional: `clientId` and one of its `redirectUri`s (else its home URL) to return to afterwards, and `lifetimeSeconds` (up to 30 days). 204, or 503 `email.not_sent` if the email can't be sent: calling again sends a new link | manage |
+| `POST /users/{id}/action-email` | Emails a link. `actions`: `["verify_email", "set_password"]` (an invitation), `["set_password"]` or `["verify_email"]`. `["set_password"]` sends `password_reset`, the one email that may greet by name, without the wait between links users ask for: never send it for an anonymous "forgot password" request, which belongs on AuthServer's own page. Optional: `clientId` and one of its `redirectUri`s (else its home URL) to return to afterwards, and `lifetimeSeconds` (up to 30 days). 204, or 503 `email.not_sent` if the email can't be sent: calling again sends a new link | manage |
 | `GET /clients`, `GET /clients/{id}` | Lists the tenant's clients, reads one. `{id}` is the `id` in answers, not the client id | `admin.clients.manage` |
 | `POST /clients` | Creates a client: `clientId`, `displayName`, `type` (`public`, `confidential`, `service`, `api`), `redirectUris`, `postLogoutRedirectUris`, `homeUri`, `scopes`. Answers 201, with `clientSecret` shown this once | `admin.clients.manage` |
 | `PATCH /clients/{id}` | Changes `displayName`, `redirectUris`, `postLogoutRedirectUris`, `homeUri` or `scopes` (merge patch; lists are replaced whole) | `admin.clients.manage` |

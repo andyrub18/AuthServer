@@ -48,7 +48,7 @@ public sealed class EditModel(
         Input = new InputModel { Subject = template.Subject, Body = template.Body };
         Notice = done is not null ? Notices.GetValueOrDefault(done) : null;
 
-        // A stored template the rules no longer accept, such as one with names where ADR-0017 took them away, says why at once:
+        // A stored template the rules no longer accept, such as one with names where ADR-0017 or ADR-0018 took them away, says why:
         // it still sends, with those placeholders empty, but can't be saved as it is.
         if (template.Custom)
         {
