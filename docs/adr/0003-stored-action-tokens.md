@@ -1,6 +1,6 @@
 # ADR-0003: Emailed links carry a stored, single-use action token
 
-- **Status:** Accepted (2026-12-14)
+- **Status:** Accepted (2026-12-14), amended by [ADR-0019](0019-registration-sets-the-password-through-its-link.md)
 - **Date:** 2026-12-14
 - **Deciders:** Project owner
 - **Related:** [vision](../vision.md) choice M5 (decided on 2026-12-14), roadmap step 3; [ADR-0001](0001-tenancy-model.md) (tenancy)
