@@ -14,7 +14,7 @@ public sealed class AuthServerOptions
     /// <summary>How long a sign-in session lasts without activity, on the server and in its cookie.</summary>
     public TimeSpan SessionLifetime { get; set; } = TimeSpan.FromHours(8);
 
-    /// <summary>How long an email confirmation link works.</summary>
+    /// <summary>How long an email confirmation link works, and registration's link, which also sets the password (ADR-0019).</summary>
     public TimeSpan EmailVerificationLifetime { get; set; } = TimeSpan.FromDays(1);
 
     /// <summary>How long an invitation link works, unless the admin API asks for another lifetime.</summary>

@@ -266,7 +266,7 @@ public sealed partial class AuditTests(AuthServerFactory factory)
         using var browser = factory.CreateBrowser();
 
         var registered = await browser.SubmitFormAsync(factory.Tenant.Url("Auth/Account/Register"),
-            ("Input.FirstName", "Grace"), ("Input.LastName", "Hopper"), ("Input.Email", email), ("Input.Password", TestData.Password));
+            ("Input.FirstName", "Grace"), ("Input.LastName", "Hopper"), ("Input.Email", email));
 
         Assert.Contains("Check your email", await registered.Content.ReadAsStringAsync(Cancellation));
         var user = await factory.UseAsync<UserAdminService, User?>(factory.Tenant, users => users.FindByEmailAsync(email));

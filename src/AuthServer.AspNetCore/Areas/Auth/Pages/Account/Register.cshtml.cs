@@ -26,11 +26,14 @@ public sealed class RegisterModel(
 
     public bool Registered { get; private set; }
 
-    /// <summary>The fewest characters a password has, for the hint.</summary>
-    public int RequiredLength => userManager.Options.Password.RequiredLength;
-
-    /// <summary>The account was created, but its confirmation email couldn't be sent: signing in sends a new one (ADR-0014).</summary>
+    /// <summary>
+    /// The account was created, but its email couldn't be sent. "Forgot your password?" sends a new link: the sign-in page can't,
+    /// since the account has no password yet (ADR-0019).
+    /// </summary>
     public bool EmailNotSent { get; private set; }
+
+    /// <summary>An account already uses the address: the page offers "Forgot your password?" (ADR-0019).</summary>
+    public bool EmailTaken { get; private set; }
 
     // Only tenants that opened sign-up have this page.
     private bool SignUpOpen => tenantContext.Current?.SignUp == SignUpMode.Open;
@@ -54,24 +57,26 @@ public sealed class RegisterModel(
             CreatedAt = timeProvider.GetUtcNow(),
         };
 
-        var result = await userManager.CreateAsync(user, Input.Password);
+        // No password (ADR-0019): whoever signs up may not hold the inbox, so the password is chosen through the emailed link.
+        var result = await userManager.CreateAsync(user);
         if (!result.Succeeded)
         {
             // Identity's codes, in the page's language. The email doubles as the user name, so a duplicate is reported twice: once is shown.
             var errors = result.Errors.Select(error => Texts.Describe(error, userManager.Options.Password)).Distinct(StringComparer.Ordinal);
             foreach (var error in errors)
                 ModelState.AddModelError(string.Empty, error);
+            EmailTaken = result.Errors.Any(error => error.Code is nameof(IdentityErrorDescriber.DuplicateEmail) or nameof(IdentityErrorDescriber.DuplicateUserName));
             return Page();
         }
 
-        // The new user registered themselves, and the verification link that follows is theirs too.
+        // The new user registered themselves, and the link that follows is theirs too.
         audit.Identify(AuditActor.User(user.Id));
         await audit.RecordAsync(new AuditRecord(AuditActions.UserRegistered, AuditSubject.User(user.Id)));
 
         // A send that failed was logged by the user's id (ADR-0013). Sign-up already says when an address is taken, so saying the
         // email wasn't sent tells no more.
-        var sent = await ActionEmail.SendAsync(
-            user, tenantContext.Current!, ActionPurpose.EmailVerification, options: null, actionTokens, emailComposer, emailSender, Request, cancellationToken);
+        var sent = await ActionEmail.SendRegistrationAsync(
+            user, tenantContext.Current!, actionTokens, emailComposer, emailSender, Request, cancellationToken);
         EmailNotSent = !sent.Succeeded;
         Registered = true;
         return Page();
@@ -90,9 +95,5 @@ public sealed class RegisterModel(
         [Required(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Required))]
         [EmailAddress(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Email))]
         public string Email { get; set; } = string.Empty;
-
-        [Required(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Required))]
-        [DataType(DataType.Password)]
-        public string Password { get; set; } = string.Empty;
     }
 }

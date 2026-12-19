@@ -136,6 +136,7 @@ public sealed class EmailTemplateTests
 
     [Theory]
     [InlineData(EmailMessages.Invitation)]
+    [InlineData(EmailMessages.Registration)]
     [InlineData(EmailMessages.EmailVerification)]
     [InlineData(EmailMessages.AccountSetupRequested)]
     [InlineData(EmailMessages.EmailChange)]
@@ -151,6 +152,10 @@ public sealed class EmailTemplateTests
                 error => error.Contains("body holds " + name, StringComparison.Ordinal));
         }
     }
+
+    [Fact]
+    public void Registration_s_email_has_a_link_and_no_names() =>
+        Assert.Equal(["tenant", "link", "expires"], EmailMessages.PlaceholdersOf(EmailMessages.Registration));
 
     [Fact]
     public void Names_are_accepted_in_an_administrator_s_password_link() =>

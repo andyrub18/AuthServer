@@ -5,8 +5,8 @@ ASP.NET Core Identity for accounts. It is meant to be reused across products: ap
 OpenID Connect, and it ships as a library that runs either as its own service or inside another app.
 
 **Status:** early. Users sign in with the authorization code flow (PKCE required) and get refresh tokens. There are
-self-registration with email confirmation by single-use links, invitations, lockout, userinfo and logout, plus admin pages
-for clients, API scopes and users. Users reset a forgotten password, get a new confirmation link by signing in, and change
+self-registration, whose single-use emailed link confirms the address and sets the password, invitations, lockout, userinfo
+and logout, plus admin pages for clients, API scopes and users. Users reset a forgotten password, get a new confirmation link by signing in, and change
 their own password and email address. Sessions live on the server: users see theirs and can sign out everywhere, and
 administrators can end a user's sessions. Products' back ends manage their users, clients and API scopes through an admin API,
 as service clients, and the operators' service clients manage tenants.
@@ -78,8 +78,14 @@ Users manage their own account at `/t/<tenant>/Auth` ([ADR-0014](docs/adr/0014-s
   A verified address gets a link to set a new password; an unverified one, or an invited user's, gets the link that also
   confirms it. Either works for `PasswordResetLifetime` (1 hour). The link is issued during the request, and its email sent
   in the background: emails still waiting when the server stops are lost, and the user asks again.
-- Signing in with the right password to an account whose address isn't confirmed sends a new confirmation link. If
-  registration couldn't send the first one, it says so, and signing in sends one.
+- **Create an account**, where the tenant opened sign-up, asks for the user's names and email address, not a password
+  ([ADR-0019](docs/adr/0019-registration-sets-the-password-through-its-link.md)). The emailed link confirms the address and
+  sets the password, so only whoever holds the inbox ever chooses one. It works for `EmailVerificationLifetime` (1 day); until
+  it's used, the account is `invited`. A user whose email didn't arrive, or who lost it, uses "Forgot your password?", which
+  sends a link that does the same; the page says when the email couldn't be sent. An address already taken is said, with a
+  link to "Forgot your password?".
+- Signing in with the right password to an account whose address isn't confirmed, such as one an administrator changed,
+  sends a new confirmation link.
 - **Change your password** asks for the current one. Every other browser, and the apps that stay signed in for the user, are
   signed out; this browser stays signed in. A copy of its cookie taken before the change stops working at once: using it
   ends this browser's session too, and the user signs in again.
@@ -232,7 +238,9 @@ so does an app that calls `InitializeAuthServerAsync`.
   - users: an optional `id`, which becomes their `sub` and must not belong to another tenant's user, `email`, `firstName`, `lastName`,
     `language`, an optional `password`, `emailVerified`, `administrator`. A user signs in only with a verified address.
     `emailVerified` stands for the proof a confirmation link gives, so an administrator's password link may then greet the user
-    by name. A user
+    by name. A seeded `password` is known to whoever reads the file or its environment, and it keeps working once the address
+    is confirmed, whether by `emailVerified` or through the confirmation link the sign-in page sends. Give a password only to
+    accounts you run yourself, such as test or bootstrap accounts, and invite everyone else. A user
     without a password is invited, but seeding sends no email: send the invitation from the console or the admin API.
 - **The whole file is checked before anything is written:** its JSON (comments are allowed; unknown and repeated members are
   refused), the variables it names, the console's rules, and the server's password rules. Then each tenant is made with its API
@@ -307,7 +315,8 @@ native speaker reviews them. The console stays in English.
   | Message | Email | Placeholders |
   | --- | --- | --- |
   | `invitation` | An administrator's invitation | `{{tenant}}`, `{{link}}`, `{{expires}}` |
-  | `email_verification` | A link that confirms the address | the same |
+  | `registration` | The link a sign-up sends, which confirms the address and sets the password | the same |
+  | `email_verification` | A link that confirms the address only: the sign-in page's, and administrators' | the same |
   | `account_setup_requested` | "Forgot your password?", for an unverified or invited account | the same |
   | `password_reset_requested` | "Forgot your password?", for a verified account | the same |
   | `email_change` | The link sent to a new address | the same |
@@ -385,7 +394,8 @@ A product's back end manages the tenant's users, clients and API scopes through 
 | `PUT /tenant/email-templates/{message}/{language}` | Saves the tenant's template: `subject`, `body`. Answers the template | `admin.tenant.manage` |
 | `DELETE /tenant/email-templates/{message}/{language}` | Goes back to AuthServer's template. Answers 204 | `admin.tenant.manage` |
 
-Users have a `status`: `invited` (no password yet), `active` or `disabled`. Errors are problem details (RFC 9457) with a
+Users have a `status`: `invited` (no password yet: invited, or registered without having used the link), `active` or
+`disabled`. The audit events tell an invitation (`user.created`) from a registration (`user.registered`). Errors are problem details (RFC 9457) with a
 stable `code`, such as `user.email_taken` (with the existing user's `userId`), `user.not_found`, `validation_failed` or
 `email.not_sent`.
 The API's JSON doesn't depend on the host app's settings, and it refuses unknown members and `null` in lists. Answers are
@@ -409,8 +419,8 @@ never cached (`Cache-Control: no-store`).
   `email_template.not_found` (a message or a language AuthServer doesn't have).
 - `admin.tenants.manage` works only at `/t/system/api/admin/v1`. The operators' tenant stays active and closed to sign-up.
   `admin.tenant.manage`, without the "s", is any tenant's own settings, in that tenant.
-- To invite a user who registered themselves but never verified their address, send both actions, not `verify_email` alone:
-  setting the password replaces any password chosen before the address was verified.
+- To invite a user who registered themselves but never used their link, send both actions, not `verify_email` alone: they
+  have no password yet ([ADR-0019](docs/adr/0019-registration-sets-the-password-through-its-link.md)).
 
 ### Audit events
 
@@ -498,10 +508,10 @@ All settings live under `AuthServer` unless noted.
 | `Smtp:Host`, `Port`, `Security`, `UserName`, `Password`, `FromAddress`, `FromName` | Outgoing email. `Security` is `StartTls`, `SslOnConnect` or `None`. A tenant's email sender name replaces `FromName` for its emails; the address stays `FromAddress`. |
 | `AccessTokenLifetime`, `RefreshTokenLifetime` | Defaults: 1 hour, 14 days. |
 | `SessionLifetime` | How long a session lasts unused, on the server and in its cookie. Default: 8 hours. |
-| `EmailVerificationLifetime` | How long an email confirmation link works. Default: 1 day. |
+| `EmailVerificationLifetime` | How long an email confirmation link works, and registration's link, which also sets the password. Default: 1 day. |
 | `InvitationLifetime`, `PasswordResetLifetime` | How long an invitation link and a link to set a new password work, unless the admin API asks for another lifetime. Links asked for with "Forgot your password?" work `PasswordResetLifetime`, whatever they do. Defaults: 7 days, 1 hour. At most 30 days. |
 | `EmailChangeLifetime` | How long a link that changes a user's email address works. Default: 1 day. At most 30 days. |
-| `LinkRequestInterval` | The shortest time between two links of one kind that users ask for themselves: "Forgot your password?", a new confirmation link, an email change. Default: 5 minutes. `00:00:00` turns it off; at most 1 day. |
+| `LinkRequestInterval` | The shortest time between two links of one kind that users ask for themselves: "Forgot your password?", a new confirmation link, an email change. Registration's link counts as one: "Forgot your password?" sends a new one only after this time, unless registration's email couldn't be sent. Default: 5 minutes. `00:00:00` turns it off; at most 1 day. |
 | `PublicOrigin` | The server's public address, such as `https://id.example.com` (with the app's path base, if any). Emailed links are built from it. Required outside Development; there, unset means the request's host. |
 | `DataProtection:Certificate:Path` / `Password` | Not under `AuthServer`, and read by the standalone server only. PFX that encrypts the Data Protection key ring in the database. Required in the `Certificates` mode: the server refuses to start without it. |
 | `ForwardedHeaders:KnownProxies` / `KnownNetworks` | Not under `AuthServer`, and read by the standalone server only. The proxies (IP addresses) and networks (such as `10.0.0.0/8`) whose `X-Forwarded-For` and `X-Forwarded-Proto` the server applies. None: those headers are ignored. A network of every address (`0.0.0.0/0`, `::/0`) and `ASPNETCORE_FORWARDEDHEADERS_ENABLED` stop startup. |

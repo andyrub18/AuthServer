@@ -221,6 +221,9 @@ public sealed class CapturingEmailSender : IEmailSender
     public void Refuse(string address, Func<string, Exception>? failure = null) =>
         _refused[address] = failure ?? (to => new InvalidOperationException($"5.1.1 <{to}>: Recipient address rejected"));
 
+    /// <summary>Lets emails to <paramref name="address"/> through again after <see cref="Refuse"/>: the mail server is back.</summary>
+    public void Accept(string address) => _refused.TryRemove(address, out _);
+
     /// <summary>Holds every email to <paramref name="address"/> until the test releases it. Use an address no other test sends to.</summary>
     public HeldEmail Hold(string address) => _held.GetOrAdd(address, _ => new HeldEmail());
 

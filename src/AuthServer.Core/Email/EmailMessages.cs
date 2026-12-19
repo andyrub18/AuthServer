@@ -9,7 +9,13 @@ public static class EmailMessages
     /// <summary>An administrator's invitation.</summary>
     public const string Invitation = "invitation";
 
-    /// <summary>A link that confirms the address.</summary>
+    /// <summary>
+    /// The link a sign-up sends, which confirms the address and sets the password (ADR-0019). Whoever signed up may not own the
+    /// address, which its texts say.
+    /// </summary>
+    public const string Registration = "registration";
+
+    /// <summary>A link that confirms the address only: the sign-in page's, and administrators'.</summary>
     public const string EmailVerification = "email_verification";
 
     /// <summary>An administrator's link to set a new password.</summary>
@@ -28,7 +34,7 @@ public static class EmailMessages
     public const string EmailChanged = "email_changed";
 
     public static IReadOnlyList<string> All { get; } =
-        [Invitation, EmailVerification, PasswordReset, PasswordResetRequested, AccountSetupRequested, EmailChange, EmailChanged];
+        [Invitation, Registration, EmailVerification, PasswordReset, PasswordResetRequested, AccountSetupRequested, EmailChange, EmailChanged];
 
     public static bool Exists(string? message) => message is not null && All.Contains(message, StringComparer.Ordinal);
 

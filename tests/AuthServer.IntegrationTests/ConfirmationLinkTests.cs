@@ -34,6 +34,24 @@ public sealed class ConfirmationLinkTests(AuthServerFactory factory)
     }
 
     [Fact]
+    public async Task An_address_an_administrator_changed_still_gets_a_confirmation_link_after_the_right_password()
+    {
+        // ADR-0019: since registration sets no password, these are the accounts the sign-in page's link is for.
+        var user = await factory.CreateUserAsync(factory.Tenant);
+        var newEmail = $"{TestData.Unique("changed")}@example.test";
+        var changed = await factory.UseAsync<UserAdminService, Core.AdminResult<User>>(factory.Tenant, async users =>
+            await users.UpdateAsync((await users.FindAsync(user.Id))!, new UserChanges(Email: newEmail), Cancellation));
+        Assert.True(changed.Succeeded, string.Join(" ", changed.Errors));
+        Assert.False(changed.Value!.EmailConfirmed);
+        using var browser = factory.CreateBrowser();
+
+        Assert.Contains("We&#x27;ve sent you a new link.", await SignInAsync(browser, newEmail, TestData.Password));
+
+        Assert.Contains("Confirm the email address of your account at ", factory.Emails.LastSentTo(newEmail)!.TextBody);
+        Assert.Equal(ActionPurpose.EmailVerification, Assert.Single(await factory.LinksOfAsync(factory.Tenant, user.Id)).Purpose);
+    }
+
+    [Fact]
     public async Task A_wrong_password_sends_nothing()
     {
         var user = await factory.CreateUserAsync(factory.Tenant, emailConfirmed: false);

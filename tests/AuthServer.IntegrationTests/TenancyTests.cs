@@ -223,8 +223,7 @@ public sealed class TenancyTests(AuthServerFactory factory)
 
         var email = $"{TestData.Unique("closed")}@example.test";
         var response = await browser.PostWithTokenFromAsync(closed.Url("Auth/Account/Login"), closed.Url("Auth/Account/Register"),
-            ("Input.FirstName", "Ada"), ("Input.LastName", "Lovelace"), ("Input.Email", email),
-            ("Input.Password", TestData.Password));
+            ("Input.FirstName", "Ada"), ("Input.LastName", "Lovelace"), ("Input.Email", email));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Null(factory.Emails.LastSentTo(email));
@@ -397,24 +396,25 @@ public sealed class TenancyTests(AuthServerFactory factory)
     }
 
     [Fact]
-    public async Task An_email_confirmation_link_does_nothing_in_another_tenant()
+    public async Task A_registration_link_does_nothing_in_another_tenant()
     {
         var other = await factory.CreateTenantAsync(SignUpMode.Open);
         using var browser = factory.CreateBrowser();
         var email = $"{TestData.Unique("new")}@example.test";
         await browser.SubmitFormAsync(factory.Tenant.Url("Auth/Account/Register"),
-            ("Input.FirstName", "Grace"), ("Input.LastName", "Hopper"), ("Input.Email", email), ("Input.Password", TestData.Password));
+            ("Input.FirstName", "Grace"), ("Input.LastName", "Hopper"), ("Input.Email", email));
         var link = factory.LinkSentTo(email);
         Assert.StartsWith(factory.Tenant.Url("Auth/Account/Action?token="), link);
         var replayedLink = TenantRoot(other) + link[TenantRoot(factory.Tenant).Length..];
 
         var opened = await browser.GetAsync(replayedLink);
-        var used = await browser.PostWithTokenFromAsync(other.Url("Auth/Account/Login"), replayedLink);
+        var used = await browser.PostWithTokenFromAsync(other.Url("Auth/Account/Login"), replayedLink,
+            ("Input.Password", TestData.Password), ("Input.ConfirmPassword", TestData.Password));
 
         Assert.Contains("This link is invalid or has expired.", await opened.Content.ReadAsStringAsync(Cancellation));
         Assert.Contains("This link is invalid or has expired.", await used.Content.ReadAsStringAsync(Cancellation));
-        var signIn = await browser.SubmitFormAsync(factory.Tenant.Url("Auth/Account/Login"), ("Input.Email", email), ("Input.Password", TestData.Password));
-        Assert.Contains("Confirm your email address", await signIn.Content.ReadAsStringAsync(Cancellation));
+        var user = await factory.UseAsync<UserAdminService, User?>(factory.Tenant, users => users.FindByEmailAsync(email));
+        Assert.Equal((false, null), (user!.EmailConfirmed, user.PasswordHash));
     }
 
     [Fact]

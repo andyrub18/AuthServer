@@ -136,10 +136,10 @@
     <value>Compte créé</value>
   </data>
   <data name="Register_EmailNotSent" xml:space="preserve">
-    <value>Votre compte est créé, mais nous n'avons pas pu envoyer l'e-mail de confirmation. Connectez-vous pour recevoir un nouveau lien.</value>
+    <value>Votre compte est créé, mais nous n'avons pas pu envoyer l'e-mail pour choisir votre mot de passe. Demandez un nouveau lien ci-dessous.</value>
   </data>
   <data name="Register_Sent" xml:space="preserve">
-    <value>Nous avons envoyé un lien à {0}. Ouvrez-le pour confirmer votre adresse, puis connectez-vous.</value>
+    <value>Nous avons envoyé un lien à {0}. Ouvrez-le pour confirmer votre adresse et choisir votre mot de passe.</value>
   </data>
   <data name="Register_EmailTaken" xml:space="preserve">
     <value>Un compte utilise déjà cette adresse.</value>

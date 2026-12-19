@@ -138,10 +138,10 @@
     <value>Account created</value>
   </data>
   <data name="Register_EmailNotSent" xml:space="preserve">
-    <value>Your account is created, but we couldn't send the confirmation email. Sign in to get a new link.</value>
+    <value>Your account is created, but we couldn't send the email to choose your password. Get a new link below.</value>
   </data>
   <data name="Register_Sent" xml:space="preserve">
-    <value>We sent a link to {0}. Open it to confirm your address, then sign in.</value>
+    <value>We sent a link to {0}. Open it to confirm your address and choose your password.</value>
   </data>
   <data name="Register_EmailTaken" xml:space="preserve">
     <value>An account already uses this address.</value>
