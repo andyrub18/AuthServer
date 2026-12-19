@@ -35,10 +35,21 @@ public static class EmailMessages
     /// <summary>Whether the message carries a link: every one but <see cref="EmailChanged"/>.</summary>
     public static bool HasLink(string message) => message != EmailChanged;
 
+    /// <summary>
+    /// Whether the message may greet its recipient by name (ADR-0017): only those that go to an address the user proved is
+    /// theirs, since whoever chose the names may not own an unproven one. A new message offers none until shown otherwise.
+    /// </summary>
+    public static bool OffersNames(string message) => message is PasswordReset or PasswordResetRequested or EmailChanged;
+
     /// <summary>The placeholders a template of <paramref name="message"/> may use.</summary>
-    public static IReadOnlyList<string> PlaceholdersOf(string message) => HasLink(message)
-        ? [EmailPlaceholders.Tenant, EmailPlaceholders.FirstName, EmailPlaceholders.LastName, EmailPlaceholders.Link, EmailPlaceholders.Expires]
-        : [EmailPlaceholders.Tenant, EmailPlaceholders.FirstName, EmailPlaceholders.LastName, EmailPlaceholders.ChangedAt];
+    public static IReadOnlyList<string> PlaceholdersOf(string message)
+    {
+        List<string> placeholders = [EmailPlaceholders.Tenant];
+        if (OffersNames(message))
+            placeholders.AddRange([EmailPlaceholders.FirstName, EmailPlaceholders.LastName]);
+        placeholders.AddRange(HasLink(message) ? [EmailPlaceholders.Link, EmailPlaceholders.Expires] : [EmailPlaceholders.ChangedAt]);
+        return placeholders;
+    }
 }
 
 /// <summary>The names templates write between double braces: <c>{{tenant}}</c>.</summary>
@@ -47,10 +58,13 @@ public static class EmailPlaceholders
     /// <summary>The tenant's display name.</summary>
     public const string Tenant = "tenant";
 
-    /// <summary>The recipient's first name, or nothing.</summary>
+    /// <summary>
+    /// The recipient's first name, or nothing. Someone other than the address's owner may have chosen it, so only messages to a
+    /// proven address have it (<see cref="EmailMessages.OffersNames"/>, ADR-0017).
+    /// </summary>
     public const string FirstName = "first_name";
 
-    /// <summary>The recipient's last name, or nothing.</summary>
+    /// <summary>The recipient's last name, or nothing; offered as <see cref="FirstName"/> is.</summary>
     public const string LastName = "last_name";
 
     /// <summary>The link: a button in the HTML body, its address in the text body.</summary>

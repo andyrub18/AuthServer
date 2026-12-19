@@ -117,8 +117,8 @@ public sealed class EmailLanguageTests(AuthServerFactory factory)
         var uploaded = await AdminApi.SendAsync(browser.Http, tenant, token, HttpMethod.Put, "tenant/logo", AdminApi.Image(logo, "image/png"));
         var written = await AdminApi.SendAsync(browser.Http, tenant, token, HttpMethod.Put, "tenant/email-templates/invitation/ht", new
         {
-            subject = "Byenveni nan {{tenant}}, {{first_name}}",
-            body = "Bonjou {{first_name}},\n\nKreye modpas ou isit la:\n{{link}}\n\nLyen an bon pandan {{expires}}.",
+            subject = "Byenveni nan {{tenant}}",
+            body = "Bonjou,\n\nKreye modpas ou isit la:\n{{link}}\n\nLyen an bon pandan {{expires}}.",
         });
         var (id, email) = await InviteAsync(browser, tenant, token,
             new { email = $"{TestData.Unique("invited")}@example.test", firstName = "Woody", language = "ht" });
@@ -128,8 +128,8 @@ public sealed class EmailLanguageTests(AuthServerFactory factory)
         Assert.Equal(HttpStatusCode.OK, written.StatusCode);
         var sent = factory.Emails.LastSentTo(email)!;
         Assert.Equal("Lekòl Lakay", sent.SenderName);
-        Assert.Equal("Byenveni nan Test tenant, Woody", sent.Subject);
-        Assert.StartsWith("Bonjou Woody,\n\nKreye modpas ou isit la:\nhttps://localhost/t/", sent.TextBody);
+        Assert.Equal("Byenveni nan Test tenant", sent.Subject);
+        Assert.StartsWith("Bonjou,\n\nKreye modpas ou isit la:\nhttps://localhost/t/", sent.TextBody);
         Assert.EndsWith("\n\nLyen an bon pandan 7 jou.", sent.TextBody);
         Assert.Contains("<html lang=\"ht\">", sent.HtmlBody);
         Assert.Contains("background:#8a1c7c;color:#ffffff", sent.HtmlBody);

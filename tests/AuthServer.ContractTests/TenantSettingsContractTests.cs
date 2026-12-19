@@ -136,12 +136,7 @@ public sealed class TenantSettingsContractTests(ContractServer server)
         }
         finally
         {
-            if (before.GetProperty("custom").GetBoolean())
-            {
-                using var restored = await _consumer.AdminAsync(HttpMethod.Put, path,
-                    new { subject = before.GetProperty("subject").GetString(), body = before.GetProperty("body").GetString() }, await TokenAsync());
-                await Consumer.JsonAsync(restored, HttpStatusCode.OK);
-            }
+            await RestoreAsync(path, before);
         }
     }
 
@@ -149,12 +144,17 @@ public sealed class TenantSettingsContractTests(ContractServer server)
     [InlineData("Contract", "No link here.")]
     [InlineData("Contract", "{{link}} {{unknown}}")]
     [InlineData("Contract {{link}}", "{{link}}")]
-    public async Task A_template_the_rules_refuse_answers_400_validation_failed(string subject, string body)
-    {
-        using var response = await _consumer.AdminAsync(HttpMethod.Put, "tenant/email-templates/password_reset/en", new { subject, body }, await TokenAsync());
+    public async Task A_template_the_rules_refuse_answers_400_validation_failed(string subject, string body) =>
+        await RefusedAsync("tenant/email-templates/password_reset/en", new { subject, body });
 
-        await Consumer.ProblemAsync(response, HttpStatusCode.BadRequest, "validation_failed");
-    }
+    // ADR-0017: names go only into emails to an address proven to be the user's. These four go to one nobody has proven.
+    [Theory]
+    [InlineData("invitation")]
+    [InlineData("email_verification")]
+    [InlineData("account_setup_requested")]
+    [InlineData("email_change")]
+    public async Task Names_in_an_email_to_an_unproven_address_answer_400_validation_failed(string message) =>
+        await RefusedAsync($"tenant/email-templates/{message}/en", new { subject = "Contract", body = "Hello {{first_name}} {{last_name}},\n\n{{link}}" });
 
     [Theory]
     [InlineData("welcome/en")]
@@ -178,6 +178,37 @@ public sealed class TenantSettingsContractTests(ContractServer server)
     {
         using var response = await _consumer.AdminAsync(HttpMethod.Get, path, token: await TokenAsync());
         return await Consumer.JsonAsync(response, HttpStatusCode.OK);
+    }
+
+    // A template the server must refuse. A server that saves it anyway gets the shared tenant's template back.
+    private async Task RefusedAsync(string path, object template)
+    {
+        var before = await TemplateAsync(path);
+        using var response = await _consumer.AdminAsync(HttpMethod.Put, path, template, await TokenAsync());
+        try
+        {
+            await Consumer.ProblemAsync(response, HttpStatusCode.BadRequest, "validation_failed");
+        }
+        finally
+        {
+            if (response.IsSuccessStatusCode)
+                await RestoreAsync(path, before);
+        }
+    }
+
+    // Puts back the template as it was read before a test: the tenant's own, or AuthServer's.
+    private async Task RestoreAsync(string path, JsonElement before)
+    {
+        if (before.GetProperty("custom").GetBoolean())
+        {
+            using var restored = await _consumer.AdminAsync(HttpMethod.Put, path,
+                new { subject = before.GetProperty("subject").GetString(), body = before.GetProperty("body").GetString() }, await TokenAsync());
+            await Consumer.JsonAsync(restored, HttpStatusCode.OK);
+        }
+        else
+        {
+            Consumer.NoContent(await _consumer.AdminAsync(HttpMethod.Delete, path, token: await TokenAsync()));
+        }
     }
 
     private async Task<HttpResponseMessage> PatchAsync(string json) =>

@@ -47,6 +47,15 @@ public sealed class EditModel(
         Show(template);
         Input = new InputModel { Subject = template.Subject, Body = template.Body };
         Notice = done is not null ? Notices.GetValueOrDefault(done) : null;
+
+        // A stored template the rules no longer accept, such as one with names where ADR-0017 took them away, says why at once:
+        // it still sends, with those placeholders empty, but can't be saved as it is.
+        if (template.Custom)
+        {
+            foreach (var error in EmailTemplateRules.Validate(template.Message, template.Subject, template.Body))
+                ModelState.AddModelError(string.Empty, error);
+        }
+
         return Page();
     }
 

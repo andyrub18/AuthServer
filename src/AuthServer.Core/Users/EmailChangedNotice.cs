@@ -35,8 +35,10 @@ internal static partial class EmailChangedNotice
 
         try
         {
+            // Proven: the notice goes only to an address the user verified, so it may greet them by name (ADR-0017).
+            var recipient = EmailRecipient.For(user, oldAddress, addressProven: true);
             var message = await composer.ComposeAsync(
-                EmailMessages.EmailChanged, EmailRecipient.For(user, oldAddress), changedAt: changedAt, cancellationToken: CancellationToken.None);
+                EmailMessages.EmailChanged, recipient, changedAt: changedAt, cancellationToken: CancellationToken.None);
             await emailSender.SendAsync(message, CancellationToken.None);
             return Sent;
         }

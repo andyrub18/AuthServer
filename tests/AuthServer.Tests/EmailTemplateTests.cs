@@ -134,6 +134,29 @@ public sealed class EmailTemplateTests
         Assert.NotEmpty(EmailTemplateRules.Validate(EmailMessages.Invitation, "S", new string('b', 4993) + "{{link}}"));
     }
 
+    [Theory]
+    [InlineData(EmailMessages.Invitation)]
+    [InlineData(EmailMessages.EmailVerification)]
+    [InlineData(EmailMessages.AccountSetupRequested)]
+    [InlineData(EmailMessages.EmailChange)]
+    public void Names_are_refused_in_the_emails_that_go_to_an_unproven_address(string message)
+    {
+        foreach (var name in new[] { "{{first_name}}", "{{last_name}}" })
+        {
+            Assert.Contains(EmailTemplateRules.Validate(message, "Hello " + name, "{{link}}"),
+                error => error.Contains("subject holds " + name, StringComparison.Ordinal));
+            Assert.Contains(EmailTemplateRules.Validate(message, "Hello", "Hello " + name + "\n\n{{link}}"),
+                error => error.Contains("body holds " + name, StringComparison.Ordinal));
+        }
+    }
+
+    [Theory]
+    [InlineData(EmailMessages.PasswordReset, "{{link}}")]
+    [InlineData(EmailMessages.PasswordResetRequested, "{{link}}")]
+    [InlineData(EmailMessages.EmailChanged, "It changed on {{changed_at}}.")]
+    public void Names_are_accepted_in_the_emails_that_go_to_a_proven_address(string message, string rest) =>
+        Assert.Empty(EmailTemplateRules.Validate(message, "Hello {{first_name}} {{last_name}}", "Hello {{first_name}} {{last_name}}\n\n" + rest));
+
     [Fact]
     public void Every_default_template_passes_the_rules_in_every_language()
     {
@@ -154,12 +177,12 @@ public sealed class EmailTemplateTests
     {
         var (service, store, audit) = TemplateService();
 
-        var saved = await service.SaveAsync(EmailMessages.Invitation, "ht", "  Byenveni  ", "Bonjou {{first_name}}\r\n\r\n{{link}}\r\n", Cancellation);
+        var saved = await service.SaveAsync(EmailMessages.Invitation, "ht", "  Byenveni  ", "Bonjou\r\n\r\n{{link}}\r\n", Cancellation);
         var reset = await service.ResetAsync(EmailMessages.Invitation, "ht", Cancellation);
         var resetAgain = await service.ResetAsync(EmailMessages.Invitation, "ht", Cancellation);
 
         Assert.True(saved.Succeeded && reset.Succeeded && resetAgain.Succeeded);
-        Assert.Equal(("Byenveni", "Bonjou {{first_name}}\n\n{{link}}"), (store.LastSaved!.Subject, store.LastSaved.Body));
+        Assert.Equal(("Byenveni", "Bonjou\n\n{{link}}"), (store.LastSaved!.Subject, store.LastSaved.Body));
         Assert.Equal(2, audit.Events.Count);
         Assert.All(audit.Events, e => Assert.Equal(AuditActions.TenantEmailTemplateChanged, e.Action));
         Assert.Equal(
@@ -216,13 +239,13 @@ public sealed class EmailTemplateTests
             Message = EmailMessages.Invitation,
             Language = "ht",
             Subject = "Byenveni nan {{tenant}}",
-            Body = "Bonjou {{first_name}}!\n\n{{link}}",
+            Body = "Bonjou!\n\n{{link}}",
         };
 
         var email = await composer.ComposeAsync(EmailMessages.Invitation, Recipient("ht"), "https://id.example/l", TimeSpan.FromDays(7), cancellationToken: Cancellation);
 
         Assert.Equal(("ana@example.test", "Byenveni nan Acme", "Acme Support"), (email.To, email.Subject, email.SenderName));
-        Assert.Equal("Bonjou Ana!\n\nhttps://id.example/l", email.TextBody);
+        Assert.Equal("Bonjou!\n\nhttps://id.example/l", email.TextBody);
         Assert.Contains("background:#8a1c7c", email.HtmlBody);
         Assert.Contains("src=\"https://id.example/t/acme/Auth/Branding/Logo?v=0123456789abcdef\"", email.HtmlBody);
     }
@@ -234,7 +257,7 @@ public sealed class EmailTemplateTests
         var user = new User { Email = "new@example.test", FirstName = "Ana", Language = "en" };
 
         var notice = await composer.ComposeAsync(
-            EmailMessages.EmailChanged, EmailRecipient.For(user, "old@example.test"),
+            EmailMessages.EmailChanged, EmailRecipient.For(user, "old@example.test", addressProven: true),
             changedAt: new DateTimeOffset(2026, 12, 15, 10, 30, 0, TimeSpan.FromHours(2)), cancellationToken: Cancellation);
 
         Assert.Equal(("old@example.test", "Your email address was changed"), (notice.To, notice.Subject));
@@ -242,6 +265,113 @@ public sealed class EmailTemplateTests
         Assert.DoesNotContain("new@example.test", notice.TextBody + notice.HtmlBody);
         Assert.DoesNotContain("href=", notice.HtmlBody);
     }
+
+    // Names (ADR-0017)
+
+    [Fact]
+    public void A_user_s_own_address_is_proven_once_confirmed_and_any_other_only_when_its_caller_says_so()
+    {
+        var user = new User { Email = "ana@example.test", FirstName = "Ana" };
+
+        Assert.False(EmailRecipient.For(user).AddressProven);
+        user.EmailConfirmed = true;
+        Assert.True(EmailRecipient.For(user).AddressProven);
+        Assert.False(EmailRecipient.For(user, "new@example.test", addressProven: false).AddressProven);
+        Assert.True(EmailRecipient.For(user, "old@example.test", addressProven: true).AddressProven);
+        Assert.False(new EmailRecipient("ana@example.test", "Ana", null, null).AddressProven);
+    }
+
+    [Fact]
+    public async Task No_email_to_an_unproven_address_holds_the_names_even_when_its_template_uses_them()
+    {
+        var composer = Composer(Tenant(languages: ["en"], defaultLanguage: "en"), out var store);
+        foreach (var message in EmailMessages.All)
+        {
+            store.Templates[(message, "en")] = WithNames(message);
+            var email = await ComposeAsync(composer, message, Chosen(proven: false));
+
+            Assert.Equal("Hello", email.Subject.TrimEnd());
+            AssertNoNames(email);
+        }
+    }
+
+    [Fact]
+    public async Task A_proven_address_gets_the_names_only_in_the_emails_that_offer_them()
+    {
+        var composer = Composer(Tenant(languages: ["en"], defaultLanguage: "en"), out var store);
+        foreach (var message in EmailMessages.All)
+        {
+            store.Templates[(message, "en")] = WithNames(message);
+            var email = await ComposeAsync(composer, message, Chosen(proven: true));
+
+            if (EmailMessages.OffersNames(message))
+                Assert.Equal("Hello Call +1 555 0100 at evil.example", email.Subject);
+            else
+                AssertNoNames(email);
+        }
+    }
+
+    [Fact]
+    public async Task A_confirmed_user_is_greeted_by_name_and_so_is_the_old_address_in_the_notice()
+    {
+        var composer = Composer(Tenant(languages: ["en"], defaultLanguage: "en"), out var store);
+        var user = new User { Email = "ana@example.test", EmailConfirmed = true, FirstName = "Ana", LastName = "Pierre" };
+        store.Templates[(EmailMessages.PasswordResetRequested, "en")] = WithNames(EmailMessages.PasswordResetRequested);
+        store.Templates[(EmailMessages.EmailChanged, "en")] = WithNames(EmailMessages.EmailChanged);
+
+        var reset = await ComposeAsync(composer, EmailMessages.PasswordResetRequested, EmailRecipient.For(user));
+        var notice = await ComposeAsync(composer, EmailMessages.EmailChanged, EmailRecipient.For(user, "old@example.test", addressProven: true));
+
+        Assert.Equal("Hello Ana Pierre", reset.Subject);
+        Assert.Equal("Hello Ana Pierre", notice.Subject);
+        Assert.StartsWith("Dear Ana Pierre,", notice.TextBody);
+    }
+
+    [Fact]
+    public async Task The_preview_shows_sample_names_only_where_the_email_offers_them()
+    {
+        var composer = Composer(Tenant(languages: ["en"], defaultLanguage: "en"), out _);
+
+        var reset = await composer.PreviewAsync(EmailMessages.PasswordReset, "en", "Hi {{first_name}}", "{{link}}", "https://id.example/l", Cancellation);
+        var invitation = await composer.PreviewAsync(EmailMessages.Invitation, "en", "Hi {{first_name}}", "{{link}}", "https://id.example/l", Cancellation);
+
+        Assert.Equal("Hi Alex", reset.Subject);
+        Assert.Equal("Hi", invitation.Subject.TrimEnd());
+    }
+
+    // Names someone else chose, as an open sign-up or a product's "invite a colleague" lets them, on a user whose address is
+    // confirmed or not.
+    private static EmailRecipient Chosen(bool proven) => EmailRecipient.For(new User
+    {
+        Email = "someone@example.test",
+        EmailConfirmed = proven,
+        FirstName = "Call +1 555 0100",
+        LastName = "at evil.example",
+        Language = "en",
+    });
+
+    // A template as one stored before ADR-0017 could be, with names in every message.
+    private static EmailTemplate WithNames(string message) => new()
+    {
+        Message = message,
+        Language = "en",
+        Subject = "Hello {{first_name}} {{last_name}}",
+        Body = "Dear {{first_name}} {{last_name}},\n\n" + (EmailMessages.HasLink(message) ? "{{link}}" : "It changed on {{changed_at}}."),
+    };
+
+    private static Task<EmailMessage> ComposeAsync(EmailComposer composer, string message, EmailRecipient recipient) =>
+        EmailMessages.HasLink(message)
+            ? composer.ComposeAsync(message, recipient, "https://id.example/l", TimeSpan.FromHours(1), cancellationToken: Cancellation)
+            : composer.ComposeAsync(message, recipient, changedAt: DateTimeOffset.UnixEpoch, cancellationToken: Cancellation);
+
+    private static void AssertNoNames(EmailMessage email) =>
+        Assert.All([email.Subject, email.TextBody, email.HtmlBody], part =>
+        {
+            Assert.DoesNotContain("555 0100", part, StringComparison.Ordinal);
+            Assert.DoesNotContain("evil.example", part, StringComparison.Ordinal);
+            Assert.DoesNotContain("{{", part, StringComparison.Ordinal);
+            Assert.DoesNotContain("_name", part, StringComparison.Ordinal);
+        });
 
     private static EmailRecipient Recipient(string? language) => new("ana@example.test", "Ana", "Pierre", language);
 

@@ -162,9 +162,14 @@ AuthServer can share a process, a DI container and a database with an app that h
   another tenant before issuing anything (`TenantProvisioning` invites a new tenant's administrator with that tenant's
   scope's token service, composer and sender, from the operators' request); `LinkEmailSender` composes and sends in its own
   scope, set to the email's tenant. A link whose email can't be composed is deleted. `EmailMessage.ToString()` and
-  `RenderedEmail.ToString()` print none of the email: a subject may hold the recipient's name. A new email adds a code, its placeholders and its texts in the three
-  languages. `EmailRenderer` substitutes values once and HTML-encodes everything a tenant wrote: no template engine, no markup,
-  no link but the real one.
+  `RenderedEmail.ToString()` print none of the email: a subject may hold the recipient's name.
+  A user's names go only into an email to an address proven to be theirs
+  ([ADR-0017](../../docs/adr/0017-names-only-to-proven-addresses.md)): only messages that `EmailMessages.OffersNames` (to a
+  proven address) have them, and `EmailComposer` leaves them empty unless the recipient's `AddressProven` is true too.
+  `EmailRecipient.For(user)` takes it from `EmailConfirmed`; a caller that writes to another address says whether it's proven.
+  A new placeholder whose value someone other than the address's owner can choose follows the same rule.
+  A new email adds a code, its placeholders and its texts in the three languages. `EmailRenderer` substitutes values once
+  and HTML-encodes everything a tenant wrote: no template engine, no markup, no link but the real one.
 - Branding: only a value `Branding.IsAccentColor` accepts is stored, and so reaches the layout's `<style>`. A logo is PNG, JPEG
   or WebP by its first bytes (`Branding.LogoTypeOf`), never SVG, and `Branding/Logo` serves it with its stored type, `nosniff`
   and `default-src 'none'`. A sender name has no control or invisible formatting characters (`UnicodeCategory.Format`), and

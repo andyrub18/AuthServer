@@ -113,10 +113,10 @@ public sealed class ConsoleTenantTests(AuthServerFactory factory)
 
         var shown = await ReadAsync(await browser.GetAsync(edit));
         var preview = await ReadAsync(await browser.PostWithTokenFromAsync(edit, edit + "?handler=Preview",
-            ("Input.Subject", "Welcome to {{tenant}}"), ("Input.Body", "<b>Hi</b> {{first_name}}\n\n{{link}}")));
+            ("Input.Subject", "Welcome to {{tenant}}"), ("Input.Body", "<b>Hi</b> from {{tenant}}\n\n{{link}}")));
         var unsaved = await TemplateAsync(tenant);
         var saved = await browser.PostWithTokenFromAsync(edit, edit,
-            ("Input.Subject", "Welcome to {{tenant}}"), ("Input.Body", "Hi {{first_name}}\n\n{{link}}"));
+            ("Input.Subject", "Welcome to {{tenant}}"), ("Input.Body", "Hi\n\n{{link}}"));
         var custom = await TemplateAsync(tenant);
         var confirmation = tenant.Url("Auth/Admin/EmailTemplates/Reset/invitation/en");
         var asked = await ReadAsync(await browser.GetAsync(confirmation));
@@ -126,7 +126,7 @@ public sealed class ConsoleTenantTests(AuthServerFactory factory)
         Assert.Contains("Set up your account", shown);
         // The preview's HTML sits in a sandboxed frame, encoded twice: once by the renderer, once in the attribute.
         Assert.Contains("<iframe class=\"preview\" sandbox srcdoc=\"", preview);
-        Assert.Contains("&amp;lt;b&amp;gt;Hi&amp;lt;/b&amp;gt; Alex", preview);
+        Assert.Contains("&amp;lt;b&amp;gt;Hi&amp;lt;/b&amp;gt; from Test tenant", preview);
         Assert.DoesNotContain("<b>Hi</b>", preview);
         Assert.Contains("Welcome to Test tenant", preview);
         Assert.False(unsaved!.Custom);
@@ -152,6 +152,38 @@ public sealed class ConsoleTenantTests(AuthServerFactory factory)
         Assert.Contains("{{link}}", page);
         Assert.Contains("{{nickname}}", page);
         Assert.False((await TemplateAsync(tenant))!.Custom);
+    }
+
+    [Fact]
+    public async Task A_stored_template_the_rules_no_longer_accept_shows_its_problems_when_opened()
+    {
+        var (tenant, browser) = await AdministratorAsync();
+        using var _ = browser;
+        // Straight to the store, as an invitation saved before ADR-0017 took the names out of it could be.
+        await factory.UseAsync<IEmailTemplateStore, bool>(tenant, async store =>
+        {
+            await store.SaveAsync("invitation", "en", "Welcome {{first_name}}", "Hi {{last_name}}\n\n{{link}}", DateTimeOffset.UtcNow, Cancellation);
+            return true;
+        });
+
+        var page = await ReadAsync(await browser.GetAsync(tenant.Url("Auth/Admin/EmailTemplates/Edit/invitation/en")));
+
+        Assert.Contains("The subject holds {{first_name}}", page);
+        Assert.Contains("The body holds {{last_name}}", page);
+    }
+
+    [Fact]
+    public async Task The_editor_shows_names_only_in_the_emails_that_offer_them()
+    {
+        var (tenant, browser) = await AdministratorAsync();
+        using var _ = browser;
+
+        var invitation = await ReadAsync(await browser.GetAsync(tenant.Url("Auth/Admin/EmailTemplates/Edit/invitation/en")));
+        var reset = await ReadAsync(await browser.GetAsync(tenant.Url("Auth/Admin/EmailTemplates/Edit/password_reset/en")));
+
+        Assert.Contains("Placeholders: {{tenant}}, {{link}}, {{expires}}.", invitation);
+        Assert.Contains("Placeholders: {{tenant}}, {{first_name}}, {{last_name}}, {{link}}, {{expires}}.", reset);
+        Assert.DoesNotContain("validation-summary-errors", invitation);
     }
 
     [Theory]
