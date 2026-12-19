@@ -13,8 +13,8 @@ ADR-0010), safeguards against an administrator taking over another's account (AD
 own account pages: forgot password, a new confirmation link, changing one's password and email address (ADR-0014).
 Step 3's exit test is left: the first consumer's port contract run against AuthServer. Step 4 is built: user pages and emails
 in English, French and Haitian Creole, each tenant's languages, look and email templates (ADR-0016), with a user's names only
-in emails to an address they proved is theirs (ADR-0017); the French and Creole texts await a native speaker's review before
-a release.
+in an administrator's password link, to a confirmed address (ADR-0017, ADR-0018); the French and Creole texts await a native
+speaker's review before a release.
 See `docs/vision.md`, section 8.
 
 ## Read before working

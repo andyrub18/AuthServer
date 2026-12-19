@@ -35,7 +35,8 @@ internal static partial class EmailChangedNotice
 
         try
         {
-            // Proven: the notice goes only to an address the user verified, so it may greet them by name (ADR-0017).
+            // Proven: the notice goes only to an address the user verified (ADR-0017). It has no names all the same: it warns
+            // against someone who may have chosen them (ADR-0018).
             var recipient = EmailRecipient.For(user, oldAddress, addressProven: true);
             var message = await composer.ComposeAsync(
                 EmailMessages.EmailChanged, recipient, changedAt: changedAt, cancellationToken: CancellationToken.None);

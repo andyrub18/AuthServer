@@ -1,7 +1,7 @@
 # AuthServer: vision and offering
 
 - **Status:** Draft, under discussion with the project owner. Sections marked **Proposed** aren't decided; section 9 lists what is.
-- **Last reviewed:** 2026-12-18
+- **Last reviewed:** 2026-12-19
 - **Name:** "AuthServer" is a placeholder.
 
 ## 1. What it is
@@ -231,7 +231,7 @@ The order, agreed on 2026-12-12: skeleton, tenancy, admin API, localization and 
 | 1 | **Skeleton** on .NET 10 and OpenIddict 7: the four projects, code flow, sessions, admin pages, tests | Done: 33 tests pass |
 | 2 | **Tenancy:** a spike on M1–M3, then an ADR, then tenants, the system tenant, the issuer and signing keys per tenant, `tenant_id` and row-level security on every table, uniqueness per tenant, sign-up setting. The Initial migration is rebuilt (no production data yet) | Done ([ADR-0001](adr/0001-tenancy-model.md), accepted 2026-12-12): 114 tests pass, including two tenants' users, clients, codes, refresh tokens and sessions refused across the boundary, and row-level security checked in SQL |
 | 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators. In progress: server-side sessions and stored action tokens are done ([ADR-0002](adr/0002-server-side-sessions.md), [ADR-0003](adr/0003-stored-action-tokens.md)); service clients, client credentials, the admin API's users endpoints and invitations are built ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); revocation and introspection, with API clients, are built ([ADR-0005](adr/0005-token-revocation-and-introspection.md)); audit events are built ([ADR-0006](adr/0006-audit-events.md)); the rest of the admin API, users, clients, API scopes and tenants, is built, with the console's matching pages ([ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)); the contract suite is built ([ADR-0008](adr/0008-contract-suite.md)); a container image, health endpoints and startup seeding are built, and CI runs the contract suite against the seeded image ([ADR-0009](adr/0009-container-image-and-seeding.md), [ADR-0010](adr/0010-seeding-and-tenants-changes.md)); safeguards against an administrator taking over another's account are built ([ADR-0011](adr/0011-administrator-takeover-safeguards.md), [ADR-0012](adr/0012-password-to-invite-an-administrator.md)); users' own account pages, forgot password, a new confirmation link and changing one's password and email address, are built ([ADR-0014](adr/0014-self-service-account-pages.md)) | SGC's port contract passes against AuthServer |
-| 4 | **Localization and branding:** resources for pages and emails in fr, ht, en; tenant languages; per-tenant branding; tenants' own email templates (an ADR first: the template engine must be sandboxed, since tenants write the text). Built ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)): no template engine, plain text with placeholders that AuthServer renders; a user's names only in emails to an address they proved is theirs ([ADR-0017](adr/0017-names-only-to-proven-addresses.md)) | An invitation in Creole, in the tenant's look. Passes (`EmailLanguageTests`); the French and Creole texts await a native speaker's review before a release |
+| 4 | **Localization and branding:** resources for pages and emails in fr, ht, en; tenant languages; per-tenant branding; tenants' own email templates (an ADR first: the template engine must be sandboxed, since tenants write the text). Built ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)): no template engine, plain text with placeholders that AuthServer renders; a user's names only in an administrator's password link, to a confirmed address ([ADR-0017](adr/0017-names-only-to-proven-addresses.md), [ADR-0018](adr/0018-names-only-in-administrators-password-links.md)) | An invitation in Creole, in the tenant's look. Passes (`EmailLanguageTests`); the French and Creole texts await a native speaker's review before a release |
 | 5 | **MFA and hardening:** TOTP, recovery codes, passkeys, MFA policy, password policy, rate limiting | A tenant that requires MFA can't be entered without it |
 | 6 | **Upstream OpenID Connect** per tenant: Entra ID, Google, generic; routing by email domain; linking rules | A tenant's users sign in with their Entra ID accounts |
 | 7 | **SCIM 2.0** (before SAML: enterprise buyers ask for SSO with SCIM) | Entra ID provisions and deprovisions users |
@@ -317,8 +317,14 @@ Still open:
 - Found in ADR-0016's security review (2026-12-18): `{{first_name}}` and `{{last_name}}` were offered in emails to addresses
   no one has proven, so someone could put words of their choosing into a tenant's email to any inbox. Decided and built in
   [ADR-0017](adr/0017-names-only-to-proven-addresses.md) (2026-12-18): names only in emails to an address the user proved.
-  ADR-0017's follow-up: if consumers ask for invitations that greet by name, a later ADR can offer a value the inviter can't
-  choose.
+  Its security review (2026-12-19) found that a proven address doesn't mean its owner chose the names, so
+  [ADR-0018](adr/0018-names-only-in-administrators-password-links.md) keeps them only in an administrator's password link.
+  Follow-up: if consumers ask for emails that greet by name, a later ADR can offer a value nobody else can choose.
+- Found in ADR-0017's security review (2026-12-19), for its own ADR: registration's link only verifies the address, so the
+  password of whoever registered it survives the owner's confirmation (ADR-0004's "accounts registered by someone else"). The
+  registrant can still sign in to an account the owner confirmed, and a product that grants that account access by its
+  address hands it to them. Options: a registration link that verifies and sets the password, or asking for the account's
+  password when a link that only verifies is used.
 - ADR-0006's follow-ups: the audit retention setting (one year by default) and its sweep in step 5, which needs its own way past
   the append-only trigger; an export or stream for a SIEM; a user's view of their recent sign-ins; new events as features land.
 - ADR-0008's follow-ups: CI running the latest release's suite against the current code once releases exist; a package of the

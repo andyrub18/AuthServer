@@ -147,14 +147,16 @@ public sealed class TenantSettingsContractTests(ContractServer server)
     public async Task A_template_the_rules_refuse_answers_400_validation_failed(string subject, string body) =>
         await RefusedAsync("tenant/email-templates/password_reset/en", new { subject, body });
 
-    // ADR-0017: names go only into emails to an address proven to be the user's. These four go to one nobody has proven.
+    // ADR-0017 and ADR-0018: names go only into the password link an administrator sends. Each body's only fault is the names.
     [Theory]
-    [InlineData("invitation")]
-    [InlineData("email_verification")]
-    [InlineData("account_setup_requested")]
-    [InlineData("email_change")]
-    public async Task Names_in_an_email_to_an_unproven_address_answer_400_validation_failed(string message) =>
-        await RefusedAsync($"tenant/email-templates/{message}/en", new { subject = "Contract", body = "Hello {{first_name}} {{last_name}},\n\n{{link}}" });
+    [InlineData("invitation", "Hello {{first_name}} {{last_name}},\n\n{{link}}")]
+    [InlineData("email_verification", "Hello {{first_name}} {{last_name}},\n\n{{link}}")]
+    [InlineData("account_setup_requested", "Hello {{first_name}} {{last_name}},\n\n{{link}}")]
+    [InlineData("email_change", "Hello {{first_name}} {{last_name}},\n\n{{link}}")]
+    [InlineData("password_reset_requested", "Hello {{first_name}} {{last_name}},\n\n{{link}}")]
+    [InlineData("email_changed", "Hello {{first_name}} {{last_name}}, it changed on {{changed_at}}.")]
+    public async Task Names_in_any_email_but_an_administrator_s_password_link_answer_400_validation_failed(string message, string body) =>
+        await RefusedAsync($"tenant/email-templates/{message}/en", new { subject = "Contract", body });
 
     [Theory]
     [InlineData("welcome/en")]

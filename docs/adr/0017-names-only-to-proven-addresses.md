@@ -1,6 +1,6 @@
 # ADR-0017: Names only in emails to proven addresses
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [ADR-0018](0018-names-only-in-administrators-password-links.md)
 - **Date:** 2026-12-18
 - **Deciders:** Project owner
 - **Related:** amends [ADR-0016](0016-localization-branding-and-email-templates.md) (its placeholder table);

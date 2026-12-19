@@ -139,7 +139,9 @@ public sealed class EmailTemplateTests
     [InlineData(EmailMessages.EmailVerification)]
     [InlineData(EmailMessages.AccountSetupRequested)]
     [InlineData(EmailMessages.EmailChange)]
-    public void Names_are_refused_in_the_emails_that_go_to_an_unproven_address(string message)
+    [InlineData(EmailMessages.PasswordResetRequested)]
+    [InlineData(EmailMessages.EmailChanged)]
+    public void Names_are_refused_in_every_email_but_an_administrator_s_password_link(string message)
     {
         foreach (var name in new[] { "{{first_name}}", "{{last_name}}" })
         {
@@ -150,12 +152,10 @@ public sealed class EmailTemplateTests
         }
     }
 
-    [Theory]
-    [InlineData(EmailMessages.PasswordReset, "{{link}}")]
-    [InlineData(EmailMessages.PasswordResetRequested, "{{link}}")]
-    [InlineData(EmailMessages.EmailChanged, "It changed on {{changed_at}}.")]
-    public void Names_are_accepted_in_the_emails_that_go_to_a_proven_address(string message, string rest) =>
-        Assert.Empty(EmailTemplateRules.Validate(message, "Hello {{first_name}} {{last_name}}", "Hello {{first_name}} {{last_name}}\n\n" + rest));
+    [Fact]
+    public void Names_are_accepted_in_an_administrator_s_password_link() =>
+        Assert.Empty(EmailTemplateRules.Validate(
+            EmailMessages.PasswordReset, "Hello {{first_name}} {{last_name}}", "Hello {{first_name}} {{last_name}}\n\n{{link}}"));
 
     [Fact]
     public void Every_default_template_passes_the_rules_in_every_language()
@@ -266,7 +266,7 @@ public sealed class EmailTemplateTests
         Assert.DoesNotContain("href=", notice.HtmlBody);
     }
 
-    // Names (ADR-0017)
+    // Names (ADR-0017, ADR-0018)
 
     [Fact]
     public void A_user_s_own_address_is_proven_once_confirmed_and_any_other_only_when_its_caller_says_so()
@@ -312,19 +312,24 @@ public sealed class EmailTemplateTests
     }
 
     [Fact]
-    public async Task A_confirmed_user_is_greeted_by_name_and_so_is_the_old_address_in_the_notice()
+    public async Task A_confirmed_user_is_greeted_by_name_in_an_administrator_s_password_link_alone()
     {
         var composer = Composer(Tenant(languages: ["en"], defaultLanguage: "en"), out var store);
         var user = new User { Email = "ana@example.test", EmailConfirmed = true, FirstName = "Ana", LastName = "Pierre" };
-        store.Templates[(EmailMessages.PasswordResetRequested, "en")] = WithNames(EmailMessages.PasswordResetRequested);
-        store.Templates[(EmailMessages.EmailChanged, "en")] = WithNames(EmailMessages.EmailChanged);
+        foreach (var message in new[] { EmailMessages.PasswordReset, EmailMessages.PasswordResetRequested, EmailMessages.EmailChanged })
+            store.Templates[(message, "en")] = WithNames(message);
 
-        var reset = await ComposeAsync(composer, EmailMessages.PasswordResetRequested, EmailRecipient.For(user));
+        var administrators = await ComposeAsync(composer, EmailMessages.PasswordReset, EmailRecipient.For(user));
+        var requested = await ComposeAsync(composer, EmailMessages.PasswordResetRequested, EmailRecipient.For(user));
         var notice = await ComposeAsync(composer, EmailMessages.EmailChanged, EmailRecipient.For(user, "old@example.test", addressProven: true));
 
-        Assert.Equal("Hello Ana Pierre", reset.Subject);
-        Assert.Equal("Hello Ana Pierre", notice.Subject);
-        Assert.StartsWith("Dear Ana Pierre,", notice.TextBody);
+        Assert.Equal("Hello Ana Pierre", administrators.Subject);
+        Assert.StartsWith("Dear Ana Pierre,", administrators.TextBody);
+        Assert.All([requested, notice], email =>
+        {
+            Assert.Equal("Hello", email.Subject.TrimEnd());
+            Assert.DoesNotContain("Pierre", email.TextBody + email.HtmlBody, StringComparison.Ordinal);
+        });
     }
 
     [Fact]

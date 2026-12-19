@@ -36,10 +36,11 @@ public static class EmailMessages
     public static bool HasLink(string message) => message != EmailChanged;
 
     /// <summary>
-    /// Whether the message may greet its recipient by name (ADR-0017): only those that go to an address the user proved is
-    /// theirs, since whoever chose the names may not own an unproven one. A new message offers none until shown otherwise.
+    /// Whether the message may greet its recipient by name: only <see cref="PasswordReset"/>, the link an administrator sends
+    /// (ADR-0018). Whoever chose the names may not own the address (ADR-0017), anyone can ask for "forgot password", and the
+    /// notice to an old address warns against someone who may have chosen them. A new message offers none.
     /// </summary>
-    public static bool OffersNames(string message) => message is PasswordReset or PasswordResetRequested or EmailChanged;
+    public static bool OffersNames(string message) => message is PasswordReset;
 
     /// <summary>The placeholders a template of <paramref name="message"/> may use.</summary>
     public static IReadOnlyList<string> PlaceholdersOf(string message)
@@ -59,8 +60,8 @@ public static class EmailPlaceholders
     public const string Tenant = "tenant";
 
     /// <summary>
-    /// The recipient's first name, or nothing. Someone other than the address's owner may have chosen it, so only messages to a
-    /// proven address have it (<see cref="EmailMessages.OffersNames"/>, ADR-0017).
+    /// The recipient's first name, or nothing. Someone other than the address's owner may have chosen it, so only an
+    /// administrator's password link to a proven address has it (<see cref="EmailMessages.OffersNames"/>, ADR-0017, ADR-0018).
     /// </summary>
     public const string FirstName = "first_name";
 
