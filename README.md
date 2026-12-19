@@ -230,7 +230,8 @@ so does an app that calls `InitializeAuthServerAsync`.
     `postLogoutRedirectUris`, `homeUri`, `scopes`. A client's scopes are the file's or the tenant's; service clients may hold admin
     scopes, as in the console.
   - users: an optional `id`, which becomes their `sub` and must not belong to another tenant's user, `email`, `firstName`, `lastName`,
-    `language`, an optional `password`, `emailVerified`, `administrator`. A user signs in only with a verified address. A user
+    `language`, an optional `password`, `emailVerified`, `administrator`. A user signs in only with a verified address.
+    `emailVerified` stands for the proof a confirmation link gives, so the user's names may then appear in their emails. A user
     without a password is invited, but seeding sends no email: send the invitation from the console or the admin API.
 - **The whole file is checked before anything is written:** its JSON (comments are allowed; unknown and repeated members are
   refused), the variables it names, the console's rules, and the server's password rules. Then each tenant is made with its API
@@ -304,13 +305,22 @@ native speaker reviews them. The console stays in English.
 
   | Message | Email | Placeholders |
   | --- | --- | --- |
-  | `invitation` | An administrator's invitation | `{{tenant}}`, `{{first_name}}`, `{{last_name}}`, `{{link}}`, `{{expires}}` |
+  | `invitation` | An administrator's invitation | `{{tenant}}`, `{{link}}`, `{{expires}}` |
   | `email_verification` | A link that confirms the address | the same |
-  | `password_reset` | An administrator's link to set a new password | the same |
-  | `password_reset_requested` | "Forgot your password?", for a verified account | the same |
   | `account_setup_requested` | "Forgot your password?", for an unverified or invited account | the same |
   | `email_change` | The link sent to a new address | the same |
+  | `password_reset` | An administrator's link to set a new password | `{{tenant}}`, `{{first_name}}`, `{{last_name}}`, `{{link}}`, `{{expires}}` |
+  | `password_reset_requested` | "Forgot your password?", for a verified account | the same |
   | `email_changed` | The notice to an old address | `{{tenant}}`, `{{first_name}}`, `{{last_name}}`, `{{changed_at}}` |
+
+  A user's names go only into emails to an address they proved is theirs
+  ([ADR-0017](docs/adr/0017-names-only-to-proven-addresses.md)). The first four emails go to an address nobody has proven yet,
+  and whoever chose the names may not own it: someone who signs up with another person's address, or a product's user who
+  invites a stranger. The other three leave the names empty when the address isn't confirmed, as when an administrator sends
+  a new-password link to an address not yet confirmed. A template saved before this rule that holds names where they're no
+  longer offered sends them empty, and the console's editor lists its problems. Names an administrator or a back end sets
+  still reach a confirmed address, and anyone can ask for a "forgot password" email: a product shouldn't let one of its users
+  set another user's names.
 
   A body holds `{{link}}` exactly once (none in `email_changed`). A subject is one line without `{{link}}`, of at most 200
   characters; a body has at most 5,000. Neither holds a NUL character. Any other `{{…}}` is refused. Values are put in once: a name that contains

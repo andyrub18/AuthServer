@@ -85,7 +85,7 @@ public static partial class TestData
 
     public static async Task<User> CreateUserAsync(
         this AuthServerFactory factory, TestTenant tenant, bool emailConfirmed = true, bool isAdministrator = false, string? email = null,
-        string? language = null)
+        string? language = null, string firstName = "Ada", string lastName = "Lovelace")
     {
         email ??= $"{Unique("user")}@example.test";
         var user = new User
@@ -94,8 +94,8 @@ public static partial class TestData
             Email = email,
             EmailConfirmed = emailConfirmed,
             IsAdministrator = isAdministrator,
-            FirstName = "Ada",
-            LastName = "Lovelace",
+            FirstName = firstName,
+            LastName = lastName,
             Language = language,
             CreatedAt = DateTimeOffset.UtcNow,
         };

@@ -131,7 +131,7 @@ public sealed class AdminApiTenantTests(AuthServerFactory factory)
 
         var before = await AdminApi.ReadJsonAsync(await SendAsync(browser, tenant, token, HttpMethod.Get, path));
         var saved = await SendAsync(browser, tenant, token, HttpMethod.Put, path,
-            new { subject = "  Bienvenue chez {{tenant}}  ", body = "Bonjour {{first_name}},\r\n\r\n{{link}}\r\n" });
+            new { subject = "  Bienvenue chez {{tenant}}  ", body = "Bonjour,\r\n\r\n{{link}}\r\n" });
         var custom = await AdminApi.ReadJsonAsync(await SendAsync(browser, tenant, token, HttpMethod.Get, path));
         var listed = await AdminApi.ReadJsonAsync(await SendAsync(browser, tenant, token, HttpMethod.Get, "tenant/email-templates"));
         var reset = await SendAsync(browser, tenant, token, HttpMethod.Delete, path);
@@ -143,7 +143,7 @@ public sealed class AdminApiTenantTests(AuthServerFactory factory)
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         Assert.True(custom.GetProperty("custom").GetBoolean());
         Assert.Equal("Bienvenue chez {{tenant}}", custom.GetProperty("subject").GetString());
-        Assert.Equal("Bonjour {{first_name}},\n\n{{link}}", custom.GetProperty("body").GetString());
+        Assert.Equal("Bonjour,\n\n{{link}}", custom.GetProperty("body").GetString());
         var item = Assert.Single(listed.GetProperty("items").EnumerateArray());
         Assert.Equal(("invitation", "fr"), (item.GetProperty("message").GetString(), item.GetProperty("language").GetString()));
         Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);

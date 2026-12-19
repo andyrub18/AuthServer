@@ -79,7 +79,9 @@ internal static partial class ActionEmail
         if (!issued.Succeeded)
             return new AdminResult(issued.Errors) { Code = issued.Code };
 
-        var message = await ComposeAsync(EmailMessages.EmailChange, EmailRecipient.For(user, newEmail!.Trim()), issued.Value!,
+        // The new address isn't proven until its link is used (ADR-0017).
+        var recipient = EmailRecipient.For(user, newEmail!.Trim(), addressProven: false);
+        var message = await ComposeAsync(EmailMessages.EmailChange, recipient, issued.Value!,
             actionTokens.LifetimeOf(ActionPurpose.EmailChange), tenant, actionTokens, emailComposer, request, cancellationToken);
         return await DeliverAsync(message, ActionPurpose.EmailChange, user.Id, issued.Value!, actionTokens, emailSender, request, cancellationToken);
     }

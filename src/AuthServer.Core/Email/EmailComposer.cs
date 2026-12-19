@@ -5,15 +5,40 @@ using AuthServer.Core.Users;
 
 namespace AuthServer.Core.Email;
 
-/// <summary>Who an email goes to: the address, and the names and language of the user it's for.</summary>
+/// <summary>
+/// Who an email goes to: the address, and the names and language of the user it's for. The names go only to an address proven
+/// to be theirs (<see cref="AddressProven"/>, ADR-0017).
+/// </summary>
 public sealed record EmailRecipient(string Address, string? FirstName, string? LastName, string? Language)
 {
-    /// <summary>The user, at <paramref name="address"/> when the email goes elsewhere than their address (a new one, an old one).</summary>
-    public static EmailRecipient For(User user, string? address = null)
+    /// <summary>The address. A copy made with <c>with</c> can't change it, so it can't carry a proven flag to another address.</summary>
+    public string Address { get; } = Address;
+
+    /// <summary>
+    /// Whether the user proved the address is theirs, by using a link sent there. False unless one of the <c>For</c> methods
+    /// says otherwise: whoever chose the names may not own the address, so an email there leaves them out.
+    /// </summary>
+    public bool AddressProven { get; private init; }
+
+    /// <summary>The user, at their current address: proven once they confirmed it.</summary>
+    public static EmailRecipient For(User user)
     {
         ArgumentNullException.ThrowIfNull(user);
-        return new(address ?? user.Email ?? throw new InvalidOperationException("The user has no email address."),
-            user.FirstName, user.LastName, user.Language);
+        return new(user.Email ?? throw new InvalidOperationException("The user has no email address."), user.FirstName, user.LastName, user.Language)
+        {
+            AddressProven = user.EmailConfirmed,
+        };
+    }
+
+    /// <summary>
+    /// The user, at another address than their current one: a new one, or an old one. The caller says whether it's proven, as an
+    /// old address the user had verified is.
+    /// </summary>
+    public static EmailRecipient For(User user, string address, bool addressProven)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentException.ThrowIfNullOrEmpty(address);
+        return new(address, user.FirstName, user.LastName, user.Language) { AddressProven = addressProven };
     }
 
     /// <summary>No address or name: they're personal.</summary>
@@ -62,21 +87,26 @@ public sealed class EmailComposer(
         var custom = await templates.FindAsync(message, language, cancellationToken);
         var (subject, body) = custom is null ? DefaultEmailTemplates.For(message, language) : (custom.Subject, custom.Body);
 
+        // ADR-0017: the names only where the message offers them, to an address proven to be the recipient's. Elsewhere they're
+        // empty, even in a template stored before that decision: never the names, nor the placeholder as written.
+        var names = EmailMessages.OffersNames(message) && recipient.AddressProven;
         var rendered = EmailRenderer.Render(
-            subject, body, Values(tenant, recipient.FirstName, recipient.LastName, language, linkLifetime, changedAt), link,
-            await LookAsync(tenant, cancellationToken), language);
+            subject, body, Values(tenant, names ? recipient.FirstName : null, names ? recipient.LastName : null, language, linkLifetime, changedAt),
+            link, await LookAsync(tenant, cancellationToken), language);
         return new EmailMessage(recipient.Address, rendered.Subject, rendered.HtmlBody, rendered.TextBody) { SenderName = tenant.EmailSenderName };
     }
 
     /// <summary>
-    /// <paramref name="subject"/> and <paramref name="body"/> rendered as <paramref name="message"/> would be, with sample names and
-    /// times, for the console's editor.
+    /// <paramref name="subject"/> and <paramref name="body"/> rendered as <paramref name="message"/> would be, with sample values,
+    /// for the console's editor: names only where the message offers them, as for a proven address.
     /// </summary>
     public async Task<RenderedEmail> PreviewAsync(
         string message, string language, string subject, string body, string link, CancellationToken cancellationToken = default)
     {
         var tenant = Tenant();
-        var values = Values(tenant, "Alex", "Morgan", language, TimeSpan.FromDays(1), new DateTimeOffset(2026, 1, 15, 9, 30, 0, TimeSpan.Zero));
+        var names = EmailMessages.OffersNames(message);
+        var values = Values(tenant, names ? "Alex" : null, names ? "Morgan" : null, language, TimeSpan.FromDays(1),
+            new DateTimeOffset(2026, 1, 15, 9, 30, 0, TimeSpan.Zero));
         return EmailRenderer.Render(
             subject, body, values, EmailMessages.HasLink(message) ? link : null, await LookAsync(tenant, cancellationToken), language);
     }
