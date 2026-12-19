@@ -1,6 +1,6 @@
 # ADR-0009: A container image and startup seeding
 
-- **Status:** Accepted, amended by [ADR-0010](0010-seeding-and-tenants-changes.md)
+- **Status:** Accepted, amended by [ADR-0010](0010-seeding-and-tenants-changes.md) and [ADR-0020](0020-seeded-passwords-need-a-verified-address.md)
 - **Date:** 2026-12-15
 - **Deciders:** Project owner
 - **Related:** [ADR-0008](0008-contract-suite.md) (its first follow-up), [ADR-0001](0001-tenancy-model.md),

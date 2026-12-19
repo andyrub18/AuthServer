@@ -238,12 +238,16 @@ so does an app that calls `InitializeAuthServerAsync`.
   - users: an optional `id`, which becomes their `sub` and must not belong to another tenant's user, `email`, `firstName`, `lastName`,
     `language`, an optional `password`, `emailVerified`, `administrator`. A user signs in only with a verified address.
     `emailVerified` stands for the proof a confirmation link gives, so an administrator's password link may then greet the user
-    by name. A seeded `password` is known to whoever reads the file or its environment, and it keeps working once the address
-    is confirmed, whether by `emailVerified` or through the confirmation link the sign-in page sends. Give a password only to
-    accounts you run yourself, such as test or bootstrap accounts, and invite everyone else. A user
+    by name. A user with a `password` needs `"emailVerified": true`, or startup stops
+    ([ADR-0020](docs/adr/0020-seeded-passwords-need-a-verified-address.md)): a password set before the address is proven would
+    keep working once its owner confirms it. Writing both vouches that the address belongs to whoever the password is for, so
+    give a password only to accounts you run yourself, such as test or bootstrap accounts, and invite everyone else. A user
+    seeded with a password and an unverified address before this rule stays as they are, even once the entry is fixed: send
+    them the link that verifies the address and sets a password, from the console or the admin API. A user
     without a password is invited, but seeding sends no email: send the invitation from the console or the admin API.
 - **The whole file is checked before anything is written:** its JSON (comments are allowed; unknown and repeated members are
-  refused), the variables it names, the console's rules, and the server's password rules. Then each tenant is made with its API
+  refused), the variables it names, the console's rules, a verified address for every password, and the server's password
+  rules. Then each tenant is made with its API
   scopes, clients and users, one at a time. When an item fails for a reason only the database knows, such as a user id that
   another tenant's user holds, startup stops and names it. The items made before it stay, and a start after the fix creates the
   rest.

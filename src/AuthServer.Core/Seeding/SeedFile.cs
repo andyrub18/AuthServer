@@ -47,9 +47,12 @@ internal sealed record SeedClient(
 /// <param name="Id">A given id, which becomes the user's <c>sub</c>; it must be free on the whole server. A new one when absent.</param>
 /// <param name="Password">
 /// Absent: the user is invited, and seeding sends no email. In the file, a reference to an environment variable (<c>${NAME}</c>);
-/// once read, its value.
+/// once read, its value. Only with <paramref name="EmailVerified"/> (ADR-0020).
 /// </param>
-/// <param name="EmailVerified">Whether the address counts as verified: a user signs in only with a verified one.</param>
+/// <param name="EmailVerified">
+/// Whether the address counts as verified: a user signs in only with a verified one. Required with a password: whoever writes a
+/// password vouches for the address (ADR-0020).
+/// </param>
 /// <param name="Administrator">Administers the tenant in the console; in the operators' tenant, an operator.</param>
 internal sealed record SeedUser(
     string Email,

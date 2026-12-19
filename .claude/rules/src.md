@@ -265,6 +265,9 @@ AuthServer can share a process, a DI container and a database with an app that h
   (`user.id_taken`). Never create an erased user again, nor reuse their id.
 - `StartupSeeder.SeedAsync` takes the file's text, so every caller goes through the reader. The reader, the `Seed*` records and
   `ApplyAsync` are `internal`.
+- [ADR-0020](../../docs/adr/0020-seeded-passwords-need-a-verified-address.md): `SeedFileReader` refuses a user with a
+  `password` unless `emailVerified` is true, for every entry, existing users included. No account gets a password before the
+  proof of its address: a new way to create one with a password requires a verified address too.
 - A given client secret (`ClientService.CreateWithSecretAsync`) and a password given at creation
   (`UserAdminService.CreateWithPasswordAsync`) are `internal` to Core, for seeding alone. Never make them public or call them from
   the admin API or the console.

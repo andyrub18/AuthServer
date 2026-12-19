@@ -20,6 +20,16 @@ public sealed class UserRulesTests
     public void A_disabled_user_is_disabled_whatever_their_password(string? passwordHash) =>
         Assert.Equal(UserStatus.Disabled, new User { PasswordHash = passwordHash, DisabledAt = DateTimeOffset.UnixEpoch }.Status);
 
+    [Fact]
+    public async Task A_password_for_an_unverified_address_is_refused_before_anything_is_looked_up()
+    {
+        // ADR-0020: nothing but the reader's rule should reach here; no service is needed to refuse it.
+        var users = new UserAdminService(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => users.CreateWithPasswordAsync(
+            new NewUser("ada@example.test", null, null), "Seed-Passw0rd", emailConfirmed: false, TestContext.Current.CancellationToken));
+    }
+
     [Theory]
     [InlineData("fr")]
     [InlineData("ht")]

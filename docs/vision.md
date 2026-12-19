@@ -327,12 +327,12 @@ Still open:
   asks for no password, and its link confirms the address and sets the password. Its follow-ups: registering an address
   that an unfinished registration holds could send it a new link and answer as a new registration, which would help the
   address's owner and hide that the account exists; unfinished registrations could expire, freeing their addresses.
-- Found in ADR-0019's security review (2026-12-19): a seeded user with a `password` but without `emailVerified` is another
-  account whose password predates the proof of its address (ADR-0019 names only addresses an administrator changed): whoever
-  knows the seed password signs in, the sign-in page sends a confirmation link, and the password survives the owner's click.
-  The README warns operators; closing it (seeding refuses `password` without `emailVerified: true`) would amend ADR-0009.
-  Using a link takes two saves (the address confirmed, then the password set): if the second fails, the address stays
-  confirmed with the old password. Setting a password through a link doesn't clear a lockout, so failed sign-ins on an
+- Found in ADR-0019's security review (2026-12-19): a seeded user with a `password` but without `emailVerified` was another
+  account whose password predated the proof of its address (ADR-0019 names only addresses an administrator changed): whoever
+  knew the seed password signed in, the sign-in page sent a confirmation link, and the password survived the owner's click.
+  Decided and built in [ADR-0020](adr/0020-seeded-passwords-need-a-verified-address.md) (2026-12-19): seeding refuses a
+  password without `"emailVerified": true`. Using a link takes two saves (the address confirmed, then the password set): if
+  the second fails, the address stays confirmed with the old password. Setting a password through a link doesn't clear a lockout, so failed sign-ins on an
   unfinished registration or invitation can greet its owner with "Too many failed attempts". The console's "Send the
   invitation again" shows for a user who registered and was never invited.
 - ADR-0006's follow-ups: the audit retention setting (one year by default) and its sweep in step 5, which needs its own way past
