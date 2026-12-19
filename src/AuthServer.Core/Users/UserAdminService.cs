@@ -77,10 +77,15 @@ public sealed partial class UserAdminService(
     /// <summary>
     /// Seeding (ADR-0009): creates a user with the password a seed file gives, under Identity's password rules, and with their address
     /// verified when the file says so, in one write. Only Core's seeding calls it: administrators never set a user's password.
+    /// A password needs a verified address (ADR-0020): the seed file's reader refuses the rest, so one reaching here is a bug.
     /// </summary>
     internal Task<AdminResult<User>> CreateWithPasswordAsync(
-        NewUser input, string? password, bool emailConfirmed, CancellationToken cancellationToken = default) =>
-        CreateAsync(input, password, emailConfirmed, cancellationToken);
+        NewUser input, string? password, bool emailConfirmed, CancellationToken cancellationToken = default)
+    {
+        if (password is not null && !emailConfirmed)
+            throw new ArgumentException("A seeded password needs a verified address (ADR-0020).", nameof(emailConfirmed));
+        return CreateAsync(input, password, emailConfirmed, cancellationToken);
+    }
 
     /// <summary>What Identity's password rules say of <paramref name="password"/> for a user with this address, as error codes.</summary>
     internal async Task<IReadOnlyList<string>> PasswordErrorsAsync(string email, string password)

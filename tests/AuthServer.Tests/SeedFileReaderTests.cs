@@ -299,6 +299,38 @@ public sealed class SeedFileReaderTests
             problems);
     }
 
+    [Theory]
+    [InlineData("""{ "email": "ada@acme.test", "password": "${ACME_PASSWORD}" }""")]
+    [InlineData("""{ "email": "ada@acme.test", "password": "${ACME_PASSWORD}", "emailVerified": false }""")]
+    public void A_password_without_a_verified_address_is_refused(string user)
+    {
+        var problem = Assert.Single(Problems(Tenant(users: user)));
+
+        Assert.Equal("tenant 'acme', user 1: a user with a password needs \"emailVerified\": true; leave the password out to invite them instead.", problem);
+    }
+
+    [Fact]
+    public void A_password_written_in_the_file_needs_a_verified_address_in_development_too()
+    {
+        var problem = Assert.Single(Problems(Tenant(users: """{ "email": "ada@acme.test", "password": "Seed-Passw0rd" }"""), allowLiterals: true));
+
+        Assert.StartsWith("tenant 'acme', user 1: a user with a password needs \"emailVerified\": true", problem);
+        Assert.DoesNotContain("Seed-Passw0rd", problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_password_with_a_verified_address_and_users_without_a_password_are_accepted()
+    {
+        var file = Read(Tenant(users: """
+            { "email": "ada@acme.test", "password": "${ACME_PASSWORD}", "emailVerified": true },
+            { "email": "bob@acme.test" },
+            { "email": "eve@acme.test", "emailVerified": true },
+            { "email": "joe@acme.test", "password": null }
+            """));
+
+        Assert.Equal(4, Assert.Single(file.Tenants).Users!.Count);
+    }
+
     [Fact]
     public void Every_problem_is_reported_at_once()
     {
@@ -314,7 +346,7 @@ public sealed class SeedFileReaderTests
     {
         var tenant = Assert.Single(Read(Tenant(
             clients: """{ "clientId": "acme-web", "displayName": "Acme", "type": "service", "secret": "${ACME_WEB_SECRET}" }""",
-            users: """{ "email": "ada@acme.test", "password": "${ACME_PASSWORD}" }""")).Tenants);
+            users: """{ "email": "ada@acme.test", "password": "${ACME_PASSWORD}", "emailVerified": true }""")).Tenants);
 
         var printed = $"{tenant.Clients![0]} {tenant.Users![0]} {tenant}";
 

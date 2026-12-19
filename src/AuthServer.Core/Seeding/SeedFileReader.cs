@@ -208,6 +208,11 @@ internal static partial class SeedFileReader
             if (user.Id is { } givenId && !_userIds.TryAdd(givenId, $"tenant '{slug}', user {index + 1}"))
                 Problems.Add($"{where}: the same id is given to {_userIds[givenId]}.");
 
+            // ADR-0020: a password set before the address is proven would survive its owner's confirmation (ADR-0019), so whoever
+            // writes one vouches for the address.
+            if (user.Password is not null && !user.EmailVerified)
+                Problems.Add($"{where}: a user with a password needs \"emailVerified\": true; leave the password out to invite them instead.");
+
             return Expand(where, "password", user.Password, out var password) ? user with { Password = password } : user;
         }
 

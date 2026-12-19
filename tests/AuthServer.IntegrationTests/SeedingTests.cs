@@ -265,6 +265,48 @@ public sealed class SeedingTests(AuthServerFactory factory) : IDisposable
     }
 
     [Fact]
+    public async Task A_password_without_a_verified_address_stops_startup_before_anything_is_written()
+    {
+        // ADR-0020: the seed password would survive the owner's confirmation through the sign-in page's link.
+        var slug = NewSlug();
+        var (secretVariable, _) = Variable(Guid.NewGuid().ToString("N"));
+        var (variable, password) = Variable($"{Password}-{Guid.NewGuid():N}");
+        var email = $"{TestData.Unique("unverified")}@example.test";
+
+        var error = StartFails($$"""
+            { "tenants": [{ "slug": "{{slug}}", "displayName": "Never",
+              "clients": [{ "clientId": "svc", "displayName": "Service", "type": "service", "secret": "${{{secretVariable}}}" }],
+              "users": [{ "email": "{{email}}", "password": "${{{variable}}}" }] }] }
+            """);
+
+        Assert.Contains($"tenant '{slug}', user 1: a user with a password needs \"emailVerified\": true", error.Message);
+        Assert.DoesNotContain(password, error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(email, error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(await StoredTenantAsync(slug));
+    }
+
+    [Fact]
+    public async Task An_entry_that_gives_an_existing_unverified_user_a_password_stops_startup_and_leaves_them_as_they_are()
+    {
+        // The rule depends on the file alone: it holds for a user who exists, whom seeding never changes (ADR-0010).
+        var tenant = await factory.CreateTenantAsync();
+        var existing = await factory.CreateUserAsync(tenant, emailConfirmed: false);
+        var (variable, password) = Variable($"{Password}-{Guid.NewGuid():N}");
+
+        var error = StartFails($$"""
+            { "tenants": [{ "slug": "{{tenant.Slug}}", "displayName": "Test tenant",
+              "users": [{ "email": "{{existing.Email}}", "password": "${{{variable}}}", "emailVerified": false }] }] }
+            """);
+
+        Assert.Contains($"tenant '{tenant.Slug}', user 1: a user with a password needs \"emailVerified\": true", error.Message);
+        var (stored, filePasswordWorks) = await factory.UseAsync<UserManager<User>, (User?, bool)>(tenant, async users =>
+            await users.FindByIdAsync(existing.Id.ToString()) is { } user ? (user, await users.CheckPasswordAsync(user, password)) : (null, false));
+        Assert.NotNull(stored);
+        Assert.False(stored.EmailConfirmed);
+        Assert.False(filePasswordWorks);
+    }
+
+    [Fact]
     public async Task A_file_that_breaks_a_rule_stops_startup_before_anything_is_written()
     {
         var slug = NewSlug();
@@ -287,7 +329,7 @@ public sealed class SeedingTests(AuthServerFactory factory) : IDisposable
         var (variable, password) = Variable("short");
 
         var error = StartFails($$"""
-            { "tenants": [{ "slug": "{{slug}}", "displayName": "Never", "users": [{ "email": "{{TestData.Unique("weak")}}@example.test", "password": "${{{variable}}}" }] }] }
+            { "tenants": [{ "slug": "{{slug}}", "displayName": "Never", "users": [{ "email": "{{TestData.Unique("weak")}}@example.test", "password": "${{{variable}}}", "emailVerified": true }] }] }
             """);
 
         Assert.Contains($"tenant '{slug}', user 1: its password doesn't meet the server's rules: PasswordTooShort", error.Message);
