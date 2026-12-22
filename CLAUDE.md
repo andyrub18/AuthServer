@@ -15,8 +15,9 @@ Step 3's exit test is left: the first consumer's port contract run against AuthS
 in English, French and Haitian Creole, each tenant's languages, look and email templates (ADR-0016), with a user's names only
 in an administrator's password link, to a confirmed address (ADR-0017, ADR-0018); the French and Creole texts await a native
 speaker's review before a release. Registration asks for no password: its emailed link confirms the address and sets the
-password (ADR-0019), and seeding refuses a password without a verified address (ADR-0020).
-See `docs/vision.md`, section 8.
+password (ADR-0019), and seeding refuses a password without a verified address (ADR-0020). Step 5 is under way: authenticator
+apps with recovery codes, sign-in's second step and a tenant's requirement are built (ADR-0021); passkeys, the password policy
+and rate limiting are next. See `docs/vision.md`, section 8.
 
 ## Read before working
 

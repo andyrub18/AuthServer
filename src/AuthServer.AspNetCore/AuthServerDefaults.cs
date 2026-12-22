@@ -9,6 +9,12 @@ public static class AuthServerDefaults
     /// <summary>The cookie scheme for a user's sign-in session with the server.</summary>
     public const string AuthenticationScheme = "AuthServer.Session";
 
+    /// <summary>
+    /// The cookie scheme that holds a sign-in between the password and the second factor, for 5 minutes (ADR-0021). Only the
+    /// second step's pages read it: it opens nothing else. Never Identity's own two-factor schemes, which are a host app's.
+    /// </summary>
+    public const string TwoFactorScheme = "AuthServer.TwoFactor";
+
     public const string SignedInPolicy = "AuthServer.SignedIn";
 
     public const string AdministratorPolicy = "AuthServer.Administrator";

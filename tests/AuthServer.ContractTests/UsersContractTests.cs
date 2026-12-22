@@ -28,6 +28,20 @@ public sealed class UsersContractTests(ContractServer server)
         Assert.Equal("invited", user.GetProperty("status").GetString());
         Assert.Equal(JsonValueKind.String, user.GetProperty("createdAt").ValueKind);
         Assert.Equal(JsonValueKind.Null, user.GetProperty("disabledAt").ValueKind);
+        Assert.False(user.GetProperty("mfaEnabled").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Resetting_a_user_s_second_factor_answers_204_whether_or_not_they_had_one()
+    {
+        await using var cleanup = _consumer.Cleanup();
+        var id = cleanup.User(await CreateAsync(Consumer.NewEmail()));
+
+        using var reset = await _consumer.AdminAsync(HttpMethod.Post, $"users/{id}/mfa/reset");
+        using var read = await _consumer.AdminAsync(HttpMethod.Get, $"users/{id}");
+
+        Consumer.NoContent(reset);
+        Assert.False((await Consumer.JsonAsync(read, HttpStatusCode.OK)).GetProperty("mfaEnabled").GetBoolean());
     }
 
     [Fact]
@@ -223,9 +237,11 @@ public sealed class UsersContractTests(ContractServer server)
     {
         using var read = await _consumer.AdminAsync(HttpMethod.Get, $"users/{Guid.CreateVersion7()}");
         using var disabled = await _consumer.AdminAsync(HttpMethod.Post, $"users/{Guid.CreateVersion7()}/disable");
+        using var reset = await _consumer.AdminAsync(HttpMethod.Post, $"users/{Guid.CreateVersion7()}/mfa/reset");
 
         await Consumer.ProblemAsync(read, HttpStatusCode.NotFound, "user.not_found");
         await Consumer.ProblemAsync(disabled, HttpStatusCode.NotFound, "user.not_found");
+        await Consumer.ProblemAsync(reset, HttpStatusCode.NotFound, "user.not_found");
     }
 
     [Theory]

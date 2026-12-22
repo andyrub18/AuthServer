@@ -1,0 +1,39 @@
+@page
+@model LoginSetupModel
+@{
+    ViewData["Title"] = PageTexts.Setup_Title;
+}
+
+<section class="card narrow">
+    @if (Model.RecoveryCodes is not null)
+    {
+        <h1>@PageTexts.Codes_Title</h1>
+        <partial name="_RecoveryCodes" model="Model.RecoveryCodes" />
+        <p><a class="button" href="@Model.ContinueUrl">@PageTexts.Codes_Continue</a></p>
+    }
+    else if (Model.Expired || Model.LockedOut)
+    {
+        <h1>@PageTexts.Setup_Title</h1>
+        <p class="errors">@(Model.LockedOut ? PageTexts.Common_LockedOut : PageTexts.LoginCode_Expired)</p>
+        <p><a asp-page="./Login" asp-route-returnUrl="@Model.ReturnUrl">@PageTexts.LoginCode_SignInAgain</a></p>
+    }
+    else
+    {
+        <h1>@PageTexts.Setup_Title</h1>
+        <p>@PageTexts.LoginSetup_Intro</p>
+        <form method="post" class="stacked">
+            <div asp-validation-summary="ModelOnly" class="errors"></div>
+            <input type="hidden" asp-for="ReturnUrl" />
+            @* Written by hand: a tag helper would put back the posted values over a new key. *@
+            <input type="hidden" name="SetupKey" value="@Model.SetupKey" />
+            <partial name="_AuthenticatorKey" model="Model.Key" />
+
+            <label for="code">@PageTexts.Setup_NewCode</label>
+            <input id="code" name="Code" autocomplete="one-time-code" inputmode="numeric" />
+
+            <div class="actions">
+                <button type="submit">@PageTexts.Setup_Submit</button>
+            </div>
+        </form>
+    }
+</section>

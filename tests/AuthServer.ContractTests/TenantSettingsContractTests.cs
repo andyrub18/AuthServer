@@ -7,7 +7,7 @@ namespace AuthServer.ContractTests;
 
 /// <summary>
 /// The tenant's own settings (ADR-0016), as a product's back end changes them: languages, accent color, sender name, logo and email
-/// templates, under <c>admin.tenant.manage</c>. The suite's tenant is shared: each test puts back what it changed, and the tests of
+/// templates, and whether users need a second factor (ADR-0021), under <c>admin.tenant.manage</c>. The suite's tenant is shared: each test puts back what it changed, and the tests of
 /// this class run one after another.
 /// </summary>
 public sealed class TenantSettingsContractTests(ContractServer server)
@@ -25,6 +25,18 @@ public sealed class TenantSettingsContractTests(ContractServer server)
         Assert.Contains(settings.GetProperty("accentColor").ValueKind, new[] { JsonValueKind.String, JsonValueKind.Null });
         Assert.Contains(settings.GetProperty("emailSenderName").ValueKind, new[] { JsonValueKind.String, JsonValueKind.Null });
         Assert.Contains(settings.GetProperty("hasLogo").ValueKind, new[] { JsonValueKind.True, JsonValueKind.False });
+        Assert.Contains(settings.GetProperty("mfa").GetString(), new[] { "optional", "required" });
+    }
+
+    [Fact]
+    public async Task The_second_factor_requirement_is_set_by_merge_patch()
+    {
+        // Set to what it is: switching the shared tenant to required would end the sessions of tests running alongside (ADR-0021).
+        var mfa = (await SettingsAsync()).GetProperty("mfa").GetString();
+
+        using var response = await PatchAsync(JsonSerializer.Serialize(new { mfa }));
+
+        Assert.Equal(mfa, (await Consumer.JsonAsync(response, HttpStatusCode.OK)).GetProperty("mfa").GetString());
     }
 
     [Fact]
@@ -61,6 +73,8 @@ public sealed class TenantSettingsContractTests(ContractServer server)
     [InlineData("{\"languages\":[\"xx\"]}")]
     [InlineData("{\"languages\":[]}")]
     [InlineData("{\"emailSenderName\":\"Contract\\nBcc: someone@example.test\"}")]
+    [InlineData("{\"mfa\":null}")]
+    [InlineData("{\"mfa\":\"sometimes\"}")]
     public async Task A_refused_setting_answers_400_validation_failed(string patch)
     {
         using var response = await PatchAsync(patch);

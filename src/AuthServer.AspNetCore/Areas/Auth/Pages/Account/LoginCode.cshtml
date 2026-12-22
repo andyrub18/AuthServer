@@ -1,0 +1,30 @@
+@page
+@model LoginCodeModel
+@{
+    ViewData["Title"] = PageTexts.TwoStep_Title;
+}
+
+<section class="card narrow">
+    <h1>@PageTexts.TwoStep_Title</h1>
+    @if (Model.Expired)
+    {
+        <p class="errors">@PageTexts.LoginCode_Expired</p>
+        <p><a asp-page="./Login" asp-route-returnUrl="@Model.ReturnUrl">@PageTexts.LoginCode_SignInAgain</a></p>
+    }
+    else
+    {
+        <form method="post" class="stacked">
+            <div asp-validation-summary="ModelOnly" class="errors"></div>
+            <input type="hidden" asp-for="ReturnUrl" />
+            <p>@PageTexts.LoginCode_Intro</p>
+
+            <label for="code">@PageTexts.Common_Code</label>
+            <input id="code" name="Code" autocomplete="one-time-code" autofocus />
+
+            <div class="actions">
+                <button type="submit">@PageTexts.LoginCode_Submit</button>
+            </div>
+        </form>
+        <p class="muted">@PageTexts.LoginCode_Lost</p>
+    }
+</section>

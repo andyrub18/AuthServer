@@ -1,0 +1,66 @@
+@page
+@model TwoStepModel
+@{
+    ViewData["Title"] = PageTexts.TwoStep_Title;
+}
+
+<section class="card narrow">
+    <h1>@PageTexts.TwoStep_Title</h1>
+    @if (Model.DoneMessage is not null)
+    {
+        <p class="notice">@Model.DoneMessage</p>
+    }
+    <div asp-validation-summary="ModelOnly" class="errors"></div>
+
+    @if (Model.RecoveryCodes is not null)
+    {
+        <h2>@PageTexts.Codes_Title</h2>
+        <partial name="_RecoveryCodes" model="Model.RecoveryCodes" />
+    }
+
+    @if (!Model.Enabled)
+    {
+        <p>@PageTexts.TwoStep_Off</p>
+        <p><a class="button" asp-page="./TwoStepSetup">@PageTexts.Setup_Title</a></p>
+    }
+    else
+    {
+        <p>@PageTexts.TwoStep_On</p>
+        <p class="muted">@Texts.Format(PageTexts.TwoStep_Remaining, Model.RemainingCodes)</p>
+        <p><a asp-page="./TwoStepSetup">@PageTexts.TwoStep_Replace</a></p>
+
+        <h2>@PageTexts.TwoStep_NewCodes</h2>
+        <form method="post" asp-page-handler="Codes" class="stacked">
+            <input type="email" name="username" value="@Model.Email" autocomplete="username" readonly hidden />
+            <p class="muted">@PageTexts.TwoStep_NewCodesHint</p>
+            <label for="codes-password">@PageTexts.Common_CurrentPassword</label>
+            <input id="codes-password" name="Password" type="password" autocomplete="current-password" />
+            <label for="codes-code">@PageTexts.Common_Code</label>
+            <input id="codes-code" name="Code" autocomplete="one-time-code" />
+            <div class="actions">
+                <button type="submit">@PageTexts.TwoStep_NewCodes</button>
+            </div>
+        </form>
+
+        <h2>@PageTexts.TwoStep_Remove</h2>
+        @if (Model.Required)
+        {
+            <p class="muted">@PageTexts.TwoStep_Required</p>
+        }
+        else
+        {
+            <form method="post" asp-page-handler="Remove" class="stacked">
+                <input type="email" name="username" value="@Model.Email" autocomplete="username" readonly hidden />
+                <p class="muted">@PageTexts.TwoStep_RemoveHint</p>
+                <label for="remove-password">@PageTexts.Common_CurrentPassword</label>
+                <input id="remove-password" name="Password" type="password" autocomplete="current-password" />
+                <label for="remove-code">@PageTexts.Common_Code</label>
+                <input id="remove-code" name="Code" autocomplete="one-time-code" />
+                <div class="actions">
+                    <button type="submit" class="danger">@PageTexts.TwoStep_Remove</button>
+                </div>
+            </form>
+        }
+    }
+    <p class="muted"><a asp-page="/Index">@PageTexts.Common_BackToAccount</a></p>
+</section>

@@ -1,0 +1,9 @@
+@model IReadOnlyList<string>
+@* New recovery codes (ADR-0021): shown once, in this answer only. *@
+<p class="notice">@PageTexts.Codes_Intro</p>
+<ul class="codes">
+    @foreach (var code in Model)
+    {
+        <li><code>@code</code></li>
+    }
+</ul>

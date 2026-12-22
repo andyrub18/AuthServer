@@ -9,8 +9,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Settings;
 
 /// <summary>
-/// The tenant's languages and branding, for its administrators (ADR-0016): the same service as the admin API's <c>/tenant</c>.
-/// Its display name stays the operators' setting.
+/// The tenant's languages and branding, for its administrators (ADR-0016), and whether its users need a second factor (ADR-0021):
+/// the same service as the admin API's <c>/tenant</c>. Its display name stays the operators' setting.
 /// </summary>
 public sealed class IndexModel(TenantSettingsService settings) : PageModel
 {
@@ -38,6 +38,7 @@ public sealed class IndexModel(TenantSettingsService settings) : PageModel
             DefaultLanguage = current.DefaultLanguage,
             AccentColor = current.AccentColor,
             EmailSenderName = current.EmailSenderName,
+            Mfa = current.Mfa,
         };
         Notice = done is not null ? Notices.GetValueOrDefault(done) : null;
         LogoUrl = await Look.LogoUrlAsync(Request, cancellationToken);
@@ -48,7 +49,7 @@ public sealed class IndexModel(TenantSettingsService settings) : PageModel
     {
         var result = await settings.UpdateAsync(
             new TenantSettingsChange(Input.Languages, Input.DefaultLanguage ?? string.Empty, Input.AccentColor ?? string.Empty,
-                Input.EmailSenderName ?? string.Empty),
+                Input.EmailSenderName ?? string.Empty, Input.Mfa),
             cancellationToken);
         if (result.Succeeded)
             return RedirectToPage(new { done = "saved" });
@@ -105,6 +106,9 @@ public sealed class IndexModel(TenantSettingsService settings) : PageModel
         public string? AccentColor { get; set; }
 
         public string? EmailSenderName { get; set; }
+
+        /// <summary>Null when the form didn't send it: it stays as it is.</summary>
+        public MfaPolicy? Mfa { get; set; }
     }
 
     /// <summary>The languages AuthServer ships, with their names.</summary>

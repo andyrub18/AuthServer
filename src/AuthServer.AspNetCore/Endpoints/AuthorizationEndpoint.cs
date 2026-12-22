@@ -74,6 +74,7 @@ internal static class AuthorizationEndpoint
         await UserClaims.SetAsync(identity, user, userManager);
         if (authenticationTime is { } time)
             identity.AddClaim(AuthenticationTime.CreateClaim(time));
+        AuthenticationMethods.SetOn(identity, AuthenticationMethods.Of(session.Principal));
         var sessionId = ServerSessions.SessionId(session.Principal);
         if (sessionId is not null)
             identity.SetClaim(ServerSessions.SessionIdClaim, sessionId.Value.ToString());

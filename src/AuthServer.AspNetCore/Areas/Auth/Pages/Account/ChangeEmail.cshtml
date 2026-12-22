@@ -28,6 +28,12 @@
             <input asp-for="Input.CurrentPassword" autocomplete="current-password" />
             <span asp-validation-for="Input.CurrentPassword" class="field-error"></span>
 
+            @if (Model.AsksCode)
+            {
+                <label asp-for="Input.Code">@PageTexts.Common_Code</label>
+                <input asp-for="Input.Code" autocomplete="one-time-code" />
+            }
+
             <div class="actions">
                 <button type="submit">@PageTexts.Common_SendLink</button>
             </div>

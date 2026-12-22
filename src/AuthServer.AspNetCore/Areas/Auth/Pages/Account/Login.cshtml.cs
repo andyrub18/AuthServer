@@ -40,6 +40,10 @@ public sealed class LoginModel(
         if (result.Succeeded)
             return LocalRedirect(Url.IsLocalUrl(ReturnUrl) ? ReturnUrl : Url.Page("/Index")!);
 
+        // The right password, and a second factor to come (ADR-0021): no session yet.
+        if (result.RequiresTwoFactor)
+            return RedirectToPage("./LoginCode", new { ReturnUrl = Url.IsLocalUrl(ReturnUrl) ? ReturnUrl : null });
+
         ModelState.AddModelError(string.Empty, await DescribeFailureAsync(result, cancellationToken));
         return Page();
     }

@@ -1,0 +1,321 @@
+using System.Globalization;
+using System.Text.Json;
+using AuthServer.Core.Audit;
+using AuthServer.Core.Sessions;
+using Microsoft.AspNetCore.Identity;
+
+namespace AuthServer.Core.Users;
+
+/// <summary>How a code from an authenticator app or a recovery code was taken (ADR-0021).</summary>
+public enum CodeOutcome
+{
+    Accepted,
+
+    /// <summary>Wrong, already accepted, or not a code: one answer for all.</summary>
+    Wrong,
+
+    /// <summary>A code from the authenticator, refused after <see cref="AuthenticatorService.MaxWrongCodes"/> wrong ones in a row.</summary>
+    Blocked,
+
+    LockedOut,
+}
+
+/// <param name="Method">For an accepted code: <c>otp</c> (the authenticator) or <c>recovery_code</c>.</param>
+/// <param name="LockedNow">This wrong code is the one that locked the account.</param>
+public sealed record CodeCheck(CodeOutcome Outcome, string? Method = null, bool LockedNow = false)
+{
+    public bool Succeeded => Outcome == CodeOutcome.Accepted;
+}
+
+/// <summary>
+/// Authenticator apps and recovery codes (ADR-0021). Identity checks the codes (its <c>AuthenticatorTokenProvider</c>, registered
+/// as <see cref="TokenProvider"/>) and redeems recovery codes; the store keeps the key protected with Data Protection and the
+/// recovery codes hashed. This adds what Identity doesn't do: a code accepted once, wrong codes of both kinds counted toward
+/// lockout, at most <see cref="MaxWrongCodes"/> wrong ones in a row, and a new key stored only once a code from it is confirmed.
+/// Each check and change runs under the user's lock (<see cref="IUserLockStore"/>), so codes sent at once are each counted, and
+/// each sees the codes accepted before it.
+/// </summary>
+public sealed class AuthenticatorService(
+    UserManager<User> userManager,
+    IUserStore<User> store,
+    IUserLockStore locks,
+    SessionService sessions,
+    AuditService audit,
+    TimeProvider timeProvider)
+{
+    /// <summary>The name AuthServer registers Identity's <c>AuthenticatorTokenProvider</c> under: not Identity's default, a host app's.</summary>
+    public const string TokenProvider = "AuthServer.Authenticator";
+
+    /// <summary>The purpose codes are checked for. Identity's authenticator provider ignores it.</summary>
+    internal const string Purpose = "TwoFactor";
+
+    public const int RecoveryCodeCount = 10;
+
+    /// <summary>Wrong codes from the authenticator in a row before its codes are refused: NIST SP 800-63B's ceiling.</summary>
+    public const int MaxWrongCodes = 100;
+
+    /// <summary>How long a code already accepted stays refused: longer than the steps Identity accepts (two either side).</summary>
+    public static readonly TimeSpan ReuseWindow = TimeSpan.FromMinutes(5);
+
+    /// <summary>The <c>amr</c> of a code from the authenticator, and an accepted check's <see cref="CodeCheck.Method"/>.</summary>
+    public const string OneTimePassword = "otp";
+
+    /// <summary>An accepted recovery code's <see cref="CodeCheck.Method"/>. RFC 8176 has no method for it.</summary>
+    public const string RecoveryCode = "recovery_code";
+
+    /// <summary>The login provider of AuthServer's own user tokens. The store protects their values with Data Protection.</summary>
+    public const string LoginProvider = "[AuthServer]";
+
+    /// <summary>
+    /// The codes accepted in the last <see cref="ReuseWindow"/>, and the wrong codes since the last right one:
+    /// <see cref="LoginProvider"/>'s token.
+    /// </summary>
+    internal const string StateTokenName = "AuthenticatorState";
+
+    /// <summary>Identity's own login provider and token names for the key and the recovery codes (its <c>UserStoreBase</c>).</summary>
+    public const string IdentityLoginProvider = "[AspNetUserStore]";
+    public const string KeyTokenName = "AuthenticatorKey";
+    public const string RecoveryCodesTokenName = "RecoveryCodes";
+
+    private IUserAuthenticatorKeyStore<User> KeyStore => (IUserAuthenticatorKeyStore<User>)store;
+
+    private IUserAuthenticationTokenStore<User> TokenStore => (IUserAuthenticationTokenStore<User>)store;
+
+    private IUserLockoutStore<User> LockoutStore => (IUserLockoutStore<User>)store;
+
+    /// <summary>A new key, shown to the user and stored only once a code from it is confirmed.</summary>
+    public string NewKey() => userManager.GenerateNewAuthenticatorKey();
+
+    /// <summary>
+    /// The URI an authenticator app scans: the tenant's name as its issuer, the user's address as the account. It stays in the page,
+    /// drawn as a QR code: never in a URL the server answers, a log or a redirect.
+    /// </summary>
+    public static string UriFor(string issuer, string account, string key)
+    {
+        var escapedIssuer = Uri.EscapeDataString(issuer);
+        return $"otpauth://totp/{escapedIssuer}:{Uri.EscapeDataString(account)}?secret={key}&issuer={escapedIssuer}&digits=6&period=30";
+    }
+
+    /// <summary>A code from an authenticator app: six digits, spaces ignored.</summary>
+    public static bool IsAuthenticatorCode(string? code, out string digits)
+    {
+        digits = new string((code ?? string.Empty).Where(character => !char.IsWhiteSpace(character)).ToArray());
+        return digits.Length == 6 && digits.All(char.IsAsciiDigit);
+    }
+
+    /// <summary>A recovery code as it is hashed and compared: letters and digits only, upper case.</summary>
+    public static string NormalizeRecoveryCode(string? code) =>
+        new string((code ?? string.Empty).Where(char.IsAsciiLetterOrDigit).ToArray()).ToUpperInvariant();
+
+    /// <summary>
+    /// Whether <paramref name="code"/> comes from <paramref name="key"/>, a new key that isn't stored: nothing is counted or saved.
+    /// A setup page checks it before the password and current code, so a recovery code isn't spent on a mistyped new code.
+    /// </summary>
+    public static async Task<bool> IsRightForNewKeyAsync(User user, string key, string? code) =>
+        IsAuthenticatorCode(code, out var digits) && await NewAuthenticatorKey.AcceptsAsync(user, key, digits);
+
+    /// <summary>
+    /// Stores <paramref name="key"/> once <paramref name="code"/> is right for it, turns two-factor on and gives ten new recovery
+    /// codes, shown once. A key already set up is replaced: until now it, and its codes, kept working. The security stamp changes,
+    /// so every session but <paramref name="keptSessionId"/> ends, with the user's grants and tokens: none was opened with this key.
+    /// Records <c>user.mfa_enabled</c>.
+    /// </summary>
+    /// <param name="replace">
+    /// Whether a key already set up is replaced. Setting up at sign-in passes false: a key set up in another browser since the
+    /// password step stays, and the failure leaves <paramref name="user"/>'s <see cref="User.TwoFactorEnabled"/> true.
+    /// </param>
+    /// <returns>The recovery codes, or a failure when the code isn't right for the key, or a key is set up and isn't replaced.</returns>
+    public async Task<AdminResult<IReadOnlyList<string>>> EnableAsync(
+        User user, string key, string? code, Guid? keptSessionId, bool replace = true)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentException.ThrowIfNullOrEmpty(key);
+
+        if (!IsAuthenticatorCode(code, out var digits) || !await IsRightForNewKeyAsync(user, key, digits))
+            return AdminResult<IReadOnlyList<string>>.Failure("That code isn't right for this key.");
+
+        // The key, the code just confirmed (it can't open a session again), two-factor and the codes: all saved, or none.
+        var (replaced, codes) = await locks.RunLockedAsync(user, async () =>
+        {
+            var replacing = user.TwoFactorEnabled;
+            if (replacing && !replace)
+                return (replacing, (IReadOnlyList<string>?)null);
+
+            await KeyStore.SetAuthenticatorKeyAsync(user, key, CancellationToken.None);
+            await SetStateAsync(user, State.None.Accepting(digits, timeProvider.GetUtcNow()));
+            Saved(await userManager.SetTwoFactorEnabledAsync(user, true));
+            IReadOnlyList<string> generated = (await userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount))?.ToList()
+                ?? throw new InvalidOperationException("Identity gave no recovery codes.");
+            return (replacing, generated);
+        });
+        if (codes is null)
+            return AdminResult<IReadOnlyList<string>>.Failure("An authenticator app is already set up.");
+
+        // The user proved the key: the request acts for them, in ending their other sessions too. Those end before the event is
+        // written: if it can't be, whoever else had the account is still signed out.
+        audit.Identify(AuditActor.User(user.Id));
+        await sessions.EndOthersAsync(user, keptSessionId ?? Guid.Empty, SessionEndCauses.MfaEnabled);
+        await audit.RecordAsync(new AuditRecord(AuditActions.UserMfaEnabled, AuditSubject.User(user.Id),
+            Data: new Dictionary<string, string> { ["replaced"] = replaced ? "true" : "false" }));
+        return AdminResult<IReadOnlyList<string>>.Success(codes);
+    }
+
+    /// <summary>
+    /// Checks a code from the user's authenticator app (six digits) or one of their recovery codes (anything else): at sign-in, or
+    /// with the password when it's asked again. A wrong code of either kind counts toward lockout, and a right one resets the
+    /// count. A code from the authenticator is accepted once, and refused after <see cref="MaxWrongCodes"/> wrong ones in a row
+    /// until a recovery code is used. Records <c>user.recovery_code_used</c>; the caller records a refusal.
+    /// </summary>
+    public async Task<CodeCheck> CheckAsync(User user, string? code)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+
+        var check = await locks.RunLockedAsync(user, () => CheckLockedAsync(user, code));
+        if (check is { Succeeded: true, Method: RecoveryCode })
+        {
+            audit.Identify(AuditActor.User(user.Id));
+            await audit.RecordAsync(new AuditRecord(AuditActions.UserRecoveryCodeUsed, AuditSubject.User(user.Id),
+                Data: new Dictionary<string, string>
+                {
+                    ["remaining"] = (await userManager.CountRecoveryCodesAsync(user)).ToString(CultureInfo.InvariantCulture),
+                }));
+        }
+
+        return check;
+    }
+
+    // Under the user's lock: the counts and the codes accepted are the ones the check before saved.
+    private async Task<CodeCheck> CheckLockedAsync(User user, string? code)
+    {
+        if (await userManager.IsLockedOutAsync(user))
+            return new CodeCheck(CodeOutcome.LockedOut);
+        if (!user.TwoFactorEnabled)
+            return new CodeCheck(CodeOutcome.Wrong);
+
+        var state = await GetStateAsync(user);
+        var now = timeProvider.GetUtcNow();
+        if (IsAuthenticatorCode(code, out var digits))
+        {
+            if (state.WrongCodes >= MaxWrongCodes)
+                return new CodeCheck(CodeOutcome.Blocked);
+
+            if (!state.WasAccepted(digits, now) && await userManager.VerifyTwoFactorTokenAsync(user, TokenProvider, digits))
+                return await AcceptAsync(user, state.Accepting(digits, now), OneTimePassword);
+
+            return await RefuseAsync(user, state with { WrongCodes = state.WrongCodes + 1 });
+        }
+
+        var normalized = NormalizeRecoveryCode(code);
+        if (normalized.Length > 0 && await RedeemAsync(user, normalized))
+            return await AcceptAsync(user, state with { WrongCodes = 0 }, RecoveryCode);
+
+        return await RefuseAsync(user, state);
+    }
+
+    /// <summary>How many recovery codes the user has left.</summary>
+    public Task<int> RemainingRecoveryCodesAsync(User user) => userManager.CountRecoveryCodesAsync(user);
+
+    /// <summary>Replaces the user's recovery codes with ten new ones, shown once. Records <c>user.recovery_codes_generated</c>.</summary>
+    public async Task<IReadOnlyList<string>> NewRecoveryCodesAsync(User user)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+
+        var codes = await locks.RunLockedAsync(user, async () =>
+        {
+            if (!user.TwoFactorEnabled)
+                throw new InvalidOperationException("Recovery codes come with an authenticator app: set one up first.");
+            return (await userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount))?.ToList()
+                ?? throw new InvalidOperationException("Identity gave no recovery codes.");
+        });
+        await audit.RecordAsync(new AuditRecord(AuditActions.UserRecoveryCodesGenerated, AuditSubject.User(user.Id)));
+        return codes;
+    }
+
+    /// <summary>
+    /// Removes the user's authenticator app, recovery codes and counters, and turns two-factor off; nothing when they have none.
+    /// The stamp changes: every session but <paramref name="keptSessionId"/> ends, with the user's grants and tokens (all of them
+    /// without one: an administrator's removal). Records <c>user.mfa_removed</c>, by whoever the request is.
+    /// </summary>
+    /// <returns>Whether there was one to remove.</returns>
+    public async Task<bool> RemoveAsync(User user, Guid? keptSessionId)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+
+        var removed = await locks.RunLockedAsync(user, async () =>
+        {
+            if (!user.TwoFactorEnabled)
+                return false;
+
+            await TokenStore.RemoveTokenAsync(user, IdentityLoginProvider, KeyTokenName, CancellationToken.None);
+            await TokenStore.RemoveTokenAsync(user, IdentityLoginProvider, RecoveryCodesTokenName, CancellationToken.None);
+            await TokenStore.RemoveTokenAsync(user, LoginProvider, StateTokenName, CancellationToken.None);
+            Saved(await userManager.SetTwoFactorEnabledAsync(user, false));
+            return true;
+        });
+        if (!removed)
+            return false;
+
+        if (keptSessionId is { } kept)
+            await sessions.EndOthersAsync(user, kept, SessionEndCauses.MfaRemoved);
+        else
+            await sessions.EndAllAsync(user, SessionEndCauses.MfaRemoved, CancellationToken.None);
+        await audit.RecordAsync(new AuditRecord(AuditActions.UserMfaRemoved, AuditSubject.User(user.Id)));
+        return true;
+    }
+
+    // Identity redeems it through the store, which compares hashes; a code that can't be saved as spent isn't accepted.
+    private async Task<bool> RedeemAsync(User user, string normalized) =>
+        (await userManager.RedeemTwoFactorRecoveryCodeAsync(user, normalized)).Succeeded;
+
+    // The codes accepted and the lockout count in one save. A code whose acceptance can't be saved opens nothing.
+    private async Task<CodeCheck> AcceptAsync(User user, State state, string method)
+    {
+        await SetStateAsync(user, state);
+        await LockoutStore.ResetAccessFailedCountAsync(user, CancellationToken.None);
+        Saved(await userManager.UpdateAsync(user));
+        return new CodeCheck(CodeOutcome.Accepted, method);
+    }
+
+    // The wrong count and the lockout count in one save (Identity's AccessFailedAsync saves the user). A wrong code that can't be
+    // counted gets no answer.
+    private async Task<CodeCheck> RefuseAsync(User user, State state)
+    {
+        await SetStateAsync(user, state);
+        Saved(await userManager.AccessFailedAsync(user));
+        return await userManager.IsLockedOutAsync(user)
+            ? new CodeCheck(CodeOutcome.LockedOut, LockedNow: true)
+            : new CodeCheck(CodeOutcome.Wrong);
+    }
+
+    private async Task<State> GetStateAsync(User user)
+    {
+        var json = await TokenStore.GetTokenAsync(user, LoginProvider, StateTokenName, CancellationToken.None);
+        return json is null ? State.None : JsonSerializer.Deserialize<State>(json) ?? State.None;
+    }
+
+    private Task SetStateAsync(User user, State state) =>
+        TokenStore.SetTokenAsync(user, LoginProvider, StateTokenName, JsonSerializer.Serialize(state), CancellationToken.None);
+
+    private static void Saved(IdentityResult result)
+    {
+        if (!result.Succeeded)
+            throw new InvalidOperationException(
+                "The user's second factor could not be saved: " + string.Join(", ", result.Errors.Select(error => error.Code)));
+    }
+
+    // Every code accepted in the last ReuseWindow, not only the last one: Identity accepts several at a time (two steps either side),
+    // so a later code must not let an earlier one in again.
+    private sealed record State(IReadOnlyList<AcceptedCode>? Accepted, int WrongCodes)
+    {
+        public static State None { get; } = new([], 0);
+
+        public bool WasAccepted(string code, DateTimeOffset now) =>
+            (Accepted ?? []).Any(accepted => accepted.Code == code && now - accepted.At < ReuseWindow);
+
+        // This code too, and the wrong count back to 0. The codes past the window go: Identity no longer accepts them.
+        public State Accepting(string code, DateTimeOffset now) =>
+            new([.. (Accepted ?? []).Where(accepted => now - accepted.At < ReuseWindow), new AcceptedCode(code, now)], WrongCodes: 0);
+    }
+
+    private sealed record AcceptedCode(string Code, DateTimeOffset At);
+}

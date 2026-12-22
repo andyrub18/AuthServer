@@ -38,7 +38,8 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
   checking its answer: the compiler can't make a caller read the result they return (ADR-0015). `factory.Emails.Accept(address)`
   lets that address's emails through again, for what a user does next. `factory.Emails.Hold(address)` keeps an email back
   until the test releases it. Console actions on another administrator, and inviting an administrator, post `YourPassword`
-  (ADR-0011, ADR-0012; `AdministratorPasswordTests` covers the refusals).
+  (ADR-0011, ADR-0012; `AdministratorPasswordTests` covers the refusals), and `YourCode` when the acting administrator has an
+  authenticator app (ADR-0021, `MfaAdministrationTests`).
 - Emails sent in the background (forgot password, ADR-0014) arrive after the page answers: wait with
   `factory.Emails.WaitForAsync(address, count)`, read the link with `TestData.LinkIn(message)`, and check that something didn't
   happen only after something later did. A user's stored links, with their purpose and pending address, come from
@@ -51,6 +52,15 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
   wherever its template puts it. Console uploads go through `TestBrowser.PostFileWithTokenFromAsync`.
 - Erased users (ADR-0007): read the wiped row past the filter that hides it with
   `db.Users.IgnoreQueryFilters([AuthServerDbContext.ErasedUsersFilter])`, which keeps the tenant filter.
+- Two-step sign-in (ADR-0021): `tests/Shared/Totp.cs` (namespace `AuthServer.Testing`, linked into both test projects) is what
+  an authenticator app does: `Totp.Code(key, stepOffset)` and `Totp.WrongCode(key)`. The server never computes a code.
+  `factory.SetUpAuthenticatorAsync(tenant, userId)` gives an `Authenticator` (key and recovery codes); it confirmed step 0's
+  code, and a code works once, so a test types later steps, increasing (`Totp.Code(key, 1)`, then 2), which stay apart however
+  the clock moves. `browser.TypePasswordAsync`, `TypeCodeAsync` and `SignInWithCodeAsync` drive the two steps;
+  `CreateTenantRequiringMfaAsync` and `RequireMfaAsync` set a tenant's `mfa` (never on `factory.Tenant`: other tests sign in
+  there). `TwoStep.KeyOn(page)` reads a setup page's key and its protected field, `RecoveryCodesOn(page)` the codes shown.
+  The contract suite never switches its shared tenant to `required`. Codes sent at once: one browser per request, each past
+  the password step, then `Task.WhenAll` (`Wrong_codes_sent_at_once_each_count_toward_the_lockout`).
 - Personal data in logs: `factory.Logs` captures every log entry. Check that a test user's email address never appears in it.
   `factory.WithTraceLogging()` is a second server on the same database with OpenIddict at Trace, logging into the same `Logs`:
   drive a whole flow through it with `AuthServerFactory.CreateBrowser(traced)`, since its keys are its own.

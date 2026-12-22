@@ -135,6 +135,13 @@ dl.details dd { margin: 0; }
 
 code.secret { display: block; padding: 0.6rem; background: var(--background); border-radius: 6px; word-break: break-all; }
 
+/* Two-step sign-in (ADR-0021): the QR code on white whatever the theme, so apps can scan it; the key and codes easy to copy. */
+.qr img { display: block; background: #ffffff; padding: 0.5rem; border-radius: 6px; }
+code.key { font-size: 1.1rem; letter-spacing: 0.05em; word-break: break-word; }
+ul.codes { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(2, max-content); gap: 0.4rem 2rem; }
+ul.codes code { font-size: 1.05rem; }
+ol.steps { padding-left: 1.2rem; }
+
 ul.links { list-style: none; padding: 0; display: grid; gap: 0.75rem; }
 
 .logo-preview { max-height: 4rem; max-width: 16rem; }

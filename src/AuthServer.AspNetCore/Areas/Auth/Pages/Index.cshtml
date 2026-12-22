@@ -16,7 +16,7 @@
         <dt>@PageTexts.Common_Email</dt>
         <dd>@Model.Email</dd>
     </dl>
-    <p><a asp-page="/Account/ChangePassword">@PageTexts.Account_ChangePassword</a> · <a asp-page="/Account/ChangeEmail">@PageTexts.Account_ChangeEmail</a></p>
+    <p><a asp-page="/Account/ChangePassword">@PageTexts.Account_ChangePassword</a> · <a asp-page="/Account/ChangeEmail">@PageTexts.Account_ChangeEmail</a> · <a asp-page="/Account/TwoStep">@PageTexts.TwoStep_Title</a></p>
     @if (Model.IsAdministrator)
     {
         <p><a asp-page="/Admin/Index">@PageTexts.Account_Administration</a></p>

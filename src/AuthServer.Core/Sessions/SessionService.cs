@@ -40,6 +40,15 @@ public static class SessionEndCauses
 
     /// <summary>The user is being erased (ADR-0007).</summary>
     public const string Deleted = "deleted";
+
+    /// <summary>The user set up an authenticator app: every other session, opened without it (ADR-0021).</summary>
+    public const string MfaEnabled = "mfa_enabled";
+
+    /// <summary>The user's authenticator app was removed: by an administrator, all of them; by the user, every other one (ADR-0021).</summary>
+    public const string MfaRemoved = "mfa_removed";
+
+    /// <summary>The tenant requires a second factor, and the session was opened without one (ADR-0021).</summary>
+    public const string MfaRequired = "mfa_required";
 }
 
 /// <summary>Opens, checks and ends server-side sessions (ADR-0002).</summary>
@@ -116,6 +125,19 @@ public sealed class SessionService(
 
     /// <summary>Ends one session: signing out in one browser. The user's refresh tokens are offline and stay valid.</summary>
     public Task EndAsync(Guid sessionId, CancellationToken cancellationToken = default) => sessions.DeleteAsync(sessionId, cancellationToken);
+
+    /// <summary>
+    /// Ends one session the server refuses (ADR-0021: opened without a second factor in a tenant that requires one), and records
+    /// <c>user.sessions_ended</c> with <paramref name="cause"/>, by the system. The user's refresh tokens are refused on their own.
+    /// </summary>
+    public async Task EndRefusedAsync(Guid userId, Guid sessionId, string cause)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(cause);
+
+        await sessions.DeleteAsync(sessionId, CancellationToken.None);
+        await audit.RecordAsync(new AuditRecord(AuditActions.UserSessionsEnded, AuditSubject.User(userId), Actor: AuditActor.System,
+            Data: new Dictionary<string, string> { ["count"] = "1", ["cause"] = cause }));
+    }
 
     /// <summary>
     /// Ends every session of the user, rotates their security stamp so refresh tokens issued before stop working, and revokes their

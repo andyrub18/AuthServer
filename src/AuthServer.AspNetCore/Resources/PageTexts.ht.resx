@@ -339,4 +339,121 @@
   <data name="Error_Text" xml:space="preserve">
     <value>Nou pa t ka fini demann lan. Eseye ankò, oswa kontakte administratè ou ak referans sa a:</value>
   </data>
+  <data name="Common_Code" xml:space="preserve">
+    <value>Kòd aplikasyon otantifikasyon ou a, oswa yon kòd sekou</value>
+  </data>
+  <data name="Common_CodeMissing" xml:space="preserve">
+    <value>Tape yon kòd aplikasyon otantifikasyon ou a, oswa yon kòd sekou, ansanm ak modpas ou.</value>
+  </data>
+  <data name="Common_WrongPasswordOrCode" xml:space="preserve">
+    <value>Se pa modpas ou genyen kounye a, oswa kòd sa a pa bon.</value>
+  </data>
+  <data name="Common_CodesBlocked" xml:space="preserve">
+    <value>Twòp move kòd soti nan aplikasyon otantifikasyon ou a. Sèvi ak youn nan kòd sekou ou yo, oswa mande administratè ou.</value>
+  </data>
+  <data name="Common_PasswordMissing" xml:space="preserve">
+    <value>Tape modpas ou genyen kounye a.</value>
+  </data>
+  <data name="TwoStep_Title" xml:space="preserve">
+    <value>Koneksyon an de etap</value>
+  </data>
+  <data name="LoginCode_Intro" xml:space="preserve">
+    <value>Louvri aplikasyon otantifikasyon ou a epi tape kòd li montre pou kont sa a. Si ou pa gen telefòn ou, tape youn nan kòd sekou ou yo.</value>
+  </data>
+  <data name="LoginCode_Submit" xml:space="preserve">
+    <value>Konekte</value>
+  </data>
+  <data name="LoginCode_Lost" xml:space="preserve">
+    <value>Ou pèdi telefòn ou ak kòd sekou ou yo? Mande administratè ou retire koneksyon an de etap la sou kont ou.</value>
+  </data>
+  <data name="LoginCode_Expired" xml:space="preserve">
+    <value>Etap sa a ekspire. Konekte ankò.</value>
+  </data>
+  <data name="LoginCode_SignInAgain" xml:space="preserve">
+    <value>Konekte ankò</value>
+  </data>
+  <data name="LoginCode_Wrong" xml:space="preserve">
+    <value>Kòd sa a pa bon.</value>
+  </data>
+  <data name="LoginSetup_Intro" xml:space="preserve">
+    <value>Pou konekte isit la, kounye a gen de etap: modpas ou, apre sa yon kòd ki soti nan yon aplikasyon otantifikasyon sou telefòn ou. Konfigire youn pou kontinye.</value>
+  </data>
+  <data name="Setup_Title" xml:space="preserve">
+    <value>Konfigire yon aplikasyon otantifikasyon</value>
+  </data>
+  <data name="Setup_Scan" xml:space="preserve">
+    <value>Eskane kòd QR sa a ak yon aplikasyon otantifikasyon sou telefòn ou.</value>
+  </data>
+  <data name="Setup_TypeCode" xml:space="preserve">
+    <value>Tape kòd sis chif aplikasyon an montre a.</value>
+  </data>
+  <data name="Setup_QrAlt" xml:space="preserve">
+    <value>Kòd QR pou aplikasyon otantifikasyon ou a</value>
+  </data>
+  <data name="Setup_CantScan" xml:space="preserve">
+    <value>Ou pa ka eskane l? Tape kle sa a nan aplikasyon an pito:</value>
+  </data>
+  <data name="Setup_NewCode" xml:space="preserve">
+    <value>Kòd aplikasyon an</value>
+  </data>
+  <data name="Setup_Submit" xml:space="preserve">
+    <value>Konfime</value>
+  </data>
+  <data name="Setup_KeyExpired" xml:space="preserve">
+    <value>Paj sa a ekspire anvan kòd la te konfime. Eskane nouvo kòd QR ki anba a.</value>
+  </data>
+  <data name="Setup_WrongNewCode" xml:space="preserve">
+    <value>Kòd sa a pa koresponn ak kòd QR sa a. Verifye aplikasyon an montre kont ou fèk ajoute a, epi tape kòd li bay kounye a.</value>
+  </data>
+  <data name="Setup_ReplaceIntro" xml:space="preserve">
+    <value>Aplikasyon otantifikasyon ou genyen kounye a ak kòd sekou ou yo ap kontinye mache jiskaske yon kòd nouvo a konfime.</value>
+  </data>
+  <data name="Setup_CurrentCode" xml:space="preserve">
+    <value>Kòd aplikasyon otantifikasyon ou genyen kounye a, oswa yon kòd sekou</value>
+  </data>
+  <data name="Setup_OthersSignedOut" xml:space="preserve">
+    <value>Lè konfigirasyon an fini, tout lòt navigatè, ak aplikasyon ki rete konekte pou ou yo, ap dekonekte. Sa a ap rete konekte.</value>
+  </data>
+  <data name="Codes_Title" xml:space="preserve">
+    <value>Kòd sekou ou yo</value>
+  </data>
+  <data name="Codes_Intro" xml:space="preserve">
+    <value>Kenbe kòd sa yo yon kote ki an sekirite. Chak kòd konekte ou yon sèl fwa si ou pèdi telefòn ou. Yo p ap parèt ankò.</value>
+  </data>
+  <data name="Codes_Continue" xml:space="preserve">
+    <value>Kontinye</value>
+  </data>
+  <data name="TwoStep_On" xml:space="preserve">
+    <value>Koneksyon an de etap aktive: pou konekte, yo mande yon kòd aplikasyon otantifikasyon ou a.</value>
+  </data>
+  <data name="TwoStep_Off" xml:space="preserve">
+    <value>Koneksyon an de etap pa aktive: pou konekte, yo mande modpas ou sèlman.</value>
+  </data>
+  <data name="TwoStep_Remaining" xml:space="preserve">
+    <value>Kòd sekou ki rete: {0}</value>
+  </data>
+  <data name="TwoStep_Replace" xml:space="preserve">
+    <value>Ranplase aplikasyon otantifikasyon ou a</value>
+  </data>
+  <data name="TwoStep_NewCodes" xml:space="preserve">
+    <value>Jwenn nouvo kòd sekou</value>
+  </data>
+  <data name="TwoStep_NewCodesHint" xml:space="preserve">
+    <value>Kòd sekou ou genyen kounye a yo p ap mache ankò.</value>
+  </data>
+  <data name="TwoStep_Remove" xml:space="preserve">
+    <value>Dezaktive koneksyon an de etap</value>
+  </data>
+  <data name="TwoStep_RemoveHint" xml:space="preserve">
+    <value>Aplikasyon otantifikasyon ou a ak kòd sekou ou yo p ap mache ankò, epi tout lòt navigatè ap dekonekte.</value>
+  </data>
+  <data name="TwoStep_Required" xml:space="preserve">
+    <value>Koneksyon an de etap obligatwa isit la: ou ka ranplase aplikasyon otantifikasyon ou a, men ou pa ka retire l.</value>
+  </data>
+  <data name="TwoStep_Removed" xml:space="preserve">
+    <value>Koneksyon an de etap dezaktive.</value>
+  </data>
+  <data name="TwoStep_SetUpDone" xml:space="preserve">
+    <value>Koneksyon an de etap aktive.</value>
+  </data>
 </root>

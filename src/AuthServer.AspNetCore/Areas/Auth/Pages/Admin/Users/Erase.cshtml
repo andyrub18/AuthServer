@@ -32,6 +32,11 @@
             {
                 <label for="password-erase">Your password</label>
                 <input id="password-erase" name="YourPassword" type="password" autocomplete="current-password" />
+                @if (Model.AsksCode)
+                {
+                    <label for="code-erase">Code from your authenticator app, or a recovery code</label>
+                    <input id="code-erase" name="YourCode" autocomplete="one-time-code" />
+                }
                 <span class="hint">This user administers the tenant: erasing them asks for your own password.</span>
             }
             <div class="actions">

@@ -341,4 +341,121 @@
   <data name="Error_Text" xml:space="preserve">
     <value>The request could not be completed. Try again, or contact your administrator with this reference:</value>
   </data>
+  <data name="Common_Code" xml:space="preserve">
+    <value>Code from your authenticator app, or a recovery code</value>
+  </data>
+  <data name="Common_CodeMissing" xml:space="preserve">
+    <value>Type a code from your authenticator app, or a recovery code, with your password.</value>
+  </data>
+  <data name="Common_WrongPasswordOrCode" xml:space="preserve">
+    <value>That isn't your current password, or that code isn't right.</value>
+  </data>
+  <data name="Common_CodesBlocked" xml:space="preserve">
+    <value>Too many wrong codes from your authenticator app. Use one of your recovery codes, or ask your administrator.</value>
+  </data>
+  <data name="Common_PasswordMissing" xml:space="preserve">
+    <value>Type your current password.</value>
+  </data>
+  <data name="TwoStep_Title" xml:space="preserve">
+    <value>Two-step sign-in</value>
+  </data>
+  <data name="LoginCode_Intro" xml:space="preserve">
+    <value>Open your authenticator app and type the code it shows for this account. If you don't have your phone, type one of your recovery codes.</value>
+  </data>
+  <data name="LoginCode_Submit" xml:space="preserve">
+    <value>Sign in</value>
+  </data>
+  <data name="LoginCode_Lost" xml:space="preserve">
+    <value>Lost your phone and your recovery codes? Ask your administrator to remove two-step sign-in from your account.</value>
+  </data>
+  <data name="LoginCode_Expired" xml:space="preserve">
+    <value>This step has expired. Sign in again.</value>
+  </data>
+  <data name="LoginCode_SignInAgain" xml:space="preserve">
+    <value>Sign in again</value>
+  </data>
+  <data name="LoginCode_Wrong" xml:space="preserve">
+    <value>That code isn't right.</value>
+  </data>
+  <data name="LoginSetup_Intro" xml:space="preserve">
+    <value>Signing in here now takes two steps: your password, then a code from an authenticator app on your phone. Set one up to continue.</value>
+  </data>
+  <data name="Setup_Title" xml:space="preserve">
+    <value>Set up an authenticator app</value>
+  </data>
+  <data name="Setup_Scan" xml:space="preserve">
+    <value>Scan this QR code with an authenticator app on your phone.</value>
+  </data>
+  <data name="Setup_TypeCode" xml:space="preserve">
+    <value>Type the six-digit code the app shows.</value>
+  </data>
+  <data name="Setup_QrAlt" xml:space="preserve">
+    <value>QR code for your authenticator app</value>
+  </data>
+  <data name="Setup_CantScan" xml:space="preserve">
+    <value>Can't scan it? Type this key in the app instead:</value>
+  </data>
+  <data name="Setup_NewCode" xml:space="preserve">
+    <value>Code from the app</value>
+  </data>
+  <data name="Setup_Submit" xml:space="preserve">
+    <value>Confirm</value>
+  </data>
+  <data name="Setup_KeyExpired" xml:space="preserve">
+    <value>This page expired before the code was confirmed. Scan the new QR code below.</value>
+  </data>
+  <data name="Setup_WrongNewCode" xml:space="preserve">
+    <value>That code isn't right for this QR code. Check that the app shows the account you just added, and type its current code.</value>
+  </data>
+  <data name="Setup_ReplaceIntro" xml:space="preserve">
+    <value>Your current authenticator app and recovery codes keep working until a code from the new one is confirmed.</value>
+  </data>
+  <data name="Setup_CurrentCode" xml:space="preserve">
+    <value>Code from your current authenticator app, or a recovery code</value>
+  </data>
+  <data name="Setup_OthersSignedOut" xml:space="preserve">
+    <value>Once it's set up, every other browser, and the apps that stay signed in for you, are signed out. This one stays signed in.</value>
+  </data>
+  <data name="Codes_Title" xml:space="preserve">
+    <value>Your recovery codes</value>
+  </data>
+  <data name="Codes_Intro" xml:space="preserve">
+    <value>Keep these codes somewhere safe. Each one signs you in once if you lose your phone. They won't be shown again.</value>
+  </data>
+  <data name="Codes_Continue" xml:space="preserve">
+    <value>Continue</value>
+  </data>
+  <data name="TwoStep_On" xml:space="preserve">
+    <value>Two-step sign-in is on: signing in asks for a code from your authenticator app.</value>
+  </data>
+  <data name="TwoStep_Off" xml:space="preserve">
+    <value>Two-step sign-in is off: signing in asks only for your password.</value>
+  </data>
+  <data name="TwoStep_Remaining" xml:space="preserve">
+    <value>Recovery codes left: {0}</value>
+  </data>
+  <data name="TwoStep_Replace" xml:space="preserve">
+    <value>Replace your authenticator app</value>
+  </data>
+  <data name="TwoStep_NewCodes" xml:space="preserve">
+    <value>Get new recovery codes</value>
+  </data>
+  <data name="TwoStep_NewCodesHint" xml:space="preserve">
+    <value>Your current recovery codes stop working.</value>
+  </data>
+  <data name="TwoStep_Remove" xml:space="preserve">
+    <value>Turn off two-step sign-in</value>
+  </data>
+  <data name="TwoStep_RemoveHint" xml:space="preserve">
+    <value>Your authenticator app and recovery codes stop working, and every other browser is signed out.</value>
+  </data>
+  <data name="TwoStep_Required" xml:space="preserve">
+    <value>Two-step sign-in is required here: you can replace your authenticator app, but not remove it.</value>
+  </data>
+  <data name="TwoStep_Removed" xml:space="preserve">
+    <value>Two-step sign-in is off.</value>
+  </data>
+  <data name="TwoStep_SetUpDone" xml:space="preserve">
+    <value>Two-step sign-in is on.</value>
+  </data>
 </root>

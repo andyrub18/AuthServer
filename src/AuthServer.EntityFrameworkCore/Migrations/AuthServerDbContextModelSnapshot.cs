@@ -348,6 +348,12 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                         .HasColumnName("languages")
                         .HasDefaultValueSql("'{en}'::text[]");
 
+                    b.Property<string>("Mfa")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("mfa");
+
                     b.Property<string>("SignUp")
                         .IsRequired()
                         .HasMaxLength(20)

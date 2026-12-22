@@ -16,12 +16,14 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Users;
 /// One user: their names, language and email address (ADR-0007), the links they can be sent, and disabling, enabling and signing them
 /// out everywhere (ADR-0004). The console manages AuthServer's administrators too, but an administrator can't disable themselves or
 /// change their own email address: either would lock them out, and the tenant might have no other administrator. Changing another
-/// administrator's address, sending them a link or disabling them asks for one's own password (ADR-0011).
+/// administrator's address, sending them a link or disabling them asks for one's own password (ADR-0011). So does removing their
+/// authenticator app (ADR-0021).
 /// </summary>
 public sealed class EditModel(
     UserAdminService users,
     UserManager<User> userManager,
     AuthServerSignInManager signInManager,
+    AuthenticatorService authenticators,
     AuditService audit,
     SessionService sessions,
     ActionTokenService actionTokens,
@@ -40,6 +42,8 @@ public sealed class EditModel(
         ["enabled"] = "The user can sign in again.",
         ["signed_out"] = "The user's sessions ended and their tokens were revoked.",
         ["link_sent"] = "The link was sent to the user's email address.",
+        ["mfa_removed"] = "Two-step sign-in is off for this user: their sessions ended and their tokens were revoked. If the tenant "
+            + "requires it, they set up an authenticator app again at their next sign-in.",
     };
 
     [BindProperty]
@@ -48,6 +52,16 @@ public sealed class EditModel(
     /// <summary>The signed-in administrator's own password, for an action on another administrator (ADR-0011). Never shown again.</summary>
     [BindProperty, FromForm] // The form only: a password never works in a URL.
     public string? YourPassword { get; set; }
+
+    /// <summary>A code from the signed-in administrator's authenticator app, or a recovery code, with their password (ADR-0021).</summary>
+    [BindProperty, FromForm]
+    public string? YourCode { get; set; }
+
+    /// <summary>The signed-in administrator has an authenticator app: their password comes with a code.</summary>
+    public bool AsksCode { get; private set; }
+
+    /// <summary>The user has an authenticator app (ADR-0021).</summary>
+    public bool MfaEnabled { get; private set; }
 
     public Guid Id { get; private set; }
 
@@ -147,6 +161,24 @@ public sealed class EditModel(
         return RedirectToPage(new { id, done = "signed_out" });
     }
 
+    /// <summary>
+    /// Removes the user's authenticator app and recovery codes (ADR-0021): their sessions end and their tokens are revoked. One's own
+    /// goes on one's account page, which asks for a code.
+    /// </summary>
+    public async Task<IActionResult> OnPostRemoveMfaAsync(Guid id, CancellationToken cancellationToken)
+    {
+        if (await LoadAsync(id, cancellationToken) is not { } user)
+            return NotFound();
+
+        if (IsSelf)
+            return Refused(user, ["Turn off your own two-step sign-in on your account page."]);
+        if (await PasswordRefusalAsync(user, AdministratorPassword.RemoveMfa) is { } refusal)
+            return refusal;
+
+        await authenticators.RemoveAsync(user, keptSessionId: null);
+        return RedirectToPage(new { id, done = "mfa_removed" });
+    }
+
     /// <summary>Emails the user a link (ADR-0003): their earlier unused links for the same purpose stop working.</summary>
     public async Task<IActionResult> OnPostSendLinkAsync(Guid id, string? purpose, CancellationToken cancellationToken)
     {
@@ -202,6 +234,8 @@ public sealed class EditModel(
         ActiveSessions = (await sessions.CountActiveAsync([user.Id], cancellationToken)).GetValueOrDefault(user.Id);
         IsSelf = userManager.GetUserId(User) == user.Id.ToString();
         AsksPassword = AdministratorPassword.IsAsked(user, IsSelf);
+        AsksCode = AsksPassword && await AdministratorPassword.AsksCodeAsync(signInManager, User);
+        MfaEnabled = user.TwoFactorEnabled;
         Links = LinksFor(user);
         return user;
     }
@@ -214,9 +248,10 @@ public sealed class EditModel(
         if (string.IsNullOrEmpty(YourPassword))
             return Refused(user, [AdministratorPassword.Missing], keepInput);
 
-        return await AdministratorPassword.ConfirmAsync(signInManager, audit, User, YourPassword, action, user.Id)
-            ? null
-            : Refused(user, [AdministratorPassword.Refusal], keepInput);
+        return await AdministratorPassword.RefusalAsync(signInManager, authenticators, audit, User, YourPassword, YourCode, action, user.Id)
+            is { } refusal
+            ? Refused(user, [refusal], keepInput)
+            : null;
     }
 
     // The actions other than saving post no form fields: their page shows the user as stored, without the form's validation.

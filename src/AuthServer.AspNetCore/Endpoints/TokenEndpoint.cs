@@ -2,6 +2,7 @@ using System.Security.Claims;
 using AuthServer.AspNetCore.Identity;
 using AuthServer.AspNetCore.Protocol;
 using AuthServer.Core.Clients;
+using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
@@ -26,7 +27,8 @@ internal static class TokenEndpoint
         AuthServerSignInManager signInManager,
         IOpenIddictApplicationManager applicationManager,
         IOpenIddictAuthorizationManager authorizationManager,
-        IOpenIddictScopeManager scopeManager)
+        IOpenIddictScopeManager scopeManager,
+        ITenantContext tenantContext)
     {
         var request = context.GetOpenIddictServerRequest()
             ?? throw new InvalidOperationException("The OpenID Connect request cannot be retrieved.");
@@ -48,6 +50,10 @@ internal static class TokenEndpoint
         // A password change or "sign out everywhere" rotates the security stamp; tokens issued before it stop working.
         if (principal.GetClaim(UserClaims.SecurityStamp) != await userManager.GetSecurityStampAsync(user))
             return OpenIddictResults.Forbid(Errors.InvalidGrant, "The token is no longer valid.");
+
+        // A tenant that requires a second factor refuses tokens from a sign-in without one, those from before it did (ADR-0021).
+        if (tenantContext.Current?.RequiresMfa == true && !AuthenticationMethods.IncludeSecondFactor(principal))
+            return OpenIddictResults.Forbid(Errors.InvalidGrant, "The tenant requires a second factor: the user signs in again.");
 
         // An external-consent client's grants last only while the user's consent does: withdrawing it ends them (ADR-0005).
         var application = await applicationManager.FindByClientIdAsync(request.ClientId!, context.RequestAborted)

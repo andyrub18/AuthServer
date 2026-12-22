@@ -41,6 +41,14 @@
         <input asp-for="Input.EmailSenderName" maxlength="@AuthServer.Core.Tenancy.Branding.MaxSenderNameLength" />
         <span class="hint">The name emails come from, with the server's address. Empty for the server's own name.</span>
 
+        <label asp-for="Input.Mfa">Two-step sign-in</label>
+        <select asp-for="Input.Mfa">
+            <option value="@AuthServer.Core.Tenancy.MfaPolicy.Optional" selected="@(Model.Input.Mfa != AuthServer.Core.Tenancy.MfaPolicy.Required)">Optional: each user chooses</option>
+            <option value="@AuthServer.Core.Tenancy.MfaPolicy.Required" selected="@(Model.Input.Mfa == AuthServer.Core.Tenancy.MfaPolicy.Required)">Required for every user</option>
+        </select>
+        <span class="hint">A code from an authenticator app after the password. Required: users without one set it up at their next sign-in,
+            and sessions opened without a code end at their next request, yours included, with the apps' refresh tokens from them.</span>
+
         <div class="actions">
             <button type="submit">Save</button>
         </div>

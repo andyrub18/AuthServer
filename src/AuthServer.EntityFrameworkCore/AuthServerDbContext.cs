@@ -82,6 +82,7 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
             tenant.Property(t => t.DisplayName).HasMaxLength(TenantService.MaxDisplayNameLength);
             tenant.Property(t => t.Status).HasConversion<string>().HasMaxLength(20);
             tenant.Property(t => t.SignUp).HasConversion<string>().HasMaxLength(20);
+            tenant.Property(t => t.Mfa).HasConversion<string>().HasMaxLength(20);
             // ADR-0016: existing tenants start with English alone. TenantSettingsService checks the values.
             tenant.Property(t => t.Languages).HasColumnType("text[]").HasDefaultValueSql("'{en}'::text[]");
             tenant.Property(t => t.DefaultLanguage).HasColumnType("text").HasDefaultValue(Languages.English);

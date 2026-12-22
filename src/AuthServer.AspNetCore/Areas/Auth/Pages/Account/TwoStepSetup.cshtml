@@ -1,0 +1,46 @@
+@page
+@model TwoStepSetupModel
+@{
+    ViewData["Title"] = PageTexts.Setup_Title;
+}
+
+<section class="card narrow">
+    @if (Model.RecoveryCodes is not null)
+    {
+        <h1>@PageTexts.Codes_Title</h1>
+        <partial name="_RecoveryCodes" model="Model.RecoveryCodes" />
+        <p><a class="button" asp-page="./TwoStep" asp-route-done="@TwoStepModel.SetUp">@PageTexts.Codes_Continue</a></p>
+    }
+    else
+    {
+        <h1>@PageTexts.Setup_Title</h1>
+        @if (Model.Replacing)
+        {
+            <p class="muted">@PageTexts.Setup_ReplaceIntro</p>
+        }
+        <form method="post" class="stacked">
+            <div asp-validation-summary="ModelOnly" class="errors"></div>
+            @* Written by hand: a tag helper would put back the posted values over a new key. *@
+            <input type="hidden" name="SetupKey" value="@Model.SetupKey" />
+            <partial name="_AuthenticatorKey" model="Model.Key" />
+
+            <label for="code">@PageTexts.Setup_NewCode</label>
+            <input id="code" name="Code" autocomplete="off" inputmode="numeric" />
+
+            <input type="email" name="username" value="@Model.Email" autocomplete="username" readonly hidden />
+            <label for="password">@PageTexts.Common_CurrentPassword</label>
+            <input id="password" name="Password" type="password" autocomplete="current-password" />
+            @if (Model.Replacing)
+            {
+                <label for="current-code">@PageTexts.Setup_CurrentCode</label>
+                <input id="current-code" name="CurrentCode" autocomplete="one-time-code" />
+            }
+
+            <p class="muted">@PageTexts.Setup_OthersSignedOut</p>
+            <div class="actions">
+                <button type="submit">@PageTexts.Setup_Submit</button>
+            </div>
+        </form>
+        <p class="muted"><a asp-page="./TwoStep">@PageTexts.Common_BackToAccount</a></p>
+    }
+</section>

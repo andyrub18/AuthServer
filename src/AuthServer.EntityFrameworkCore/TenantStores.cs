@@ -43,7 +43,8 @@ internal sealed class TenantStore(AuthServerDbContext db) : ITenantStore
             .SetProperty(row => row.Languages, tenant.Languages)
             .SetProperty(row => row.DefaultLanguage, tenant.DefaultLanguage)
             .SetProperty(row => row.AccentColor, tenant.AccentColor)
-            .SetProperty(row => row.EmailSenderName, tenant.EmailSenderName), cancellationToken);
+            .SetProperty(row => row.EmailSenderName, tenant.EmailSenderName)
+            .SetProperty(row => row.Mfa, tenant.Mfa), cancellationToken);
 }
 
 internal sealed class TenantLogoStore(AuthServerDbContext db) : ITenantLogoStore

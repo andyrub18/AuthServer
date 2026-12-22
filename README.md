@@ -10,12 +10,13 @@ and logout, plus admin pages for clients, API scopes and users. Users reset a fo
 their own password and email address. Sessions live on the server: users see theirs and can sign out everywhere, and
 administrators can end a user's sessions. Products' back ends manage their users, clients and API scopes through an admin API,
 as service clients, and the operators' service clients manage tenants.
+Users can add an authenticator app, with recovery codes, and a tenant can require one.
 Each tenant keeps an append-only record of sign-ins, failures and changes, which its administrators read.
 Pages and emails speak English, French and Haitian Creole, in each tenant's look, and tenants may write their own emails.
 One server hosts many tenants, each a separate identity provider with its own issuer, users, clients and signing key.
 It runs from a container image, and a seed file can create tenants, clients and users at startup, as test and development
 environments need.
-MFA and external identity providers are next.
+Passkeys and external identity providers are next.
 
 ## Layout
 
@@ -272,7 +273,8 @@ Tokens from one tenant don't validate at an app configured for another, and a cl
 - Scopes: `openid`, `profile`, `email` and `offline_access` (refresh tokens), plus your API scopes.
 - Access tokens are signed JWTs (not encrypted). APIs validate them against the published keys, with the API scope's
   resource as the audience. Any standard JWT library works; no shared secret is needed.
-- ID tokens carry `sid`, the id of the user's session on the server, and `auth_time`, when they signed in.
+- ID tokens carry `sid`, the id of the user's session on the server, `auth_time`, when they signed in, and `amr`, how they
+  signed in (see "Two-step sign-in").
 - Signing out (`/connect/logout` or the account page) ends that session. Refresh tokens are offline access: they keep
   working until they expire, the client revokes them, the user signs out everywhere, their password or email address
   changes, or an administrator ends their sessions or disables them. Each of the last four also revokes the user's tokens.
@@ -290,6 +292,39 @@ Tokens from one tenant don't validate at an app configured for another, and a cl
 - A client's **home URL** (optional) is where emailed links offer to send people back to, after they set their password.
 - Send `ui_locales` (such as `ui_locales=ht fr`) in the authorization request to show the sign-in pages in your app's language.
   The discovery document lists the tenant's languages in `ui_locales_supported`.
+
+## Two-step sign-in
+
+Users can add an authenticator app to their account, and a tenant can require one
+([ADR-0021](docs/adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)).
+
+- **Setting up:** on the account page, **Two-step sign-in**. Any authenticator app that scans a QR code works (TOTP: 6 digits,
+  every 30 seconds). The page also shows the key as text. Setting up asks for the password and a code from the app. The user then
+  gets ten recovery codes, shown once, and their other sessions end.
+- **Signing in:** after the right password, a code from the app, or a recovery code. No session opens before it. The step between
+  lasts 5 minutes, and no browser is remembered: every sign-in asks.
+- **Codes:** a code from the app works once. Wrong codes count toward lockout, as wrong passwords do (5 attempts, then 5
+  minutes). A user's codes are checked one at a time, so codes sent at once each count. After 100 wrong codes from the app in a row, only a recovery code works, until a recovery code is used or an
+  administrator removes the authenticator. Each recovery code works once; case, spaces and the hyphen don't matter. Getting new
+  ones replaces them all.
+- **Asked again:** once a user has an authenticator, changing their password or email address, getting new recovery codes,
+  replacing or removing the authenticator, and an administrator's actions on another administrator in the console ask for a
+  code with the password.
+- **A tenant's requirement:** `mfa`, `optional` (the default) or `required`, on the console's **Tenant** page or with
+  `PATCH /tenant`. While it's `required`, users without an authenticator set one up at their next sign-in, sessions opened without
+  a code end at their next request, the refresh tokens of those sign-ins get `invalid_grant`, and `prompt=none` gets
+  `login_required`. Users can replace their authenticator, not remove it. Back to `optional` ends nothing.
+- **A lost phone and lost recovery codes:** an administrator removes the authenticator, on the console's user page or with
+  `POST /users/{id}/mfa/reset`. That ends the user's sessions and revokes their tokens. They then sign in with their password,
+  and set up a new one if the tenant requires it.
+- **What apps see:** the ID token's `amr`, always a JSON array: `["pwd"]` for a password alone, `["pwd", "otp", "mfa"]` for a code
+  from the app, `["pwd", "mfa"]` for a recovery code. Refreshed ID tokens keep the sign-in's. Access tokens and userinfo don't
+  carry it. `acr` and `acr_values` aren't supported.
+- **At rest:** the key is encrypted with ASP.NET Core Data Protection, for its user and tenant. Recovery codes are hashed, like
+  passwords. Losing the Data Protection key ring loses every authenticator: recovery codes still work, and administrators can
+  remove authenticators.
+
+The QR code is drawn on the server with [Net.Codecrete.QrCodeGenerator](https://github.com/manuelbl/QrCodeGenerator) (MIT).
 
 ## Languages, branding and email templates
 
@@ -378,6 +413,7 @@ A product's back end manages the tenant's users, clients and API scopes through 
 | `PATCH /users/{id}` | Changes `firstName`, `lastName`, `language` or `email` (JSON merge patch: `null` clears a name or the language). Answers the user | manage |
 | `DELETE /users/{id}` | Erases the user. Answers 204 | manage |
 | `POST /users/{id}/disable`, `/enable` | Disabling refuses sign-in, ends sessions, revokes tokens and voids links. Enabling restores sign-in only | manage |
+| `POST /users/{id}/mfa/reset` | Removes the user's authenticator app and recovery codes, which ends their sessions and revokes their tokens. 204, also when they had none | manage |
 | `GET /users/{id}/sessions`, `POST /users/{id}/sessions/end` | Lists the user's sessions; ends them all and revokes the user's tokens | read, manage |
 | `GET /audit-events` | The tenant's audit events, newest first. Optional: `userId`, `action` (an event code), `since` (ISO 8601), `limit` (1 to 200, default 50) and `cursor` (the previous answer's `next`). Answers `{"items": [...], "next": ...}` | `admin.audit.read` |
 | `POST /users/{id}/action-email` | Emails a link. `actions`: `["verify_email", "set_password"]` (an invitation), `["set_password"]` or `["verify_email"]`. `["set_password"]` sends `password_reset`, the one email that may greet by name, without the wait between links users ask for: never send it for an anonymous "forgot password" request, which belongs on AuthServer's own page. Optional: `clientId` and one of its `redirectUri`s (else its home URL) to return to afterwards, and `lifetimeSeconds` (up to 30 days). 204, or 503 `email.not_sent` if the email can't be sent: calling again sends a new link | manage |
@@ -390,8 +426,8 @@ A product's back end manages the tenant's users, clients and API scopes through 
 | `GET /tenants`, `GET /tenants/{id}` | Lists tenants by id (`limit`, `cursor`), reads one | `admin.tenants.manage` |
 | `POST /tenants` | Creates a tenant and invites its first administrator: `slug`, `displayName`, `signUp` (`closed` or `open`), `administrator` (`email`, `firstName`, `lastName`, `language`). Answers 201. If the invitation can't be sent, the answer is a 500 with no problem code, though the tenant and its administrator were created | `admin.tenants.manage` |
 | `PATCH /tenants/{id}` | Changes `displayName`, `signUp` or `status` (`active`, `suspended`) | `admin.tenants.manage` |
-| `GET /tenant` | The caller's tenant: `languages`, `defaultLanguage`, `accentColor`, `emailSenderName` and `hasLogo` | `admin.tenant.manage` |
-| `PATCH /tenant` | Changes `languages` (replaced whole), `defaultLanguage`, `accentColor` (`#RRGGBB`) or `emailSenderName` (at most 64 characters), as a merge patch: `null` clears the color or the sender name. Answers the settings | `admin.tenant.manage` |
+| `GET /tenant` | The caller's tenant: `languages`, `defaultLanguage`, `accentColor`, `emailSenderName`, `hasLogo` and `mfa` | `admin.tenant.manage` |
+| `PATCH /tenant` | Changes `languages` (replaced whole), `defaultLanguage`, `accentColor` (`#RRGGBB`), `emailSenderName` (at most 64 characters) or `mfa` (`optional` or `required`), as a merge patch: `null` clears the color or the sender name. Answers the settings | `admin.tenant.manage` |
 | `PUT /tenant/logo`, `DELETE /tenant/logo` | Sets the logo, the image as the body with its `Content-Type` (`image/png`, `image/jpeg` or `image/webp`, at most 200 KB), or removes it. Answers 204 | `admin.tenant.manage` |
 | `GET /tenant/email-templates` | The tenant's own templates: `message`, `language`, `updatedAt`. Answers `{"items": [...]}` | `admin.tenant.manage` |
 | `GET /tenant/email-templates/{message}/{language}` | The template in effect: `subject`, `body`, and `custom` (whether it's the tenant's own) | `admin.tenant.manage` |
@@ -399,7 +435,7 @@ A product's back end manages the tenant's users, clients and API scopes through 
 | `DELETE /tenant/email-templates/{message}/{language}` | Goes back to AuthServer's template. Answers 204 | `admin.tenant.manage` |
 
 Users have a `status`: `invited` (no password yet: invited, or registered without having used the link), `active` or
-`disabled`. The audit events tell an invitation (`user.created`) from a registration (`user.registered`). Errors are problem details (RFC 9457) with a
+`disabled`, and `mfaEnabled`, whether they have an authenticator app. The audit events tell an invitation (`user.created`) from a registration (`user.registered`). Errors are problem details (RFC 9457) with a
 stable `code`, such as `user.email_taken` (with the existing user's `userId`), `user.not_found`, `validation_failed` or
 `email.not_sent`.
 The API's JSON doesn't depend on the host app's settings, and it refuses unknown members and `null` in lists. Answers are
@@ -430,8 +466,8 @@ never cached (`Cache-Control: no-store`).
 
 Each tenant records what happens to its accounts and settings ([ADR-0006](docs/adr/0006-audit-events.md)): sign-ins and why
 they failed, lockouts, sign-outs, sessions ended, registrations, links issued and used, sign-ins to apps, revocations,
-changes made through the console or the admin API, password and email changes users make themselves, and a password refused
-when the console or the account pages asked for it again. Each event says who acted (a user, a service client, an operator, an
+changes made through the console or the admin API, password and email changes users make themselves, authenticators set up and
+removed, recovery codes made and used, and a password or code refused when the console or the account pages asked for it again. Each event says who acted (a user, a service client, an operator, an
 operators' service client, `anonymous` or `system`), on what, from which IP address, and with which client. Events hold ids and codes, never an email
 address, a name or anything a person typed. The database refuses to change or delete them. Read them in the console's
 **Audit** page or with `GET /audit-events`. They're kept until retention arrives with roadmap step 5 (one year by default).
@@ -540,7 +576,8 @@ Before production:
 - Use Npgsql's own connection pool, or a pooler in session mode. Not a transaction- or statement-mode pooler, and not
   `No Reset On Close=true`: the server sets the tenant on each connection it opens.
 - Back up the Data Protection key ring (`auth.data_protection_keys`) with the database and its certificate. Without them,
-  the tenants' signing keys can't be read and every tenant's requests fail. To start over, delete the rows of
+  the tenants' signing keys can't be read and every tenant's requests fail, and users' authenticator apps stop working: their
+  recovery codes still do. To start over, delete the rows of
   `auth.signing_keys` as a superuser and restart: each tenant gets a new key, and the tokens issued before stop validating.
 
 ## Run it inside another app
@@ -571,7 +608,9 @@ The admin API reads its own JSON, with its own serializer options, and authentic
 server refuses `/t/` requests. The server doesn't configure Data Protection, since that's app-wide; its signing keys need
 the key ring to survive restarts, and to be encrypted in production. If the app uses ASP.NET Core Identity for its own users,
 its security stamp validators and their settings stay its own: the server's check uses `SecurityStampValidatorOptions` named
-`AuthServer.Session`, and signing out of the server never touches Identity's other cookies. `AddAuthServer` registers one
+`AuthServer.Session`, and signing out of the server never touches Identity's other cookies. Two-step sign-in uses its own
+cookie scheme, `AuthServer.TwoFactor`, never Identity's two-factor schemes, and Identity's TOTP provider under its own name,
+`AuthServer.Authenticator`, so a provider the app registers under Identity's default name stays the app's. `AddAuthServer` registers one
 hosted service, which sends the emails of "Forgot your password?" in the background, through the app's `IEmailSender` if it
 registered one first.
 

@@ -43,6 +43,11 @@
 
             <label for="password-invite">Your password</label>
             <input id="password-invite" name="YourPassword" type="password" autocomplete="current-password" />
+            @if (Model.AsksCode)
+            {
+                <label for="code-invite">Code from your authenticator app, or a recovery code</label>
+                <input id="code-invite" name="YourCode" autocomplete="one-time-code" />
+            }
             <span class="hint">Only to invite an administrator: they could act on the other administrators, so it asks for your own
                 password.</span>
 

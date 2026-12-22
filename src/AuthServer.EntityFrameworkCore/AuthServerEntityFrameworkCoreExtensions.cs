@@ -47,6 +47,7 @@ public static class AuthServerEntityFrameworkCoreExtensions
         services.TryAddScoped<IAuditStore, AuditStore>();
         services.TryAddScoped<IActionTokenStore, ActionTokenStore>();
         services.TryAddScoped<IUserErasureStore, UserErasureStore>();
+        services.TryAddScoped<IUserLockStore, UserLockStore>();
         services.AddHostedService<DatabaseRoleCheck>();
 
         return services;

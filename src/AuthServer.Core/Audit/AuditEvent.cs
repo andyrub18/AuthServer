@@ -69,6 +69,18 @@ public static class AuditActions
     public const string UserReauthenticationFailed = "user.reauthentication_failed";
     public const string UserPasswordChanged = "user.password_changed";
     public const string UserEmailChanged = "user.email_changed";
+
+    /// <summary>A code from a new authenticator app was confirmed (ADR-0021). <c>data</c>: <c>replaced</c> (<c>true</c>, <c>false</c>).</summary>
+    public const string UserMfaEnabled = "user.mfa_enabled";
+
+    /// <summary>The user's authenticator app and recovery codes were removed, by the user, an administrator or a client (ADR-0021).</summary>
+    public const string UserMfaRemoved = "user.mfa_removed";
+
+    /// <summary>New recovery codes replaced the user's old ones, apart from a setup (ADR-0021).</summary>
+    public const string UserRecoveryCodesGenerated = "user.recovery_codes_generated";
+
+    /// <summary>A recovery code was accepted, at sign-in or when asked again (ADR-0021). <c>data</c>: <c>remaining</c>.</summary>
+    public const string UserRecoveryCodeUsed = "user.recovery_code_used";
     public const string AuthorizationGranted = "authorization.granted";
     public const string AuthorizationRevoked = "authorization.revoked";
     public const string TokenRevoked = "token.revoked";
@@ -97,7 +109,8 @@ public static class AuditActions
         UserEnabled, UserLinkIssued, UserEmailVerified, UserPasswordSet, AuthorizationGranted, AuthorizationRevoked, TokenRevoked,
         ClientCreated, ClientUpdated, ApiScopeCreated, ApiScopeUpdated, TenantCreated, TenantUpdated, UserUpdated, UserDeleted,
         ClientDeleted, ClientSecretRotated, ApiScopeDeleted, UserReauthenticationFailed, UserPasswordChanged, UserEmailChanged,
-        TenantSettingsChanged, TenantEmailTemplateChanged,
+        TenantSettingsChanged, TenantEmailTemplateChanged, UserMfaEnabled, UserMfaRemoved, UserRecoveryCodesGenerated,
+        UserRecoveryCodeUsed,
     ];
 }
 
@@ -122,6 +135,12 @@ public static class AuditReasons
     /// </summary>
     public const string EmailUnconfirmed = "email_unconfirmed";
     public const string Disabled = "disabled";
+
+    /// <summary>A wrong code from an authenticator app or a wrong recovery code, or a code already accepted (ADR-0021).</summary>
+    public const string WrongCode = "wrong_code";
+
+    /// <summary>A code from an authenticator app, refused after 100 wrong ones in a row (ADR-0021).</summary>
+    public const string CodesBlocked = "codes_blocked";
 }
 
 public static class AuditActorTypes

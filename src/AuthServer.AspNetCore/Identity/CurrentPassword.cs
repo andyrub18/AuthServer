@@ -1,48 +1,113 @@
 using AuthServer.Core.Audit;
 using AuthServer.Core.Users;
-using IdentitySignInResult = Microsoft.AspNetCore.Identity.SignInResult;
 
 namespace AuthServer.AspNetCore.Identity;
 
+/// <summary>How asking for the password again went.</summary>
+internal enum ReauthenticationOutcome
+{
+    Accepted,
+    WrongPassword,
+
+    /// <summary>The user has an authenticator app, and no code came with the password. Nothing was checked or counted.</summary>
+    MissingCode,
+
+    WrongCode,
+
+    /// <summary>Too many wrong codes from the authenticator in a row: a recovery code still works (ADR-0021).</summary>
+    CodesBlocked,
+
+    LockedOut,
+}
+
+/// <param name="WithCode">The user has an authenticator app, so a code was asked with the password.</param>
+internal sealed record Reauthentication(ReauthenticationOutcome Outcome, bool WithCode)
+{
+    public bool Succeeded => Outcome == ReauthenticationOutcome.Accepted;
+
+    /// <summary>
+    /// The refusal in the page's language, for the user pages. A wrong password and a wrong code get one answer, so a stolen session
+    /// can't tell which was wrong.
+    /// </summary>
+    public string Message => Outcome switch
+    {
+        ReauthenticationOutcome.MissingCode => Resources.PageTexts.Common_CodeMissing,
+        ReauthenticationOutcome.CodesBlocked => Resources.PageTexts.Common_CodesBlocked,
+        ReauthenticationOutcome.LockedOut => Resources.PageTexts.Common_LockedOut,
+        _ when WithCode => Resources.PageTexts.Common_WrongPasswordOrCode,
+        _ => Resources.PageTexts.Common_WrongCurrentPassword,
+    };
+}
+
 /// <summary>
 /// A signed-in user's own password, asked again before an action: on another administrator in the console (ADR-0011, ADR-0012),
-/// or on one's own account (ADR-0014). A stolen session alone can't do these actions.
+/// or on one's own account (ADR-0014). With an authenticator app, a code from it or a recovery code comes with it (ADR-0021): a
+/// stolen session alone can't do these actions, nor a password a browser fills in on a computer left unlocked.
 /// </summary>
 internal static class CurrentPassword
 {
-    /// <summary>The answer when the account is locked, as the sign-in page gives it.</summary>
-    internal const string LockedOut = "Too many failed attempts. Try again in a few minutes.";
-
     /// <summary>
     /// Checks the password with Identity, which opens no session, refuses a disabled or locked account, and counts a wrong password
-    /// toward lockout. A refusal records <c>user.reauthentication_failed</c> with <paramref name="action"/>, and the other
-    /// administrator as <c>target</c> when there's one; and <c>user.locked_out</c> when it locks the account. The password is never
-    /// kept.
+    /// toward lockout; then, if the user has an authenticator app, <paramref name="code"/>, by the second step's rules
+    /// (<see cref="AuthenticatorService.CheckAsync"/>). A missing code is refused before anything is checked. A refusal records
+    /// <c>user.reauthentication_failed</c> with <paramref name="action"/>, and the other administrator as <c>target</c> when there's
+    /// one; and <c>user.locked_out</c> when it locks the account. Neither the password nor the code is kept.
     /// </summary>
-    public static async Task<IdentitySignInResult> CheckAsync(
-        AuthServerSignInManager signInManager, AuditService audit, User user, string? password, string action, Guid? target)
+    public static async Task<Reauthentication> CheckAsync(
+        AuthServerSignInManager signInManager, AuthenticatorService authenticators, AuditService audit, User user, string? password,
+        string? code, string action, Guid? target)
     {
         ArgumentNullException.ThrowIfNull(user);
 
+        var withCode = user.TwoFactorEnabled;
+        if (withCode && string.IsNullOrWhiteSpace(code))
+            return new Reauthentication(ReauthenticationOutcome.MissingCode, withCode);
+
         var wasLockedOut = await signInManager.UserManager.IsLockedOutAsync(user);
         var result = await signInManager.CheckPasswordSignInAsync(user, password ?? string.Empty, lockoutOnFailure: true);
-        if (result.Succeeded)
-            return result;
-
-        // Sign-in failures' reasons (ADR-0006), which also make the event's outcome a failure.
-        var reason = result switch
+        if (!result.Succeeded)
         {
-            { IsNotAllowed: true } => user.DisabledAt is null ? AuditReasons.EmailUnconfirmed : AuditReasons.Disabled,
-            { IsLockedOut: true } when wasLockedOut => AuditReasons.LockedOut,
-            _ => AuditReasons.WrongPassword,
+            // Sign-in failures' reasons (ADR-0006), which also make the event's outcome a failure.
+            var reason = result switch
+            {
+                { IsNotAllowed: true } => user.DisabledAt is null ? AuditReasons.EmailUnconfirmed : AuditReasons.Disabled,
+                { IsLockedOut: true } when wasLockedOut => AuditReasons.LockedOut,
+                _ => AuditReasons.WrongPassword,
+            };
+            await RecordAsync(audit, user, reason, action, target, lockedNow: result.IsLockedOut && !wasLockedOut);
+            return new Reauthentication(result.IsLockedOut ? ReauthenticationOutcome.LockedOut : ReauthenticationOutcome.WrongPassword, withCode);
+        }
+
+        if (!withCode)
+            return new Reauthentication(ReauthenticationOutcome.Accepted, withCode);
+
+        var check = await authenticators.CheckAsync(user, code);
+        if (check.Succeeded)
+            return new Reauthentication(ReauthenticationOutcome.Accepted, withCode);
+
+        var codeReason = check.Outcome switch
+        {
+            CodeOutcome.Blocked => AuditReasons.CodesBlocked,
+            CodeOutcome.LockedOut when !check.LockedNow => AuditReasons.LockedOut,
+            _ => AuditReasons.WrongCode,
         };
+        await RecordAsync(audit, user, codeReason, action, target, check.LockedNow);
+        return new Reauthentication(check.Outcome switch
+        {
+            CodeOutcome.Blocked => ReauthenticationOutcome.CodesBlocked,
+            CodeOutcome.LockedOut => ReauthenticationOutcome.LockedOut,
+            _ => ReauthenticationOutcome.WrongCode,
+        }, withCode);
+    }
+
+    private static async Task RecordAsync(AuditService audit, User user, string reason, string action, Guid? target, bool lockedNow)
+    {
         var subject = AuditSubject.User(user.Id);
         var data = new Dictionary<string, string> { ["action"] = action };
         if (target is { } id)
             data["target"] = id.ToString();
         await audit.RecordAsync(new AuditRecord(AuditActions.UserReauthenticationFailed, subject, reason, Data: data));
-        if (result.IsLockedOut && !wasLockedOut)
+        if (lockedNow)
             await audit.RecordAsync(new AuditRecord(AuditActions.UserLockedOut, subject));
-        return result;
     }
 }

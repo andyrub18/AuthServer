@@ -2,6 +2,7 @@ using System.Security.Claims;
 using AuthServer.AspNetCore.Protocol;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Sessions;
+using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
@@ -17,10 +18,23 @@ namespace AuthServer.AspNetCore.Identity;
 /// Identity's sign-in manager, signing users into the server's own cookie scheme instead of Identity's default one,
 /// with a server-side session behind each cookie (ADR-0002).
 /// </summary>
+/// <remarks>
+/// A second factor (ADR-0021): when the user has an authenticator app, or the tenant requires one, the right password opens no
+/// session. It signs in <see cref="AuthServerDefaults.TwoFactorScheme"/> instead, which only the second step reads, and which
+/// holds the user, the tenant, the security stamp and "keep me signed in" for 5 minutes. Identity's own two-factor schemes belong
+/// to a host app if they exist: every method of Identity's that reads or writes them is overridden here.
+/// </remarks>
 public sealed class AuthServerSignInManager : SignInManager<User>
 {
+    /// <summary>How long the step between the password and the second factor lasts (ADR-0021).</summary>
+    public static readonly TimeSpan TwoFactorLifetime = TimeSpan.FromMinutes(5);
+
+    private const string PersistentClaim = "authserver_persistent";
+
     private readonly SessionService _sessions;
     private readonly AuditService _audit;
+    private readonly AuthenticatorService _authenticators;
+    private readonly ITenantContext _tenantContext;
 
     public AuthServerSignInManager(
         UserManager<User> userManager,
@@ -31,12 +45,16 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         IAuthenticationSchemeProvider schemes,
         IUserConfirmation<User> confirmation,
         SessionService sessions,
-        AuditService audit)
+        AuditService audit,
+        AuthenticatorService authenticators,
+        ITenantContext tenantContext)
         : base(userManager, contextAccessor, claimsFactory, optionsAccessor, logger, schemes, confirmation)
     {
         AuthenticationScheme = AuthServerDefaults.AuthenticationScheme;
         _sessions = sessions;
         _audit = audit;
+        _authenticators = authenticators;
+        _tenantContext = tenantContext;
     }
 
     /// <summary>
@@ -115,6 +133,177 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         return IdentitySignInResult.Failed;
     }
 
+    /// <summary>Whether signing in needs a second factor: the user has an authenticator app, or the tenant requires one (ADR-0021).</summary>
+    public bool NeedsSecondFactor(User user)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        return user.TwoFactorEnabled || _tenantContext.Current?.RequiresMfa == true;
+    }
+
+    /// <summary>
+    /// After the right password: a session, or the step to the second factor. Never Identity's two-factor cookie, which is a host
+    /// app's if it exists, and never a remembered browser. Nothing skips the second step: Identity's callers that would (passkeys,
+    /// external sign-in) are refused until their own ADRs.
+    /// </summary>
+    protected override async Task<IdentitySignInResult> SignInOrTwoFactorAsync(
+        User user, bool isPersistent, string? loginProvider = null, bool bypassTwoFactor = false)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        if (loginProvider is not null)
+            throw new NotSupportedException("AuthServer has no external sign-in yet.");
+        if (bypassTwoFactor)
+            throw new NotSupportedException("Every sign-in asks for the second factor its user or tenant needs (ADR-0021).");
+
+        if (NeedsSecondFactor(user))
+        {
+            var identity = new ClaimsIdentity(AuthServerDefaults.TwoFactorScheme);
+            identity.AddClaim(new Claim(Claims.Subject, user.Id.ToString()));
+            identity.AddClaim(new Claim(AuthServerClaims.TenantId, user.TenantId.ToString()));
+            identity.AddClaim(new Claim(Options.ClaimsIdentity.SecurityStampClaimType, await UserManager.GetSecurityStampAsync(user)));
+            identity.AddClaim(new Claim(PersistentClaim, isPersistent ? "true" : "false"));
+            await Context.SignInAsync(AuthServerDefaults.TwoFactorScheme, new ClaimsPrincipal(identity),
+                new AuthenticationProperties { IsPersistent = false, AllowRefresh = false });
+            return IdentitySignInResult.TwoFactorRequired;
+        }
+
+        await SignInWithClaimsAsync(user, isPersistent, AuthenticationMethods.ClaimsFor([AuthenticationMethods.Password]));
+        return IdentitySignInResult.Success;
+    }
+
+    /// <summary>
+    /// The user between their password and their second factor, if this browser holds that step in this tenant, it hasn't expired,
+    /// their security stamp hasn't changed since, and they may still sign in.
+    /// </summary>
+    public async Task<TwoFactorUser?> GetTwoFactorUserAsync()
+    {
+        var result = await Context.AuthenticateAsync(AuthServerDefaults.TwoFactorScheme);
+        if (result.Principal is not { } principal
+            || _tenantContext.Current is not { } tenant
+            || principal.FindFirst(AuthServerClaims.TenantId)?.Value != tenant.Id.ToString()
+            || !Guid.TryParse(principal.FindFirst(Claims.Subject)?.Value, out var userId)
+            || await UserManager.FindByIdAsync(userId.ToString()) is not { } user
+            || principal.FindFirst(Options.ClaimsIdentity.SecurityStampClaimType)?.Value != await UserManager.GetSecurityStampAsync(user)
+            || !await CanSignInAsync(user))
+            return null;
+
+        return new TwoFactorUser(user, principal.FindFirst(PersistentClaim)?.Value == "true");
+    }
+
+    /// <summary>
+    /// The second step: a code from the user's authenticator app or a recovery code (<see cref="AuthenticatorService.CheckAsync"/>).
+    /// Accepted, it opens the session, with <c>amr</c> <c>pwd otp mfa</c> or <c>pwd mfa</c>. Refused, it records
+    /// <c>user.sign_in_failed</c> (<c>wrong_code</c>, <c>codes_blocked</c>, <c>locked_out</c>), and <c>user.locked_out</c> for the
+    /// code that locks the account.
+    /// </summary>
+    public async Task<SecondStep> SignInWithCodeAsync(string? code)
+    {
+        if (await GetTwoFactorUserAsync() is not { } pending)
+            return SecondStep.Expired;
+        var user = pending.User;
+        if (!user.TwoFactorEnabled)
+            return SecondStep.NeedsSetup;
+
+        var check = await _authenticators.CheckAsync(user, code);
+        if (check.Succeeded)
+        {
+            await Context.SignOutAsync(AuthServerDefaults.TwoFactorScheme);
+            var methods = check.Method == AuthenticatorService.OneTimePassword
+                ? AuthenticationMethods.PasswordAndCode
+                : AuthenticationMethods.PasswordAndRecoveryCode;
+            await SignInWithClaimsAsync(user, pending.IsPersistent, AuthenticationMethods.ClaimsFor(methods));
+            return SecondStep.Succeeded;
+        }
+
+        var reason = check.Outcome switch
+        {
+            CodeOutcome.Blocked => AuditReasons.CodesBlocked,
+            CodeOutcome.LockedOut when !check.LockedNow => AuditReasons.LockedOut,
+            _ => AuditReasons.WrongCode,
+        };
+        var subject = AuditSubject.User(user.Id);
+        await _audit.RecordAsync(new AuditRecord(AuditActions.UserSignInFailed, subject, reason, Actor: AuditActor.Anonymous));
+        if (check.LockedNow)
+            await _audit.RecordAsync(new AuditRecord(AuditActions.UserLockedOut, subject, Actor: AuditActor.Anonymous));
+
+        return check.Outcome switch
+        {
+            CodeOutcome.Blocked => SecondStep.Blocked,
+            CodeOutcome.LockedOut => SecondStep.LockedOut,
+            _ => SecondStep.Wrong,
+        };
+    }
+
+    /// <summary>
+    /// Setting up an authenticator app at sign-in, in a tenant that requires one, for a user who has none: a code from the new
+    /// <paramref name="key"/> stores it (<see cref="AuthenticatorService.EnableAsync"/>) and opens the session, with <c>amr</c>
+    /// <c>pwd otp mfa</c>. The recovery codes come back, to be shown once. A key set up since the password step, in another
+    /// browser, is never replaced from here: the user types a code from it.
+    /// </summary>
+    public async Task<(SecondStep Outcome, IReadOnlyList<string> RecoveryCodes)> SetUpAndSignInAsync(string key, string? code)
+    {
+        if (await GetTwoFactorUserAsync() is not { } pending || _tenantContext.Current?.RequiresMfa != true)
+            return (SecondStep.Expired, []);
+        var user = pending.User;
+        if (user.TwoFactorEnabled)
+            return (SecondStep.AlreadySetUp, []);
+        if (await UserManager.IsLockedOutAsync(user))
+            return (SecondStep.LockedOut, []);
+
+        // Checked again under the user's lock: a setup in another browser may have just finished.
+        var enabled = await _authenticators.EnableAsync(user, key, code, keptSessionId: null, replace: false);
+        if (!enabled.Succeeded)
+            return (user.TwoFactorEnabled ? SecondStep.AlreadySetUp : SecondStep.Wrong, []);
+
+        await Context.SignOutAsync(AuthServerDefaults.TwoFactorScheme);
+        await SignInWithClaimsAsync(user, pending.IsPersistent, AuthenticationMethods.ClaimsFor(AuthenticationMethods.PasswordAndCode));
+        return (SecondStep.Succeeded, enabled.Value!);
+    }
+
+    public override async Task<User?> GetTwoFactorAuthenticationUserAsync() => (await GetTwoFactorUserAsync())?.User;
+
+    public override async Task<IdentitySignInResult> TwoFactorAuthenticatorSignInAsync(string code, bool isPersistent, bool rememberClient) =>
+        AuthenticatorService.IsAuthenticatorCode(code, out _) ? ToIdentityResult(await SignInWithCodeAsync(code)) : IdentitySignInResult.Failed;
+
+    public override async Task<IdentitySignInResult> TwoFactorRecoveryCodeSignInAsync(string recoveryCode) =>
+        AuthenticatorService.IsAuthenticatorCode(recoveryCode, out _) ? IdentitySignInResult.Failed : ToIdentityResult(await SignInWithCodeAsync(recoveryCode));
+
+    public override Task<IdentitySignInResult> TwoFactorSignInAsync(string provider, string code, bool isPersistent, bool rememberClient) =>
+        provider == AuthenticatorService.TokenProvider
+            ? TwoFactorAuthenticatorSignInAsync(code, isPersistent, rememberClient)
+            : throw new NotSupportedException("AuthServer's second factor is an authenticator app or a recovery code.");
+
+    /// <summary>No browser is remembered: every sign-in asks for the second factor (ADR-0021).</summary>
+    public override Task<bool> IsTwoFactorClientRememberedAsync(User user) => Task.FromResult(false);
+
+    public override Task RememberTwoFactorClientAsync(User user) =>
+        throw new NotSupportedException("AuthServer remembers no browser for the second factor (ADR-0021).");
+
+    public override Task ForgetTwoFactorClientAsync() => Task.CompletedTask;
+
+    /// <summary>Two-factor is on when the user turned it on, even if the key can't be read: then only recovery codes work.</summary>
+    public override Task<bool> IsTwoFactorEnabledAsync(User user) => Task.FromResult(user.TwoFactorEnabled);
+
+    // Passkeys come with their own ADR. Identity's keep their state in its two-factor scheme, a host app's if it exists, and its
+    // passkey sign-in skips the second step.
+    public override Task<string> MakePasskeyCreationOptionsAsync(PasskeyUserEntity userEntity) => throw NoPasskeys();
+
+    public override Task<string> MakePasskeyRequestOptionsAsync(User? user) => throw NoPasskeys();
+
+    public override Task<PasskeyAttestationResult> PerformPasskeyAttestationAsync(string credentialJson) => throw NoPasskeys();
+
+    public override Task<PasskeyAssertionResult<User>> PerformPasskeyAssertionAsync(string credentialJson) => throw NoPasskeys();
+
+    public override Task<IdentitySignInResult> PasskeySignInAsync(string credentialJson) => throw NoPasskeys();
+
+    private static NotSupportedException NoPasskeys() => new("AuthServer has no passkeys yet.");
+
+    private static IdentitySignInResult ToIdentityResult(SecondStep outcome) => outcome switch
+    {
+        SecondStep.Succeeded => IdentitySignInResult.Success,
+        SecondStep.LockedOut => IdentitySignInResult.LockedOut,
+        _ => IdentitySignInResult.Failed,
+    };
+
     /// <summary>Whether the user may sign in now: not disabled, email confirmed and not locked out.</summary>
     public async Task<bool> IsAllowedAsync(User user) =>
         await CanSignInAsync(user) && !await UserManager.IsLockedOutAsync(user);
@@ -178,11 +367,14 @@ public sealed class AuthServerSignInManager : SignInManager<User>
     }
 
     /// <summary>
-    /// Ends the browser's session on the server, so a copy of its cookie stops working too, then deletes the cookie. Only the server's
-    /// own: Identity's would also sign out of its external and two-factor schemes, which belong to the host app if they exist.
+    /// Ends the browser's session on the server, so a copy of its cookie stops working too, then deletes the cookie, and the step to
+    /// a second factor if there's one. Only the server's own: Identity's would also sign out of its external and two-factor schemes,
+    /// which belong to the host app if they exist.
     /// </summary>
     public override async Task SignOutAsync()
     {
+        await Context.SignOutAsync(AuthServerDefaults.TwoFactorScheme);
+
         if (await EndCurrentSessionAsync() is { } ended)
         {
             var userId = UserManager.GetUserId(ended.Principal);
@@ -208,4 +400,32 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         await _sessions.EndAsync(sessionId, Context.RequestAborted);
         return (sessionId, principal);
     }
+}
+
+/// <summary>The user between their password and their second factor (ADR-0021).</summary>
+/// <param name="IsPersistent">"Keep me signed in" was ticked with the password.</param>
+public sealed record TwoFactorUser(User User, bool IsPersistent);
+
+/// <summary>How the second step of a sign-in went (ADR-0021).</summary>
+public enum SecondStep
+{
+    /// <summary>The session is open.</summary>
+    Succeeded,
+
+    /// <summary>A wrong or reused code, or not a code: one answer for all.</summary>
+    Wrong,
+
+    /// <summary>Too many wrong codes from the authenticator in a row: a recovery code still works.</summary>
+    Blocked,
+
+    LockedOut,
+
+    /// <summary>No step to a second factor in this browser, or it expired or no longer holds: sign in again.</summary>
+    Expired,
+
+    /// <summary>The user has no authenticator app yet, and the tenant requires one: set one up.</summary>
+    NeedsSetup,
+
+    /// <summary>The user already has an authenticator app: type a code from it.</summary>
+    AlreadySetUp,
 }
