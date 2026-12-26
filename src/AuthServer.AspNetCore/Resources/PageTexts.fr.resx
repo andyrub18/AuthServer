@@ -73,7 +73,7 @@
     <value>Utilisez au moins {0} caractères.</value>
   </data>
   <data name="Password_TooCommon" xml:space="preserve">
-    <value>Ce mot de passe est trop courant : beaucoup de gens l'utilisent. Choisissez-en un plus difficile à deviner.</value>
+    <value>Ce mot de passe est trop courant, ou c'est un mot courant entouré de chiffres ou de symboles. Quelques mots sans rapport entre eux sont plus difficiles à deviner.</value>
   </data>
   <data name="Password_OwnWords" xml:space="preserve">
     <value>Votre nom, votre adresse e-mail ou le nom de votre organisation ne sont pas des mots de passe. Choisissez-en un plus difficile à deviner.</value>

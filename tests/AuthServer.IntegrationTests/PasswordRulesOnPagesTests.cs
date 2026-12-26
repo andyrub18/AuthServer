@@ -8,7 +8,7 @@ using Npgsql;
 namespace AuthServer.IntegrationTests;
 
 /// <summary>
-/// ADR-0024 where a password is set: both pages say why they refuse one, in the page's language; the tenant's length is its own; the
+/// ADR-0024 and ADR-0025 where a password is set: both pages say why they refuse one, in the page's language; the tenant's length is its own; the
 /// bootstrap administrator follows the same rules. (Each rule: the unit tests. Seed files: <see cref="SeedingTests"/>.)
 /// </summary>
 public sealed class PasswordRulesOnPagesTests(AuthServerFactory factory)
@@ -17,13 +17,13 @@ public sealed class PasswordRulesOnPagesTests(AuthServerFactory factory)
 
     [Theory]
     [InlineData("en", "At least 15 characters. A few unrelated words together are easy to remember and hard to guess.",
-        "Use at least 15 characters.", "This password is too common", "Your name, your email address or your organization's name isn't a password.",
+        "Use at least 15 characters.", "This password is too common, or a common word with digits or symbols around it.", "Your name, your email address or your organization's name isn't a password.",
         "Fill in this field.")]
     [InlineData("fr", "Au moins 15 caractères. Quelques mots sans rapport entre eux sont faciles à retenir et difficiles à deviner.",
-        "Utilisez au moins 15 caractères.", "Ce mot de passe est trop courant", "Votre nom, votre adresse e-mail ou le nom de votre organisation ne sont pas des mots de passe.",
+        "Utilisez au moins 15 caractères.", "Ce mot de passe est trop courant, ou c'est un mot courant entouré de chiffres ou de symboles.", "Votre nom, votre adresse e-mail ou le nom de votre organisation ne sont pas des mots de passe.",
         "Remplissez ce champ.")]
     [InlineData("ht", "Omwen 15 karaktè. Kèk mo ki pa gen rapò youn ak lòt fasil pou sonje epi difisil pou devine.",
-        "Sèvi ak omwen 15 karaktè.", "Modpas sa a twò komen", "Non ou, adrès imèl ou oswa non òganizasyon ou pa yon modpas.",
+        "Sèvi ak omwen 15 karaktè.", "Modpas sa a twò komen, oswa se yon mo komen ak chif oswa senbòl alantou li.", "Non ou, adrès imèl ou oswa non òganizasyon ou pa yon modpas.",
         "Ranpli espas sa a.")]
     public async Task Both_pages_that_set_a_password_say_why_they_refuse_one(
         string language, string hint, string tooShort, string tooCommon, string ownWords, string empty)
@@ -38,7 +38,7 @@ public sealed class PasswordRulesOnPagesTests(AuthServerFactory factory)
         // MVC reads a field of only spaces as an empty one.
         foreach (var (password, expected) in new[]
                  {
-                     ("lamp by river!", tooShort), ("Password1234567!", tooCommon), ("wideline.belizaire!", ownWords),
+                     ("lamp by river!", tooShort), ("Password1234567!", tooCommon), ("Dragon123456789!", tooCommon), ("wideline.belizaire!", ownWords),
                      ("Test tenant 2026", ownWords), (new string(' ', 20), empty),
                  })
         {

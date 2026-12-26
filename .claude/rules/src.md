@@ -87,7 +87,8 @@ AuthServer can share a process, a DI container and a database with an app that h
   and count the failure in `IUserLockStore.RunLockedAsync`, on the user as read again. Never hash a password while holding the
   row (slow, open to anyone, and waiting keeps a database connection), never count outside it, and tell the attempt that locked
   the account with `LockedTheAccount(result)`, never by reading the lockout beforehand.
-- **Passwords** ([ADR-0024](../../docs/adr/0024-password-policy.md)): `PasswordRules` is the one place with rules for a new password
+- **Passwords** ([ADR-0024](../../docs/adr/0024-password-policy.md), amended by
+  [ADR-0025](../../docs/adr/0025-short-common-words-and-the-password-check.md)): `PasswordRules` is the one place with rules for a new password
   (the tenant's `PasswordMinLength`, the list in `CommonPasswords`, the user's and the tenant's own words). It is registered as an
   `IPasswordValidator<User>`, so every path that sets a password runs `UserManager.PasswordValidators`; one that hashes a password
   itself runs them first. Give it a `User` with their names and address, in a scope of their tenant, or it can't see their own words.

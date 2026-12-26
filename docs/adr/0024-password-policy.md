@@ -1,6 +1,6 @@
 # ADR-0024: Passwords: length, a list of common ones, and at most 100 failures in a row
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [ADR-0025](0025-short-common-words-and-the-password-check.md)
 - **Date:** 2026-12-26
 - **Deciders:** Project owner
 - **Related:** amends [ADR-0023](0023-rate-limits-and-one-answer-for-refused-sign-ins.md) (the sign-in page's text; answers its

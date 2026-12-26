@@ -1,7 +1,9 @@
 # The list of common passwords
 
 `list.txt.br` holds the passwords that AuthServer refuses because many people use them
-([ADR-0024](../../../../docs/adr/0024-password-policy.md)): one per line, NFC, lower case, compressed with Brotli.
+([ADR-0024](../../../../docs/adr/0024-password-policy.md)), and the words of 4 to 7 characters that people put digits around
+([ADR-0025](../../../../docs/adr/0025-short-common-words-and-the-password-check.md)): one per line, NFC, lower case, compressed with
+Brotli.
 `tools/build-common-passwords.cs` builds it, from these lists as [SecLists](https://github.com/danielmiessler/SecLists) carries them:
 
 | List | License |

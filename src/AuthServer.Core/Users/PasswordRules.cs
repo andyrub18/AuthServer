@@ -60,7 +60,7 @@ public sealed class PasswordRules(ITenantContext tenantContext) : IPasswordValid
         var typed = text.ToLowerInvariant();
         var word = PasswordText.WithoutEnds(typed);
         if (CommonPasswords.Contains(typed) || CommonPasswords.Contains(word))
-            errors.Add(Error(TooCommon, "This password is too common."));
+            errors.Add(Error(TooCommon, "This password is too common, or a common word with digits or symbols around it."));
         if (IsOwnWord(typed, user, tenant))
             errors.Add(Error(OwnWords, "The user's name, their email address or the organization's name isn't a password."));
         return errors;

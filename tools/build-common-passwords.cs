@@ -1,18 +1,21 @@
-// Builds AuthServer's list of common passwords (ADR-0024), from the repository's root:
+// Builds AuthServer's list of common passwords (ADR-0024, ADR-0025), from the repository's root:
 //
 //   dotnet run tools/build-common-passwords.cs
 //
 // It downloads two lists from one commit of SecLists, checks them, and writes src/AuthServer.Core/Users/CommonPasswords/list.txt.br.
 // To take newer lists: change the commit and the two hashes, run it, and see what changed. The licenses are next to the file it writes.
+using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 
 const string commit = "7b31b9561a0865b7a6c815c095e98d9db70c274e";
 const string output = "src/AuthServer.Core/Users/CommonPasswords/list.txt.br";
-const int shortest = 8;         // A tenant's lowest minimum length. A shorter word with digits around it isn't found (vision, ADR-0024's follow-ups).
+const int shortest = 8;         // A tenant's lowest minimum length.
 const int mostUsed = 100_000;   // Of each list's passwords of that length, the most used first.
 const int rare = 12;            // From this length on, all of them: few are common at all.
+const int shortestWord = 4;     // A shorter word is too common in good passwords to mean anything.
+const int mostUsedWords = 10_000; // Of each list's words from that length to the shortest password's: what people put digits around.
 
 (string Path, string Sha256)[] sources =
 [
@@ -33,15 +36,23 @@ foreach (var (path, sha256) in sources)
 
     using var reader = new StreamReader(new MemoryStream(bytes), Encoding.UTF8);
     var taken = 0;
-    while (await reader.ReadLineAsync() is { } password)
+    var words = new HashSet<string>(StringComparer.Ordinal);
+    while (await reader.ReadLineAsync() is { } line)
     {
-        var length = password.EnumerateRunes().Count();
-        if (length < shortest || (taken++ >= mostUsed && length < rare))
-            continue;
-
         // As PasswordRules compares: NFC, then lower case.
-        list.Add(Normalize(password).ToLowerInvariant());
+        var password = Normalize(line).ToLowerInvariant();
+
+        // The word inside every entry, so "dragon123" counts for "dragon".
+        var word = WithoutEnds(password);
+        if (words.Count < mostUsedWords && Length(word) is >= shortestWord and < shortest)
+            words.Add(word);
+
+        var length = Length(line);
+        if (length >= shortest && (taken++ < mostUsed || length >= rare))
+            list.Add(password);
     }
+
+    list.UnionWith(words);
 }
 
 using var compressed = new MemoryStream();
@@ -49,6 +60,30 @@ using (var brotli = new BrotliStream(compressed, CompressionLevel.SmallestSize, 
     brotli.Write(Encoding.UTF8.GetBytes(string.Join('\n', list)));
 File.WriteAllBytes(output, compressed.ToArray());
 Console.WriteLine($"{output}: {list.Count:N0} passwords, {compressed.Length:N0} bytes.");
+
+static int Length(string text) => text.EnumerateRunes().Count();
+
+// As Core's PasswordText.WithoutEnds, which a unit test holds every word of the list to: from the first letter to the last, with that
+// one's marks.
+static string WithoutEnds(string text)
+{
+    int start = -1, end = 0, at = 0;
+    var afterLetter = false;
+    foreach (var rune in text.EnumerateRunes())
+    {
+        var isLetter = Rune.IsLetter(rune);
+        if (isLetter && start < 0)
+            start = at;
+
+        at += rune.Utf16SequenceLength;
+        afterLetter = isLetter || (afterLetter && Rune.GetUnicodeCategory(rune) is
+            UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark);
+        if (afterLetter)
+            end = at;
+    }
+
+    return start < 0 ? string.Empty : text[start..end];
+}
 
 static string Normalize(string password)
 {

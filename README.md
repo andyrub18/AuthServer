@@ -312,13 +312,14 @@ Tokens from one tenant don't validate at an app configured for another, and a cl
 ## Passwords
 
 A new password follows the same rules wherever it is set: an emailed link, the change of password page, a seed file and the
-bootstrap administrator ([ADR-0024](docs/adr/0024-password-policy.md)).
+bootstrap administrator ([ADR-0024](docs/adr/0024-password-policy.md), amended by
+[ADR-0025](docs/adr/0025-short-common-words-and-the-password-check.md)).
 
 - **Length:** at least 15 characters. A tenant can choose from 8 to 64: `passwordMinLength`, on the console's **Tenant** page or
   with `PATCH /tenant`. Keep 15 unless the tenant also requires two-step sign-in: a password that stands alone needs the length.
-- **Not a common one:** AuthServer has a list of about 214,000 passwords that many people use, and asks no outside service.
-  Digits, symbols and spaces around a common word of 8 letters or more don't hide it: `Password1234567!` is refused. The list
-  has no shorter words, so `Dragon` with enough digits after it passes.
+- **Not a common one:** AuthServer has a list of about 227,000 passwords and words that many people use, and asks no outside
+  service. Digits, symbols and spaces around a common word of 4 letters or more don't hide it: `Dragon123456789!` is refused. The
+  words are mostly English. Inside a longer phrase, a common word is fine.
 - **Not your own words:** the user's email address or names, or the tenant's name or slug, alone or with digits and symbols around.
   One made only of digits is refused only alone or with symbols around: a longer number may hold it by chance.
 - **Nothing else:** no capital letters or digits to add, no expiry, no history. A few unrelated words make a good password.

@@ -73,7 +73,7 @@
     <value>Sèvi ak omwen {0} karaktè.</value>
   </data>
   <data name="Password_TooCommon" xml:space="preserve">
-    <value>Modpas sa a twò komen: anpil moun sèvi ak li. Chwazi youn ki pi difisil pou devine.</value>
+    <value>Modpas sa a twò komen, oswa se yon mo komen ak chif oswa senbòl alantou li. Kèk mo ki pa gen rapò youn ak lòt pi difisil pou devine.</value>
   </data>
   <data name="Password_OwnWords" xml:space="preserve">
     <value>Non ou, adrès imèl ou oswa non òganizasyon ou pa yon modpas. Chwazi youn ki pi difisil pou devine.</value>

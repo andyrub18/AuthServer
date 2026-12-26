@@ -75,7 +75,7 @@
     <value>Use at least {0} characters.</value>
   </data>
   <data name="Password_TooCommon" xml:space="preserve">
-    <value>This password is too common: many people use it. Choose one that is harder to guess.</value>
+    <value>This password is too common, or a common word with digits or symbols around it. A few unrelated words are harder to guess.</value>
   </data>
   <data name="Password_OwnWords" xml:space="preserve">
     <value>Your name, your email address or your organization's name isn't a password. Choose one that is harder to guess.</value>
