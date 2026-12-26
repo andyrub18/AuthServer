@@ -1,6 +1,6 @@
 # ADR-0021: Authenticator apps, recovery codes and a tenant's requirement
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [ADR-0022](0022-one-attempt-counted-at-a-time.md)
 - **Date:** 2026-12-19
 - **Deciders:** Project owner
 - **Related:** [ADR-0001](0001-tenancy-model.md) (tenant-owned tables, keys protected with Data Protection),
