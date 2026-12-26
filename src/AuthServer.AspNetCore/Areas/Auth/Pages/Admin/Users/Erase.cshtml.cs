@@ -13,11 +13,19 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Users;
 /// password (ADR-0011).
 /// </summary>
 public sealed class EraseModel(
-    UserAdminService users, UserManager<User> userManager, AuthServerSignInManager signInManager, AuditService audit) : PageModel
+    UserAdminService users, UserManager<User> userManager, AuthServerSignInManager signInManager, AuthenticatorService authenticators,
+    AuditService audit) : PageModel
 {
     /// <summary>The signed-in administrator's own password, to erase another administrator (ADR-0011). Never shown again.</summary>
     [BindProperty, FromForm] // The form only: a password never works in a URL.
     public string? YourPassword { get; set; }
+
+    /// <summary>A code from the signed-in administrator's authenticator app, or a recovery code, with their password (ADR-0021).</summary>
+    [BindProperty, FromForm]
+    public string? YourCode { get; set; }
+
+    /// <summary>The signed-in administrator has an authenticator app: their password comes with a code.</summary>
+    public bool AsksCode { get; private set; }
 
     public Guid Id { get; private set; }
 
@@ -55,9 +63,10 @@ public sealed class EraseModel(
             return Page();
         }
 
-        if (AsksPassword && !await AdministratorPassword.ConfirmAsync(signInManager, audit, User, YourPassword!, AdministratorPassword.Erase, user.Id))
+        if (AsksPassword && await AdministratorPassword.RefusalAsync(
+                signInManager, authenticators, audit, User, YourPassword!, YourCode, AdministratorPassword.Erase, user.Id) is { } refusal)
         {
-            ModelState.AddModelError(string.Empty, AdministratorPassword.Refusal);
+            ModelState.AddModelError(string.Empty, refusal);
             return Page();
         }
 
@@ -76,6 +85,7 @@ public sealed class EraseModel(
         Name = user.FullName;
         IsSelf = userManager.GetUserId(User) == user.Id.ToString();
         AsksPassword = AdministratorPassword.IsAsked(user, IsSelf);
+        AsksCode = AsksPassword && await AdministratorPassword.AsksCodeAsync(signInManager, User);
         return user;
     }
 }

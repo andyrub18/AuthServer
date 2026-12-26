@@ -16,7 +16,7 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Users;
 /// </summary>
 public sealed class InviteModel(
     UserAdminService users, ActionTokenService actionTokens, EmailComposer emailComposer, IEmailSender emailSender, ITenantContext tenantContext,
-    AuthServerSignInManager signInManager, AuditService audit) : PageModel
+    AuthServerSignInManager signInManager, AuthenticatorService authenticators, AuditService audit) : PageModel
 {
     [BindProperty]
     public InputModel Input { get; set; } = new();
@@ -25,17 +25,23 @@ public sealed class InviteModel(
     [BindProperty, FromForm] // The form only: a password never works in a URL.
     public string? YourPassword { get; set; }
 
+    /// <summary>A code from the signed-in administrator's authenticator app, or a recovery code, with their password (ADR-0021).</summary>
+    [BindProperty, FromForm]
+    public string? YourCode { get; set; }
+
+    /// <summary>The signed-in administrator has an authenticator app: their password comes with a code.</summary>
+    public bool AsksCode { get; private set; }
+
     public bool Invited { get; private set; }
 
     /// <summary>The user created whose invitation couldn't be sent (ADR-0013): their page sends it again.</summary>
     public Guid? NotSentTo { get; private set; }
 
-    public void OnGet()
-    {
-    }
+    public async Task OnGetAsync() => AsksCode = await AdministratorPassword.AsksCodeAsync(signInManager, User);
 
     public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
     {
+        AsksCode = await AdministratorPassword.AsksCodeAsync(signInManager, User);
         if (!ModelState.IsValid)
             return Page();
 
@@ -74,10 +80,8 @@ public sealed class InviteModel(
         if (string.IsNullOrEmpty(YourPassword))
             return AdministratorPassword.MissingToInvite;
 
-        return await AdministratorPassword.ConfirmAsync(
-            signInManager, audit, User, YourPassword, AdministratorPassword.InviteAdministrator, target: null)
-            ? null
-            : AdministratorPassword.Refusal;
+        return await AdministratorPassword.RefusalAsync(
+            signInManager, authenticators, audit, User, YourPassword, YourCode, AdministratorPassword.InviteAdministrator, target: null);
     }
 
     public sealed class InputModel

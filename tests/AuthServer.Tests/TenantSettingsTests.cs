@@ -3,7 +3,7 @@ using AuthServer.Core.Tenancy;
 
 namespace AuthServer.Tests;
 
-/// <summary>ADR-0016: a tenant's languages and branding, as its administrators change them.</summary>
+/// <summary>ADR-0016: a tenant's languages and branding, as its administrators change them; ADR-0021: its requirement of a second factor.</summary>
 public sealed class TenantSettingsTests
 {
     private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
@@ -42,6 +42,31 @@ public sealed class TenantSettingsTests
         var recorded = Assert.Single(audit.Events);
         Assert.Equal(AuditActions.TenantSettingsChanged, recorded.Action);
         Assert.Equal("languages default_language accent_color email_sender_name", AuditService.DataOf(recorded)["fields"]);
+    }
+
+    [Fact]
+    public async Task A_second_factor_is_optional_until_the_tenant_requires_it()
+    {
+        var (service, tenants, _, audit) = Service();
+        Assert.Equal(MfaPolicy.Optional, (await service.GetAsync(Cancellation)).Mfa);
+
+        var result = await service.UpdateAsync(new TenantSettingsChange(Mfa: MfaPolicy.Required), Cancellation);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(MfaPolicy.Required, tenants.Tenant.Mfa);
+        Assert.Equal("mfa", AuditService.DataOf(Assert.Single(audit.Events))["fields"]);
+    }
+
+    [Fact]
+    public async Task An_unknown_requirement_is_refused()
+    {
+        var (service, tenants, _, audit) = Service();
+
+        var result = await service.UpdateAsync(new TenantSettingsChange(Mfa: (MfaPolicy)7), Cancellation);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(MfaPolicy.Optional, tenants.Tenant.Mfa);
+        Assert.Empty(audit.Events);
     }
 
     [Fact]
@@ -160,14 +185,15 @@ public sealed class TenantSettingsTests
                 DefaultLanguage = Tenant.DefaultLanguage,
                 AccentColor = Tenant.AccentColor,
                 EmailSenderName = Tenant.EmailSenderName,
+                Mfa = Tenant.Mfa,
             }
             : null);
 
         public Task UpdateSettingsAsync(Tenant changed, CancellationToken cancellationToken = default)
         {
             Updates++;
-            (Tenant.Languages, Tenant.DefaultLanguage, Tenant.AccentColor, Tenant.EmailSenderName) =
-                ([.. changed.Languages], changed.DefaultLanguage, changed.AccentColor, changed.EmailSenderName);
+            (Tenant.Languages, Tenant.DefaultLanguage, Tenant.AccentColor, Tenant.EmailSenderName, Tenant.Mfa) =
+                ([.. changed.Languages], changed.DefaultLanguage, changed.AccentColor, changed.EmailSenderName, changed.Mfa);
             return Task.CompletedTask;
         }
 

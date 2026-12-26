@@ -72,6 +72,7 @@ public static class AuthServerServiceCollectionExtensions
 
         AddIdentity(services);
         AddSessionCookie(services, options);
+        AddTwoFactorCookie(services);
         AddOpenIddictServer(services, options);
         services.AddAuthentication()
             .AddScheme<AuthenticationSchemeOptions, AdminApiAuthenticationHandler>(AuthServerDefaults.AdminApiAuthenticationScheme, null);
@@ -124,6 +125,8 @@ public static class AuthServerServiceCollectionExtensions
             pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Index", AuthServerDefaults.SignedInPolicy);
             pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Account/ChangePassword", AuthServerDefaults.SignedInPolicy);
             pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Account/ChangeEmail", AuthServerDefaults.SignedInPolicy);
+            pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Account/TwoStep", AuthServerDefaults.SignedInPolicy);
+            pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Account/TwoStepSetup", AuthServerDefaults.SignedInPolicy);
             pages.Conventions.AuthorizeAreaFolder(AuthServerDefaults.Area, "/Admin", AuthServerDefaults.AdministratorPolicy);
             pages.Conventions.AuthorizeAreaFolder(AuthServerDefaults.Area, "/Admin/Tenants", AuthServerDefaults.OperatorPolicy);
 
@@ -163,6 +166,8 @@ public static class AuthServerServiceCollectionExtensions
         services.TryAddScoped<ActionTokenService>();
         services.TryAddScoped<UserAdminService>();
         services.TryAddScoped<AccountService>();
+        services.TryAddScoped<AuthenticatorService>();
+        services.TryAddSingleton<AuthenticatorSetupKeys>();
         services.TryAddSingleton<LinkEmailQueue>();
         services.AddHostedService<LinkEmailSender>();
         services.TryAddScoped<AuditService>();
@@ -200,7 +205,9 @@ public static class AuthServerServiceCollectionExtensions
                 identity.Password.RequireUppercase = true;
                 identity.Password.RequireNonAlphanumeric = false;
             })
-            .AddClaimsPrincipalFactory<AuthServerUserClaimsPrincipalFactory>();
+            .AddClaimsPrincipalFactory<AuthServerUserClaimsPrincipalFactory>()
+            // Identity's own TOTP check (ADR-0021), under AuthServer's name: Identity's default name is a host app's.
+            .AddTokenProvider<AuthenticatorTokenProvider<User>>(AuthenticatorService.TokenProvider);
 
         // The sign-in manager by hand: Identity's AddSignInManager also registers its security stamp validators, unconditionally,
         // which would replace a host app's own. AuthServer resolves its sign-in manager and its stamp check by their own types.
@@ -221,12 +228,12 @@ public static class AuthServerServiceCollectionExtensions
                 if (current is null || refreshed is null)
                     return Task.CompletedTask;
 
-                foreach (var claim in current.FindAll(c => c.Type is ServerSessions.SessionIdClaim or Claims.AuthenticationTime
-                             or Claims.AuthenticationMethodReference or ClaimTypes.AuthenticationMethod))
-                {
-                    if (!refreshed.HasClaim(c => c.Type == claim.Type))
-                        refreshed.AddClaim(new Claim(claim.Type, claim.Value, claim.ValueType));
-                }
+                // Every claim of each kind the refreshed principal lacks: amr has one claim per method (ADR-0021).
+                var kept = current.FindAll(c => c.Type is ServerSessions.SessionIdClaim or Claims.AuthenticationTime
+                    or Claims.AuthenticationMethodReference or ClaimTypes.AuthenticationMethod).ToList();
+                var missing = kept.Select(c => c.Type).Where(type => !refreshed.HasClaim(c => c.Type == type)).ToHashSet(StringComparer.Ordinal);
+                foreach (var claim in kept.Where(c => missing.Contains(c.Type)))
+                    refreshed.AddClaim(new Claim(claim.Type, claim.Value, claim.ValueType));
 
                 return Task.CompletedTask;
             };
@@ -268,6 +275,14 @@ public static class AuthServerServiceCollectionExtensions
                             return;
                         }
 
+                        // A tenant that requires a second factor accepts no session opened without one (ADR-0021): those
+                        // opened before it required one end at their next request.
+                        if (tenant.RequiresMfa && !AuthenticationMethods.IncludeSecondFactor(context.Principal))
+                        {
+                            await EndRefusedSessionAsync(context, SessionEndCauses.MfaRequired);
+                            return;
+                        }
+
                         // A second layer: ends the session when the security stamp changed (password change, sign out everywhere).
                         await context.HttpContext.RequestServices.GetRequiredService<SessionStampValidator>().ValidateAsync(context);
                     },
@@ -284,6 +299,42 @@ public static class AuthServerServiceCollectionExtensions
 
                         return Task.CompletedTask;
                     },
+                };
+            });
+    }
+
+    // The session is live (checked just before): it ends on the server, recorded, and its cookie goes.
+    private static async Task EndRefusedSessionAsync(CookieValidatePrincipalContext context, string cause)
+    {
+        var services = context.HttpContext.RequestServices;
+        if (ServerSessions.SessionId(context.Principal) is { } sessionId
+            && Guid.TryParse(services.GetRequiredService<UserManager<User>>().GetUserId(context.Principal!), out var userId))
+            await services.GetRequiredService<SessionService>().EndRefusedAsync(userId, sessionId, cause);
+
+        context.RejectPrincipal();
+        await context.HttpContext.SignOutAsync(AuthServerDefaults.AuthenticationScheme);
+    }
+
+    /// <summary>
+    /// The step between the password and the second factor (ADR-0021): 5 minutes from the password, never sliding or persistent,
+    /// under the tenant's path as the session cookie is. Only the second step's pages read it.
+    /// </summary>
+    private static void AddTwoFactorCookie(IServiceCollection services)
+    {
+        services.AddAuthentication()
+            .AddCookie(AuthServerDefaults.TwoFactorScheme, cookie =>
+            {
+                cookie.Cookie.Name = ".AuthServer.TwoFactor";
+                cookie.Cookie.HttpOnly = true;
+                cookie.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+                cookie.Cookie.SameSite = SameSiteMode.Lax;
+                cookie.LoginPath = AuthServerDefaults.LoginPath;
+                cookie.ExpireTimeSpan = AuthServerSignInManager.TwoFactorLifetime;
+                cookie.SlidingExpiration = false;
+                cookie.Events = new CookieAuthenticationEvents
+                {
+                    OnRedirectToLogin = RedirectInsideTenant,
+                    OnRedirectToAccessDenied = RedirectInsideTenant,
                 };
             });
     }

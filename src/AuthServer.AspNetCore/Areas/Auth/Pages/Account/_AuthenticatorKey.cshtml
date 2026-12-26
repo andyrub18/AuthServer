@@ -1,0 +1,9 @@
+@model AuthServer.AspNetCore.Identity.AuthenticatorKeyView
+@* A new key (ADR-0021): drawn on the server, so no request carries it. *@
+<ol class="steps">
+    <li>@PageTexts.Setup_Scan</li>
+    <li>@PageTexts.Setup_TypeCode</li>
+</ol>
+<p class="qr"><img src="@Model.QrCodeDataUri" alt="@PageTexts.Setup_QrAlt" width="200" height="200" /></p>
+<p class="muted">@PageTexts.Setup_CantScan</p>
+<p><code class="key">@Model.GroupedKey</code></p>

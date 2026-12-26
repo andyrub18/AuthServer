@@ -3,21 +3,24 @@ using AuthServer.Core.Audit;
 
 namespace AuthServer.Core.Tenancy;
 
-/// <summary>A tenant's own settings (ADR-0016), as its administrators see them.</summary>
+/// <summary>A tenant's own settings (ADR-0016, ADR-0021), as its administrators see them.</summary>
 /// <param name="Logo">Null when it has none.</param>
 public sealed record TenantSettings(
-    IReadOnlyList<string> Languages, string DefaultLanguage, string? AccentColor, string? EmailSenderName, TenantLogoInfo? Logo);
+    IReadOnlyList<string> Languages, string DefaultLanguage, string? AccentColor, string? EmailSenderName, TenantLogoInfo? Logo,
+    MfaPolicy Mfa);
 
 /// <summary>
 /// A change to a tenant's settings. A null member stays as it is. An empty <paramref name="AccentColor"/> or
 /// <paramref name="EmailSenderName"/> clears it, back to AuthServer's own.
 /// </summary>
 public sealed record TenantSettingsChange(
-    IReadOnlyList<string>? Languages = null, string? DefaultLanguage = null, string? AccentColor = null, string? EmailSenderName = null);
+    IReadOnlyList<string>? Languages = null, string? DefaultLanguage = null, string? AccentColor = null, string? EmailSenderName = null,
+    MfaPolicy? Mfa = null);
 
 /// <summary>
 /// What a tenant's administrators change about their own tenant (ADR-0016): its languages, accent color, logo and email sender
-/// name, in the current tenant, whose events record it. Its display name stays the operators' (ADR-0007).
+/// name, and whether its users need a second factor (ADR-0021), in the current tenant, whose events record it. Its display name
+/// stays the operators' (ADR-0007).
 /// </summary>
 public sealed class TenantSettingsService(
     ITenantStore tenants, ITenantLogoStore logos, ITenantContext tenantContext, AuditService audit, TimeProvider timeProvider)
@@ -28,12 +31,14 @@ public sealed class TenantSettingsService(
     public const string AccentColorField = "accent_color";
     public const string EmailSenderNameField = "email_sender_name";
     public const string LogoField = "logo";
+    public const string MfaField = "mfa";
 
     public async Task<TenantSettings> GetAsync(CancellationToken cancellationToken = default)
     {
         var tenant = await CurrentAsync(cancellationToken);
         return new TenantSettings(
-            tenant.Languages, tenant.DefaultLanguage, tenant.AccentColor, tenant.EmailSenderName, await logos.FindInfoAsync(cancellationToken));
+            tenant.Languages, tenant.DefaultLanguage, tenant.AccentColor, tenant.EmailSenderName, await logos.FindInfoAsync(cancellationToken),
+            tenant.Mfa);
     }
 
     /// <summary>Changes the settings <paramref name="change"/> names, all or none, and records which changed.</summary>
@@ -78,6 +83,10 @@ public sealed class TenantSettingsService(
             senderName = trimmed.Length == 0 ? null : trimmed;
         }
 
+        var mfa = change.Mfa ?? tenant.Mfa;
+        if (!Enum.IsDefined(mfa))
+            errors.Add("Two-step sign-in is optional or required.");
+
         if (errors.Count > 0)
             return AdminResult.Failure(errors);
 
@@ -90,6 +99,8 @@ public sealed class TenantSettingsService(
             fields.Add(AccentColorField);
         if (senderName != tenant.EmailSenderName)
             fields.Add(EmailSenderNameField);
+        if (mfa != tenant.Mfa)
+            fields.Add(MfaField);
         if (fields.Count == 0)
             return AdminResult.Success();
 
@@ -97,6 +108,7 @@ public sealed class TenantSettingsService(
         tenant.DefaultLanguage = defaultLanguage;
         tenant.AccentColor = accentColor;
         tenant.EmailSenderName = senderName;
+        tenant.Mfa = mfa;
         await tenants.UpdateSettingsAsync(tenant, cancellationToken);
         await RecordAsync(tenant.Id, fields);
         return AdminResult.Success();

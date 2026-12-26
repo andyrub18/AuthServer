@@ -114,11 +114,35 @@ AuthServer can share a process, a DI container and a database with an app that h
 - **Self-service** ([ADR-0014](../../docs/adr/0014-self-service-account-pages.md)): `Account/ChangePassword` and
   `Account/ChangeEmail` are under `SignedInPolicy` and ask for the current password through `CurrentPassword.CheckAsync`
   (lockout counted; a refusal records `user.reauthentication_failed` with the action). A password change ends the user's other
-  sessions (`AccountService.ChangePasswordAsync`) and keeps this one. An email change sends an `EmailChange` link to the new
+  sessions (`AccountService.ChangePasswordAsync`) and keeps this one. Once the user has an authenticator app,
+  `CurrentPassword.CheckAsync` also takes a code from it or a recovery code: a missing one is refused before anything is
+  checked, and a wrong password and a wrong code get one answer. Every page that asks the password again shows the code
+  field when the user has `TwoFactorEnabled`, and passes it. An email change sends an `EmailChange` link to the new
   address with the address held in `action_tokens.new_email`; the address switches only when the link is used, and is refused
   then if another user took it. `PurposeFor` never returns `EmailChange`: administrators change addresses directly (ADR-0007).
   A link a user asks for (forgot password, a new confirmation link, an email change) waits `LinkRequestInterval` since the
   user's last link of that purpose (`ActionTokenService.MayRequestAsync`); links administrators send don't.
+- **Two-step sign-in** ([ADR-0021](../../docs/adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)):
+  after the right password, a user with an authenticator app, or any user of a tenant that requires one, gets no session.
+  `AuthServerSignInManager.SignInOrTwoFactorAsync` signs in `AuthServerDefaults.TwoFactorScheme` instead (5 minutes, not
+  sliding, never persistent, under the tenant's path), which only `Account/LoginCode` and `Account/LoginSetup` read, through
+  `GetTwoFactorUserAsync` (tenant, stamp and `CanSignInAsync` checked). Never Identity's two-factor or remember-me schemes, and
+  never a remembered browser: every Identity method that touches them is overridden, and Identity's passkey methods and
+  `bypassTwoFactor` throw until passkeys get their ADR. A code is checked by
+  `AuthenticatorService.CheckAsync`, with Identity's `AuthenticatorTokenProvider` registered as `AuthServer.Authenticator`
+  (never Identity's default name): a code accepted once (5 minutes), wrong codes of both kinds counted toward lockout, 100
+  wrong authenticator codes in a row blocking them until a recovery code is used. Every check and change of a user's second
+  factor runs in `IUserLockStore.RunLockedAsync`, which holds the user's row and reads the user again: codes sent at once each
+  count, and each sees the codes accepted before it (every one of the last 5 minutes, not only the last). A key that isn't
+  stored yet is checked with `AuthenticatorService.IsRightForNewKeyAsync`, and travels between a setup page and its form in a hidden field protected by
+  `AuthenticatorSetupKeys` (that user, 10 minutes). `AuthServerUserStore` keeps the key protected with Data Protection (purpose
+  with the tenant's and the user's ids), recovery codes hashed with `IPasswordHasher<User>`, and AuthServer's own tokens
+  (provider `[AuthServer]`) protected: never a key, code or recovery code in plain text, a log, an event or a URL. A page
+  that shows a key or recovery codes is `no-store` on every answer (`[ResponseCache(NoStore = true)]`), whether it has a form or not.
+  The session's methods go into `amr` (`AuthenticationMethods`: one claim per method in the cookie, one JSON-array claim in
+  the ID token only). A tenant's `mfa` requirement is enforced at sign-in, in the session cookie's validation (a session whose
+  `amr` lacks `mfa` ends, cause `mfa_required`) and at the token endpoint (`invalid_grant`): keep all three. A new way to open
+  a session goes through `SignInOrTwoFactorAsync` too.
 - A disabled user (`DisabledAt`) is refused in `AuthServerSignInManager.CanSignInAsync`, so every sign-in and refresh path refuses them.
   Disabling goes through `UserAdminService.DisableAsync`.
 - **Console pages** (`Admin/`) call the same Core services as the admin API, without its limits on administrators and admin
@@ -127,7 +151,8 @@ AuthServer can share a process, a DI container and a database with an app that h
   Erasing, deleting and replacing a secret go through a confirmation page. An administrator can't disable or erase themselves,
   or change their own email address: each would lock them out.
 - [ADR-0011](../../docs/adr/0011-administrator-takeover-safeguards.md): changing another administrator's address, sending them a
-  link, disabling or erasing them asks for one's own password, each time, through `AdministratorPassword.ConfirmAsync`
+  link, disabling or erasing them, or removing their authenticator app (ADR-0021), asks for one's own password, each time,
+  and a code when one has an authenticator, through `AdministratorPassword.RefusalAsync`
   (Identity's `CheckPasswordSignInAsync` with lockout counted; a refusal records `user.reauthentication_failed`). So does
   inviting an administrator ([ADR-0012](../../docs/adr/0012-password-to-invite-an-administrator.md)). A new console action that
   can make an administrator, or take over or lock out another one, asks too. The password binds from the form only

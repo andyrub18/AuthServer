@@ -28,7 +28,8 @@ internal sealed record UserResponse(
     string? Language,
     UserStatus Status,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? DisabledAt)
+    DateTimeOffset? DisabledAt,
+    bool MfaEnabled)
 {
     public static UserResponse From(User user) => new(
         user.Id,
@@ -39,7 +40,8 @@ internal sealed record UserResponse(
         user.Language,
         user.Status,
         user.CreatedAt,
-        user.DisabledAt);
+        user.DisabledAt,
+        user.TwoFactorEnabled);
 }
 
 internal sealed record SessionResponse(
@@ -188,10 +190,11 @@ internal sealed record TenantResponse(
 
 /// <summary>The tenant's own settings (ADR-0016).</summary>
 internal sealed record TenantSettingsResponse(
-    IReadOnlyList<string> Languages, string DefaultLanguage, string? AccentColor, string? EmailSenderName, bool HasLogo)
+    IReadOnlyList<string> Languages, string DefaultLanguage, string? AccentColor, string? EmailSenderName, bool HasLogo, MfaPolicy Mfa)
 {
     public static TenantSettingsResponse From(TenantSettings settings) => new(
-        settings.Languages, settings.DefaultLanguage, settings.AccentColor, settings.EmailSenderName, settings.Logo is not null);
+        settings.Languages, settings.DefaultLanguage, settings.AccentColor, settings.EmailSenderName, settings.Logo is not null,
+        settings.Mfa);
 }
 
 internal sealed class TenantSettingsPatchRequest : MergePatch
@@ -203,6 +206,9 @@ internal sealed class TenantSettingsPatchRequest : MergePatch
     public string? AccentColor { get; set => field = Present(value); }
 
     public string? EmailSenderName { get; set => field = Present(value); }
+
+    /// <summary><c>optional</c> or <c>required</c> (ADR-0021).</summary>
+    public MfaPolicy? Mfa { get; set => field = Present(value); }
 }
 
 internal sealed record EmailTemplateRequest(string Subject, string Body);

@@ -339,4 +339,121 @@
   <data name="Error_Text" xml:space="preserve">
     <value>La demande n'a pas pu aboutir. Réessayez, ou contactez votre administrateur avec cette référence :</value>
   </data>
+  <data name="Common_Code" xml:space="preserve">
+    <value>Code de votre application d'authentification, ou code de secours</value>
+  </data>
+  <data name="Common_CodeMissing" xml:space="preserve">
+    <value>Saisissez un code de votre application d'authentification, ou un code de secours, avec votre mot de passe.</value>
+  </data>
+  <data name="Common_WrongPasswordOrCode" xml:space="preserve">
+    <value>Ce n'est pas votre mot de passe actuel, ou ce code n'est pas le bon.</value>
+  </data>
+  <data name="Common_CodesBlocked" xml:space="preserve">
+    <value>Trop de codes erronés de votre application d'authentification. Utilisez l'un de vos codes de secours, ou demandez à votre administrateur.</value>
+  </data>
+  <data name="Common_PasswordMissing" xml:space="preserve">
+    <value>Saisissez votre mot de passe actuel.</value>
+  </data>
+  <data name="TwoStep_Title" xml:space="preserve">
+    <value>Connexion en deux étapes</value>
+  </data>
+  <data name="LoginCode_Intro" xml:space="preserve">
+    <value>Ouvrez votre application d'authentification et saisissez le code qu'elle affiche pour ce compte. Si vous n'avez pas votre téléphone, saisissez l'un de vos codes de secours.</value>
+  </data>
+  <data name="LoginCode_Submit" xml:space="preserve">
+    <value>Se connecter</value>
+  </data>
+  <data name="LoginCode_Lost" xml:space="preserve">
+    <value>Vous avez perdu votre téléphone et vos codes de secours ? Demandez à votre administrateur de retirer la connexion en deux étapes de votre compte.</value>
+  </data>
+  <data name="LoginCode_Expired" xml:space="preserve">
+    <value>Cette étape a expiré. Connectez-vous à nouveau.</value>
+  </data>
+  <data name="LoginCode_SignInAgain" xml:space="preserve">
+    <value>Se connecter à nouveau</value>
+  </data>
+  <data name="LoginCode_Wrong" xml:space="preserve">
+    <value>Ce code n'est pas le bon.</value>
+  </data>
+  <data name="LoginSetup_Intro" xml:space="preserve">
+    <value>La connexion demande maintenant deux étapes : votre mot de passe, puis un code d'une application d'authentification sur votre téléphone. Configurez-en une pour continuer.</value>
+  </data>
+  <data name="Setup_Title" xml:space="preserve">
+    <value>Configurer une application d'authentification</value>
+  </data>
+  <data name="Setup_Scan" xml:space="preserve">
+    <value>Scannez ce code QR avec une application d'authentification sur votre téléphone.</value>
+  </data>
+  <data name="Setup_TypeCode" xml:space="preserve">
+    <value>Saisissez le code à six chiffres que l'application affiche.</value>
+  </data>
+  <data name="Setup_QrAlt" xml:space="preserve">
+    <value>Code QR pour votre application d'authentification</value>
+  </data>
+  <data name="Setup_CantScan" xml:space="preserve">
+    <value>Impossible de le scanner ? Saisissez plutôt cette clé dans l'application :</value>
+  </data>
+  <data name="Setup_NewCode" xml:space="preserve">
+    <value>Code de l'application</value>
+  </data>
+  <data name="Setup_Submit" xml:space="preserve">
+    <value>Confirmer</value>
+  </data>
+  <data name="Setup_KeyExpired" xml:space="preserve">
+    <value>Cette page a expiré avant la confirmation du code. Scannez le nouveau code QR ci-dessous.</value>
+  </data>
+  <data name="Setup_WrongNewCode" xml:space="preserve">
+    <value>Ce code ne correspond pas à ce code QR. Vérifiez que l'application affiche le compte que vous venez d'ajouter, et saisissez son code actuel.</value>
+  </data>
+  <data name="Setup_ReplaceIntro" xml:space="preserve">
+    <value>Votre application d'authentification et vos codes de secours actuels restent valables jusqu'à la confirmation d'un code de la nouvelle.</value>
+  </data>
+  <data name="Setup_CurrentCode" xml:space="preserve">
+    <value>Code de votre application d'authentification actuelle, ou code de secours</value>
+  </data>
+  <data name="Setup_OthersSignedOut" xml:space="preserve">
+    <value>Une fois la configuration terminée, tous les autres navigateurs, et les applications qui restent connectées pour vous, seront déconnectés. Celui-ci reste connecté.</value>
+  </data>
+  <data name="Codes_Title" xml:space="preserve">
+    <value>Vos codes de secours</value>
+  </data>
+  <data name="Codes_Intro" xml:space="preserve">
+    <value>Conservez ces codes en lieu sûr. Chacun vous connecte une fois si vous perdez votre téléphone. Ils ne seront plus affichés.</value>
+  </data>
+  <data name="Codes_Continue" xml:space="preserve">
+    <value>Continuer</value>
+  </data>
+  <data name="TwoStep_On" xml:space="preserve">
+    <value>La connexion en deux étapes est activée : la connexion demande un code de votre application d'authentification.</value>
+  </data>
+  <data name="TwoStep_Off" xml:space="preserve">
+    <value>La connexion en deux étapes est désactivée : la connexion ne demande que votre mot de passe.</value>
+  </data>
+  <data name="TwoStep_Remaining" xml:space="preserve">
+    <value>Codes de secours restants : {0}</value>
+  </data>
+  <data name="TwoStep_Replace" xml:space="preserve">
+    <value>Remplacer votre application d'authentification</value>
+  </data>
+  <data name="TwoStep_NewCodes" xml:space="preserve">
+    <value>Obtenir de nouveaux codes de secours</value>
+  </data>
+  <data name="TwoStep_NewCodesHint" xml:space="preserve">
+    <value>Vos codes de secours actuels ne fonctionneront plus.</value>
+  </data>
+  <data name="TwoStep_Remove" xml:space="preserve">
+    <value>Désactiver la connexion en deux étapes</value>
+  </data>
+  <data name="TwoStep_RemoveHint" xml:space="preserve">
+    <value>Votre application d'authentification et vos codes de secours ne fonctionneront plus, et tous les autres navigateurs seront déconnectés.</value>
+  </data>
+  <data name="TwoStep_Required" xml:space="preserve">
+    <value>La connexion en deux étapes est obligatoire ici : vous pouvez remplacer votre application d'authentification, mais pas la retirer.</value>
+  </data>
+  <data name="TwoStep_Removed" xml:space="preserve">
+    <value>La connexion en deux étapes est désactivée.</value>
+  </data>
+  <data name="TwoStep_SetUpDone" xml:space="preserve">
+    <value>La connexion en deux étapes est activée.</value>
+  </data>
 </root>

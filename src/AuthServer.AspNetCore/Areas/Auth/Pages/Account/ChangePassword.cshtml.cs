@@ -12,7 +12,11 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Account;
 /// Changing one's password (ADR-0014): the current one first, with lockout counted. Every other session then ends, with the user's
 /// grants and tokens, and this browser stays signed in, in the same session.
 /// </summary>
-public sealed class ChangePasswordModel(AuthServerSignInManager signInManager, AccountService accounts, AuditService audit) : PageModel
+public sealed class ChangePasswordModel(
+    AuthServerSignInManager signInManager,
+    AuthenticatorService authenticators,
+    AccountService accounts,
+    AuditService audit) : PageModel
 {
     /// <summary>The <c>action</c> of a refusal's <c>user.reauthentication_failed</c> event.</summary>
     internal const string Action = "change_password";
@@ -24,8 +28,18 @@ public sealed class ChangePasswordModel(AuthServerSignInManager signInManager, A
     /// <summary>The fewest characters a password has, for the hint.</summary>
     public int RequiredLength => signInManager.UserManager.Options.Password.RequiredLength;
 
-    public async Task<IActionResult> OnGetAsync() =>
-        await signInManager.UserManager.GetUserAsync(User) is null ? Challenge(AuthServerDefaults.AuthenticationScheme) : Page();
+    /// <summary>Whether the user has an authenticator app, so the page asks a code with the password (ADR-0021).</summary>
+    public bool AsksCode { get; private set; }
+
+    public async Task<IActionResult> OnGetAsync()
+    {
+        var user = await signInManager.UserManager.GetUserAsync(User);
+        if (user is null)
+            return Challenge(AuthServerDefaults.AuthenticationScheme);
+
+        AsksCode = user.TwoFactorEnabled;
+        return Page();
+    }
 
     public async Task<IActionResult> OnPostAsync()
     {
@@ -33,6 +47,7 @@ public sealed class ChangePasswordModel(AuthServerSignInManager signInManager, A
         if (user is null || ServerSessions.SessionId(User) is not { } sessionId)
             return Challenge(AuthServerDefaults.AuthenticationScheme);
 
+        AsksCode = user.TwoFactorEnabled;
         if (!ModelState.IsValid)
             return Page();
 
@@ -42,10 +57,10 @@ public sealed class ChangePasswordModel(AuthServerSignInManager signInManager, A
             return Page();
         }
 
-        var check = await CurrentPassword.CheckAsync(signInManager, audit, user, Input.CurrentPassword, Action, target: null);
+        var check = await CurrentPassword.CheckAsync(signInManager, authenticators, audit, user, Input.CurrentPassword, Input.Code, Action, target: null);
         if (!check.Succeeded)
         {
-            ModelState.AddModelError(string.Empty, check.IsLockedOut ? Resources.PageTexts.Common_LockedOut : Resources.PageTexts.Common_WrongCurrentPassword);
+            ModelState.AddModelError(string.Empty, check.Message);
             return Page();
         }
 
@@ -70,6 +85,9 @@ public sealed class ChangePasswordModel(AuthServerSignInManager signInManager, A
         [Required(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Required))]
         [DataType(DataType.Password)]
         public string CurrentPassword { get; set; } = string.Empty;
+
+        /// <summary>With an authenticator app: a code from it, or a recovery code (ADR-0021).</summary>
+        public string? Code { get; set; }
 
         [Required(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Required))]
         [DataType(DataType.Password)]

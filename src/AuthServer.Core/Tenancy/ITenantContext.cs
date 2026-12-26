@@ -24,6 +24,12 @@ public sealed record CurrentTenant(Guid Id, string Slug, string DisplayName, Sig
     /// <inheritdoc cref="Tenant.EmailSenderName"/>
     public string? EmailSenderName { get; init; }
 
+    /// <inheritdoc cref="Tenant.Mfa"/>
+    public MfaPolicy Mfa { get; init; }
+
+    /// <summary>Whether its users need a second factor to sign in (ADR-0021).</summary>
+    public bool RequiresMfa => Mfa == MfaPolicy.Required;
+
     /// <summary>The language of someone whose own is <paramref name="tag"/>: it when the tenant enables it, else the default.</summary>
     public string LanguageFor(string? tag) => Localization.Languages.Match(tag, Languages) ?? DefaultLanguage;
 
@@ -36,6 +42,7 @@ public sealed record CurrentTenant(Guid Id, string Slug, string DisplayName, Sig
             DefaultLanguage = tenant.DefaultLanguage,
             AccentColor = tenant.AccentColor,
             EmailSenderName = tenant.EmailSenderName,
+            Mfa = tenant.Mfa,
         };
     }
 }

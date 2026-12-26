@@ -33,6 +33,9 @@ public sealed class Tenant
     /// <summary>The name its emails come from, with the server's address; null for the server's own name.</summary>
     public string? EmailSenderName { get; set; }
 
+    /// <summary>Whether its users need a second factor to sign in (ADR-0021). Optional by default.</summary>
+    public MfaPolicy Mfa { get; set; } = MfaPolicy.Optional;
+
     public bool IsSystem => Slug == SystemSlug;
 }
 
@@ -42,6 +45,19 @@ public enum TenantStatus
 
     /// <summary>Nobody can sign in, and its URLs answer 404.</summary>
     Suspended,
+}
+
+/// <summary>A tenant's requirement of a second factor (ADR-0021).</summary>
+public enum MfaPolicy
+{
+    /// <summary>Each user chooses to add an authenticator app or not. The default.</summary>
+    Optional,
+
+    /// <summary>
+    /// No session opens without a second factor: a user without one sets one up at sign-in. Sessions and refresh tokens from a
+    /// sign-in without one are refused.
+    /// </summary>
+    Required,
 }
 
 public enum SignUpMode

@@ -17,6 +17,7 @@ public sealed class ClaimDestinationsTests
     [Theory]
     [InlineData(Claims.AuthenticationTime)]
     [InlineData(ServerSessions.SessionIdClaim)]
+    [InlineData(Claims.AuthenticationMethodReference)]
     public void Session_claims_go_only_into_the_identity_token(string claimType) =>
         Assert.Equal([Destinations.IdentityToken], ClaimDestinations.For(ClaimOf(claimType, Scopes.Email, Scopes.Profile)));
 

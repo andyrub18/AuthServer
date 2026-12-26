@@ -19,8 +19,9 @@ internal static class ClaimDestinations
                 yield return Destinations.IdentityToken;
                 yield break;
 
-            // The server-side session (ADR-0002), for logout later: in ID tokens only.
-            case Claims.AuthenticationTime or ServerSessions.SessionIdClaim:
+            // The server-side session (ADR-0002), for logout later, and how the user signed in (ADR-0021): in ID tokens only,
+            // where OpenID Connect puts amr.
+            case Claims.AuthenticationTime or ServerSessions.SessionIdClaim or Claims.AuthenticationMethodReference:
                 yield return Destinations.IdentityToken;
                 yield break;
 

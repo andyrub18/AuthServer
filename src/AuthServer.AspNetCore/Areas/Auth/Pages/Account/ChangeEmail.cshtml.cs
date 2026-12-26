@@ -4,6 +4,7 @@ using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Email;
 using AuthServer.Core.Tenancy;
+using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -16,6 +17,7 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Account;
 /// </summary>
 public sealed class ChangeEmailModel(
     AuthServerSignInManager signInManager,
+    AuthenticatorService authenticators,
     ActionTokenService actionTokens,
     EmailComposer emailComposer,
     IEmailSender emailSender,
@@ -34,6 +36,9 @@ public sealed class ChangeEmailModel(
 
     public string? CurrentEmail { get; private set; }
 
+    /// <summary>Whether the user has an authenticator app, so the page asks a code with the password (ADR-0021).</summary>
+    public bool AsksCode { get; private set; }
+
     public async Task<IActionResult> OnGetAsync()
     {
         var user = await signInManager.UserManager.GetUserAsync(User);
@@ -41,6 +46,7 @@ public sealed class ChangeEmailModel(
             return Challenge(AuthServerDefaults.AuthenticationScheme);
 
         CurrentEmail = user.Email;
+        AsksCode = user.TwoFactorEnabled;
         return Page();
     }
 
@@ -51,13 +57,14 @@ public sealed class ChangeEmailModel(
             return Challenge(AuthServerDefaults.AuthenticationScheme);
 
         CurrentEmail = user.Email;
+        AsksCode = user.TwoFactorEnabled;
         if (!ModelState.IsValid)
             return Page();
 
-        var check = await CurrentPassword.CheckAsync(signInManager, audit, user, Input.CurrentPassword, Action, target: null);
+        var check = await CurrentPassword.CheckAsync(signInManager, authenticators, audit, user, Input.CurrentPassword, Input.Code, Action, target: null);
         if (!check.Succeeded)
         {
-            ModelState.AddModelError(string.Empty, check.IsLockedOut ? Resources.PageTexts.Common_LockedOut : Resources.PageTexts.Common_WrongCurrentPassword);
+            ModelState.AddModelError(string.Empty, check.Message);
             return Page();
         }
 
@@ -97,5 +104,8 @@ public sealed class ChangeEmailModel(
         [Required(ErrorMessageResourceType = typeof(Resources.PageTexts), ErrorMessageResourceName = nameof(Resources.PageTexts.Validation_Required))]
         [DataType(DataType.Password)]
         public string CurrentPassword { get; set; } = string.Empty;
+
+        /// <summary>With an authenticator app: a code from it, or a recovery code (ADR-0021).</summary>
+        public string? Code { get; set; }
     }
 }

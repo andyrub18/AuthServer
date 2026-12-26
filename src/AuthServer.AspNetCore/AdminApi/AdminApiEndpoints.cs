@@ -46,6 +46,7 @@ internal static partial class AdminApiEndpoints
         users.MapGet("{id:guid}/sessions", ListSessionsAsync).RequireAuthorization(AuthServerDefaults.AdminUsersReadPolicy);
         users.MapPost("{id:guid}/sessions/end", EndSessionsAsync).RequireAuthorization(AuthServerDefaults.AdminUsersManagePolicy);
         users.MapPost("{id:guid}/action-email", SendActionEmailAsync).RequireAuthorization(AuthServerDefaults.AdminUsersManagePolicy);
+        users.MapPost("{id:guid}/mfa/reset", ResetMfaAsync).RequireAuthorization(AuthServerDefaults.AdminUsersManagePolicy);
 
         api.MapGet("audit-events", ListAuditEventsAsync).RequireAuthorization(AuthServerDefaults.AdminAuditReadPolicy);
 
@@ -229,6 +230,22 @@ internal static partial class AdminApiEndpoints
         return Results.NoContent();
     }
 
+    // ADR-0021: removes the user's authenticator app and recovery codes, which ends their sessions and refresh tokens. The same
+    // answer when they had none.
+    private static async Task<IResult> ResetMfaAsync(
+        HttpContext context, Guid id, [FromServices] UserAdminService users, [FromServices] AuthenticatorService authenticators)
+    {
+        if (await users.FindAsync(id) is not { } user)
+            return UserNotFound();
+
+        if (user.IsAdministrator)
+            return UserProtected();
+
+        if (await authenticators.RemoveAsync(user, keptSessionId: null))
+            AdminApiLog.MfaReset(Logger(context), Caller(context), user.Id);
+        return Results.NoContent();
+    }
+
     private static async Task<IResult> SendActionEmailAsync(
         HttpContext context,
         Guid id,
@@ -394,6 +411,9 @@ internal static partial class AdminApiLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} ended {Count} sessions of user {UserId}.")]
     public static partial void SessionsEnded(ILogger logger, string? clientId, int count, Guid userId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} removed the authenticator app of user {UserId}.")]
+    public static partial void MfaReset(ILogger logger, string? clientId, Guid userId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} sent a {Purpose} link to user {UserId}.")]
     public static partial void ActionEmailSent(ILogger logger, string? clientId, ActionPurpose purpose, Guid userId);

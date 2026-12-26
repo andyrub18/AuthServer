@@ -22,6 +22,8 @@
         <dd>@(Model.EmailConfirmed ? "Yes" : "No")</dd>
         <dt>Locked out</dt>
         <dd>@(Model.LockedOut ? "Yes" : "No")</dd>
+        <dt>Two-step sign-in</dt>
+        <dd>@(Model.MfaEnabled ? "On: an authenticator app and recovery codes" : "Off")</dd>
         <dt>Administrator</dt>
         <dd>@(Model.Administrator ? "Yes, of this tenant" : "No")</dd>
         <dt>Created</dt>
@@ -63,6 +65,11 @@
         {
             <label for="password-save">Your password</label>
             <input id="password-save" name="YourPassword" type="password" autocomplete="current-password" />
+            @if (Model.AsksCode)
+            {
+                <label for="code-save">Code from your authenticator app, or a recovery code</label>
+                <input id="code-save" name="YourCode" autocomplete="one-time-code" />
+            }
             <span class="hint">This user administers the tenant: changing their email address asks for your own password. Names and
                 language don't.</span>
         }
@@ -95,6 +102,11 @@
             {
                 <label for="password-link">Your password</label>
                 <input id="password-link" name="YourPassword" type="password" autocomplete="current-password" />
+                @if (Model.AsksCode)
+                {
+                    <label for="code-link">Code from your authenticator app, or a recovery code</label>
+                    <input id="code-link" name="YourCode" autocomplete="one-time-code" />
+                }
                 <span class="hint">This user administers the tenant: sending them a link asks for your own password.</span>
             }
             <div class="actions">
@@ -132,6 +144,11 @@
                 {
                     <label for="password-disable">Your password</label>
                     <input id="password-disable" name="YourPassword" type="password" autocomplete="current-password" />
+                    @if (Model.AsksCode)
+                    {
+                        <label for="code-disable">Code from your authenticator app, or a recovery code</label>
+                        <input id="code-disable" name="YourCode" autocomplete="one-time-code" />
+                    }
                 }
                 <button type="submit" class="danger">Disable</button>
             </form>
@@ -154,3 +171,29 @@
         }
     </p>
 </section>
+
+@if (Model.MfaEnabled && !Model.IsSelf)
+{
+    <section class="card">
+        <h2>Two-step sign-in</h2>
+        <form method="post" asp-page-handler="RemoveMfa" asp-route-id="@Model.Id" class="stacked">
+            <p class="hint">For a user who lost their phone and their recovery codes. Removing their authenticator app and recovery codes
+                ends their sessions and revokes their tokens. If the tenant requires two-step sign-in, they set up a new app at their
+                next sign-in.</p>
+            @if (Model.AsksPassword)
+            {
+                <label for="password-mfa">Your password</label>
+                <input id="password-mfa" name="YourPassword" type="password" autocomplete="current-password" />
+                @if (Model.AsksCode)
+                {
+                    <label for="code-mfa">Code from your authenticator app, or a recovery code</label>
+                    <input id="code-mfa" name="YourCode" autocomplete="one-time-code" />
+                }
+                <span class="hint">This user administers the tenant: removing their second factor asks for your own password.</span>
+            }
+            <div class="actions">
+                <button type="submit" class="danger">Remove two-step sign-in</button>
+            </div>
+        </form>
+    </section>
+}
