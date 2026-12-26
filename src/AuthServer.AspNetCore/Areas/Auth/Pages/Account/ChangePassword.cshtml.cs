@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using AuthServer.AspNetCore.Identity;
 using AuthServer.AspNetCore.Localization;
 using AuthServer.Core.Audit;
+using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -16,7 +17,8 @@ public sealed class ChangePasswordModel(
     AuthServerSignInManager signInManager,
     AuthenticatorService authenticators,
     AccountService accounts,
-    AuditService audit) : PageModel
+    AuditService audit,
+    ITenantContext tenantContext) : PageModel
 {
     /// <summary>The <c>action</c> of a refusal's <c>user.reauthentication_failed</c> event.</summary>
     internal const string Action = "change_password";
@@ -25,8 +27,8 @@ public sealed class ChangePasswordModel(
     [BindProperty, FromForm]
     public InputModel Input { get; set; } = new();
 
-    /// <summary>The fewest characters a password has, for the hint.</summary>
-    public int RequiredLength => signInManager.UserManager.Options.Password.RequiredLength;
+    /// <summary>The fewest characters of a new password in this tenant (ADR-0024), for the hint.</summary>
+    public int RequiredLength => tenantContext.Current?.PasswordMinLength ?? PasswordRules.DefaultMinLength;
 
     /// <summary>Whether the user has an authenticator app, so the page asks a code with the password (ADR-0021).</summary>
     public bool AsksCode { get; private set; }
@@ -66,8 +68,8 @@ public sealed class ChangePasswordModel(
             return Page();
         }
 
-        // Identity's rules first, in the page's language: Core's messages are English. Core checks them again.
-        var refused = await Texts.CheckPasswordAsync(signInManager.UserManager, user, Input.NewPassword);
+        // The password rules first, in the page's language: Core's messages are English. Core checks them again.
+        var refused = await Texts.CheckPasswordAsync(signInManager.UserManager, user, Input.NewPassword, RequiredLength);
         if (refused.Count == 0 && !(await accounts.ChangePasswordAsync(user, Input.CurrentPassword, Input.NewPassword, sessionId)).Succeeded)
             refused = [Resources.PageTexts.Password_Rejected];
         if (refused.Count > 0)

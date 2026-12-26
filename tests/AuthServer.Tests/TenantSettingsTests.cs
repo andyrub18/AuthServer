@@ -3,7 +3,8 @@ using AuthServer.Core.Tenancy;
 
 namespace AuthServer.Tests;
 
-/// <summary>ADR-0016: a tenant's languages and branding, as its administrators change them; ADR-0021: its requirement of a second factor.</summary>
+/// <summary>ADR-0016: a tenant's languages and branding, as its administrators change them; ADR-0021: its requirement of a second factor;
+/// ADR-0024: the length of its users' new passwords.</summary>
 public sealed class TenantSettingsTests
 {
     private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
@@ -107,6 +108,35 @@ public sealed class TenantSettingsTests
     }
 
     [Fact]
+    public async Task New_passwords_have_15_characters_until_the_tenant_says_otherwise()
+    {
+        var (service, tenants, _, audit) = Service();
+        Assert.Equal(15, (await service.GetAsync(Cancellation)).PasswordMinLength);
+
+        var result = await service.UpdateAsync(new TenantSettingsChange(PasswordMinLength: 12), Cancellation);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(12, tenants.Tenant.PasswordMinLength);
+        Assert.Equal("password_min_length", AuditService.DataOf(Assert.Single(audit.Events))["fields"]);
+    }
+
+    [Theory]
+    [InlineData(7, false)]
+    [InlineData(8, true)]
+    [InlineData(64, true)]
+    [InlineData(65, false)]
+    public async Task The_shortest_password_is_from_8_to_64_characters(int length, bool accepted)
+    {
+        var (service, tenants, _, audit) = Service();
+
+        var result = await service.UpdateAsync(new TenantSettingsChange(PasswordMinLength: length), Cancellation);
+
+        Assert.Equal(accepted, result.Succeeded);
+        Assert.Equal(accepted ? length : 15, tenants.Tenant.PasswordMinLength);
+        Assert.Equal(accepted ? 1 : 0, audit.Events.Count);
+    }
+
+    [Fact]
     public async Task Dropping_the_default_language_is_refused()
     {
         var (service, _, _, _) = Service();
@@ -186,14 +216,15 @@ public sealed class TenantSettingsTests
                 AccentColor = Tenant.AccentColor,
                 EmailSenderName = Tenant.EmailSenderName,
                 Mfa = Tenant.Mfa,
+                PasswordMinLength = Tenant.PasswordMinLength,
             }
             : null);
 
         public Task UpdateSettingsAsync(Tenant changed, CancellationToken cancellationToken = default)
         {
             Updates++;
-            (Tenant.Languages, Tenant.DefaultLanguage, Tenant.AccentColor, Tenant.EmailSenderName, Tenant.Mfa) =
-                ([.. changed.Languages], changed.DefaultLanguage, changed.AccentColor, changed.EmailSenderName, changed.Mfa);
+            (Tenant.Languages, Tenant.DefaultLanguage, Tenant.AccentColor, Tenant.EmailSenderName, Tenant.Mfa, Tenant.PasswordMinLength) =
+                ([.. changed.Languages], changed.DefaultLanguage, changed.AccentColor, changed.EmailSenderName, changed.Mfa, changed.PasswordMinLength);
             return Task.CompletedTask;
         }
 

@@ -2,6 +2,7 @@ using System.Net;
 using AuthServer.Core.Email;
 using AuthServer.Core.Tenancy;
 using AuthServer.IntegrationTests.Infrastructure;
+using AuthServer.Testing;
 
 namespace AuthServer.IntegrationTests;
 
@@ -21,7 +22,7 @@ public sealed class ConsoleTenantTests(AuthServerFactory factory)
 
         var response = await browser.SubmitFormAsync(tenant.Url("Auth/Admin/Settings"),
             ("Input.Languages", "ht"), ("Input.Languages", "en"), ("Input.DefaultLanguage", "ht"),
-            ("Input.AccentColor", "#8A1C7C"), ("Input.EmailSenderName", " Acme "));
+            ("Input.AccentColor", "#8A1C7C"), ("Input.EmailSenderName", " Acme "), ("Input.PasswordMinLength", "20"));
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal(tenant.Url("Auth/Admin/Settings?done=saved"), Oidc.PathOf(response.Headers.Location!));
@@ -30,6 +31,7 @@ public sealed class ConsoleTenantTests(AuthServerFactory factory)
         Assert.Equal("ht", settings.DefaultLanguage);
         Assert.Equal("#8a1c7c", settings.AccentColor);
         Assert.Equal("Acme", settings.EmailSenderName);
+        Assert.Equal(20, settings.PasswordMinLength);
         Assert.Contains("The settings are saved.", await ReadAsync(await browser.GetAsync(tenant.Url("Auth/Admin/Settings?done=saved"))));
     }
 
@@ -44,6 +46,44 @@ public sealed class ConsoleTenantTests(AuthServerFactory factory)
 
         Assert.Contains("#RRGGBB", page);
         Assert.Null((await SettingsAsync(tenant)).AccentColor);
+    }
+
+    [Theory]
+    [InlineData("7", "The shortest password is from 8 to 64 characters long.")]
+    [InlineData("65", "The shortest password is from 8 to 64 characters long.")]
+    [InlineData("many", "&#x27;many&#x27;")]
+    public async Task A_refused_password_length_is_shown_and_nothing_else_is_saved(string length, string message)
+    {
+        var (tenant, browser) = await AdministratorAsync();
+        using var _ = browser;
+
+        var page = await ReadAsync(await browser.SubmitFormAsync(tenant.Url("Auth/Admin/Settings"),
+            ("Input.Languages", "en"), ("Input.DefaultLanguage", "en"), ("Input.EmailSenderName", "Acme"), ("Input.PasswordMinLength", length)));
+
+        Assert.Contains(message, page);
+        var settings = await SettingsAsync(tenant);
+        Assert.Equal((15, null), (settings.PasswordMinLength, settings.EmailSenderName));
+    }
+
+    [Fact]
+    public async Task A_refused_logo_leaves_every_setting_in_the_form_as_it_is_stored()
+    {
+        // The form is drawn from the stored settings then: one left out would be saved as its default at the next "Save". Two-step
+        // sign-in, for example, would stop being required.
+        var tenant = await factory.CreateTenantAsync();
+        var administrator = await factory.CreateUserAsync(tenant, isAdministrator: true);
+        var authenticator = await factory.SetUpAuthenticatorAsync(tenant, administrator.Id);
+        await factory.ConfigureTenantAsync(tenant, new TenantSettingsChange(EmailSenderName: "Acme", Mfa: MfaPolicy.Required, PasswordMinLength: 20));
+        using var browser = factory.CreateBrowser();
+        await browser.SignInWithCodeAsync(tenant, administrator.Email!, Totp.Code(authenticator.Key, 1));
+        var page = tenant.Url("Auth/Admin/Settings");
+
+        var refused = await ReadAsync(await browser.PostFileWithTokenFromAsync(page, page + "?handler=Logo", "logo", "logo.svg", "image/svg+xml", [1, 2, 3]));
+
+        Assert.Contains("value=\"Acme\"", refused);
+        Assert.Contains("value=\"20\"", refused);
+        Assert.Contains("value=\"Required\" selected=\"selected\"", refused);
+        Assert.DoesNotContain("value=\"Optional\" selected", refused);
     }
 
     [Fact]

@@ -247,7 +247,7 @@ public sealed partial class AuditTests(AuthServerFactory factory)
         Assert.Equal(HttpStatusCode.NoContent, sent.StatusCode);
 
         var used = await browser.PostWithTokenFromAsync(factory.Tenant.Url("Auth/Account/Login"), factory.Tenant.Url("Auth/Account/Action"),
-            ("Token", TestData.SecretOf(factory.LinkSentTo(user.Email!))), ("Input.Password", "New-Passw0rd"), ("Input.ConfirmPassword", "New-Passw0rd"));
+            ("Token", TestData.SecretOf(factory.LinkSentTo(user.Email!))), ("Input.Password", "another phrase entirely"), ("Input.ConfirmPassword", "another phrase entirely"));
         Assert.Contains("Password set", await used.Content.ReadAsStringAsync(Cancellation));
 
         var events = await EventsAboutAsync(user);
@@ -357,7 +357,7 @@ public sealed partial class AuditTests(AuthServerFactory factory)
         using var browser = AuthServerFactory.CreateBrowser(failing);
 
         var used = await browser.PostWithTokenFromAsync(factory.Tenant.Url("Auth/Account/Login"), factory.Tenant.Url("Auth/Account/Action"),
-            ("Token", TestData.SecretOf(factory.LinkSentTo(user.Email!))), ("Input.Password", "New-Passw0rd"), ("Input.ConfirmPassword", "New-Passw0rd"));
+            ("Token", TestData.SecretOf(factory.LinkSentTo(user.Email!))), ("Input.Password", "another phrase entirely"), ("Input.ConfirmPassword", "another phrase entirely"));
 
         Assert.Equal(HttpStatusCode.InternalServerError, used.StatusCode);
         Assert.Empty(await factory.UseAsync<AuthServerDbContext, List<Session>>(factory.Tenant, db =>

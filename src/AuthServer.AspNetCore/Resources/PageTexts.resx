@@ -41,7 +41,7 @@
     <value>Current password</value>
   </data>
   <data name="Common_PasswordHint" xml:space="preserve">
-    <value>At least {0} characters, with upper and lower case letters and a digit.</value>
+    <value>At least {0} characters. A few unrelated words together are easy to remember and hard to guess.</value>
     <comment>{0} is the fewest characters.</comment>
   </data>
   <data name="Common_BackToSignIn" xml:space="preserve">
@@ -74,20 +74,11 @@
   <data name="Password_TooShort" xml:space="preserve">
     <value>Use at least {0} characters.</value>
   </data>
-  <data name="Password_RequiresDigit" xml:space="preserve">
-    <value>Use at least one digit (0-9).</value>
+  <data name="Password_TooCommon" xml:space="preserve">
+    <value>This password is too common: many people use it. Choose one that is harder to guess.</value>
   </data>
-  <data name="Password_RequiresLower" xml:space="preserve">
-    <value>Use at least one lowercase letter.</value>
-  </data>
-  <data name="Password_RequiresUpper" xml:space="preserve">
-    <value>Use at least one uppercase letter.</value>
-  </data>
-  <data name="Password_RequiresNonAlphanumeric" xml:space="preserve">
-    <value>Use at least one character that isn't a letter or a digit.</value>
-  </data>
-  <data name="Password_RequiresUniqueChars" xml:space="preserve">
-    <value>Use at least {0} different characters.</value>
+  <data name="Password_OwnWords" xml:space="preserve">
+    <value>Your name, your email address or your organization's name isn't a password. Choose one that is harder to guess.</value>
   </data>
   <data name="Password_Rejected" xml:space="preserve">
     <value>Choose another password.</value>
@@ -111,7 +102,7 @@
     <value>Create one</value>
   </data>
   <data name="Login_Invalid" xml:space="preserve">
-    <value>Invalid email or password. After several failed attempts, wait a few minutes before trying again.</value>
+    <value>Invalid email or password. After several failed attempts, wait a few minutes before trying again, or set a new password.</value>
   </data>
   <data name="Login_ConfirmLinkInEmail" xml:space="preserve">
     <value>Confirm your email address before signing in. The link is in the email we sent you.</value>
@@ -358,6 +349,9 @@
   </data>
   <data name="Common_CodesBlocked" xml:space="preserve">
     <value>Too many wrong codes from your authenticator app. Use one of your recovery codes, or ask your administrator.</value>
+  </data>
+  <data name="Common_PasswordBlocked" xml:space="preserve">
+    <value>Your password is blocked after too many wrong attempts. Set a new one with “Forgot your password?” on the sign-in page.</value>
   </data>
   <data name="Common_PasswordMissing" xml:space="preserve">
     <value>Type your current password.</value>

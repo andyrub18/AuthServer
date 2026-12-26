@@ -18,7 +18,7 @@ namespace AuthServer.IntegrationTests;
 public sealed class ChangesMeetingAttemptsTests(AuthServerFactory factory)
 {
     private const string Wrong = "Not-my-Passw0rd";
-    private const string NewPassword = "A-new-Passw0rd";
+    private const string NewPassword = "another phrase entirely";
     private const string Expired = "This step has expired. Sign in again.";
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;

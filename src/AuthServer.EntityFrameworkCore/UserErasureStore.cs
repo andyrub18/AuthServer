@@ -62,6 +62,7 @@ internal sealed class UserErasureStore(AuthServerDbContext db) : IUserErasureSto
             .SetProperty(user => user.IsAdministrator, false)
             .SetProperty(user => user.LockoutEnd, (DateTimeOffset?)null)
             .SetProperty(user => user.AccessFailedCount, 0)
+            .SetProperty(user => user.FailedPasswords, 0)
             .SetProperty(user => user.TwoFactorEnabled, false)
             .SetProperty(user => user.SecurityStamp, securityStamp)
             .SetProperty(user => user.ConcurrencyStamp, concurrencyStamp)

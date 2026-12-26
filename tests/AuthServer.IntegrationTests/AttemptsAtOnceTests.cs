@@ -48,7 +48,7 @@ public sealed class AttemptsAtOnceTests(AuthServerFactory factory)
 
         var pages = await Task.WhenAll(Enumerable.Range(0, Attempts).Select(async _ => await ReadAsync(await browser.SubmitFormAsync(
             factory.Tenant.Url("Auth/Account/ChangePassword"),
-            ("Input.CurrentPassword", Wrong), ("Input.NewPassword", "A-new-Passw0rd"), ("Input.ConfirmPassword", "A-new-Passw0rd")))));
+            ("Input.CurrentPassword", Wrong), ("Input.NewPassword", "another phrase entirely"), ("Input.ConfirmPassword", "another phrase entirely")))));
 
         Assert.Equal(Attempts - 4, pages.Count(page => page.Contains(LockedOut, StringComparison.Ordinal)));
         await AssertFiveCountedAsync(user, AuditActions.UserReauthenticationFailed, Attempts);
@@ -74,7 +74,7 @@ public sealed class AttemptsAtOnceTests(AuthServerFactory factory)
         var user = await factory.CreateUserAsync(factory.Tenant);
 
         var response = await SignInAfterAsync(user, (users, stored) =>
-            users.ChangePasswordAsync(stored, TestData.Password, "A-new-Passw0rd"));
+            users.ChangePasswordAsync(stored, TestData.Password, "another phrase entirely"));
 
         Assert.Contains(Invalid, await ReadAsync(response));
         Assert.Equal(0, await factory.SessionCountAsync(factory.Tenant, user.Id));

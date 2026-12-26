@@ -26,7 +26,8 @@ public sealed record TestTenant(Guid Id, string Slug)
 
 public static partial class TestData
 {
-    public const string Password = "Test-Passw0rd";
+    // A phrase with no digit and no capital letter (ADR-0024).
+    public const string Password = "a quiet lamp by the river";
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 

@@ -1,6 +1,7 @@
 @page
 @model AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Settings.IndexModel
 @using AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Settings
+@using AuthServer.Core.Users
 @{
     ViewData["Title"] = "Tenant";
 }
@@ -48,6 +49,13 @@
         </select>
         <span class="hint">A code from an authenticator app after the password. Required: users without one set it up at their next sign-in,
             and sessions opened without a code end at their next request, yours included, with the apps' refresh tokens from them.</span>
+
+        <label asp-for="Input.PasswordMinLength">Shortest password</label>
+        <input asp-for="Input.PasswordMinLength" type="number" min="@PasswordRules.LowestMinLength" max="@PasswordRules.HighestMinLength" required />
+        <span class="hint">In characters, from @PasswordRules.LowestMinLength to @PasswordRules.HighestMinLength, for new passwords: those set
+            before keep working. Keep @PasswordRules.DefaultMinLength unless two-step sign-in is required for every user: a password that
+            stands alone needs the length.</span>
+        <span asp-validation-for="Input.PasswordMinLength" class="field-error"></span>
 
         <div class="actions">
             <button type="submit">Save</button>

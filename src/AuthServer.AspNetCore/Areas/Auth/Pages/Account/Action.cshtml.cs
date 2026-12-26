@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using AuthServer.AspNetCore.Localization;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Clients;
+using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -13,7 +14,8 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Account;
 /// Where every emailed link leads (ADR-0003). Opening the link only shows what it does: mail scanners open links too, and must not
 /// use them up. The form's POST uses it, once. A link that sets a password asks for it; a refused password leaves the link working.
 /// </summary>
-public sealed class ActionModel(ActionTokenService actionTokens, ClientService clients, UserManager<User> userManager) : PageModel
+public sealed class ActionModel(ActionTokenService actionTokens, ClientService clients, UserManager<User> userManager, ITenantContext tenantContext)
+    : PageModel
 {
     [BindProperty(SupportsGet = true)]
     public string? Token { get; set; }
@@ -41,8 +43,8 @@ public sealed class ActionModel(ActionTokenService actionTokens, ClientService c
 
     public bool ChangesEmail => Pending?.Token.Actions.Contains(UserActions.ChangeEmail) == true;
 
-    /// <summary>The fewest characters a password has, for the hint.</summary>
-    public int RequiredLength => userManager.Options.Password.RequiredLength;
+    /// <summary>The fewest characters of a new password in this tenant (ADR-0024), for the hint.</summary>
+    public int RequiredLength => tenantContext.Current?.PasswordMinLength ?? PasswordRules.DefaultMinLength;
 
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
@@ -68,8 +70,8 @@ public sealed class ActionModel(ActionTokenService actionTokens, ClientService c
             return Page();
         }
 
-        // Identity's rules first, in the page's language: Core's messages are English. Core checks them again.
-        var refused = SetsPassword ? await Texts.CheckPasswordAsync(userManager, Pending.User, Input.Password) : [];
+        // The password rules first, in the page's language: Core's messages are English. Core checks them again.
+        var refused = SetsPassword ? await Texts.CheckPasswordAsync(userManager, Pending.User, Input.Password, RequiredLength) : [];
         if (refused.Count == 0)
         {
             var result = await actionTokens.UseAsync(Token, SetsPassword ? Input.Password : null, cancellationToken);

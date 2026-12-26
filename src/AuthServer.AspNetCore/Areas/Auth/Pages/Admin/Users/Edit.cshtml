@@ -22,6 +22,8 @@
         <dd>@(Model.EmailConfirmed ? "Yes" : "No")</dd>
         <dt>Locked out</dt>
         <dd>@(Model.LockedOut ? "Yes" : "No")</dd>
+        <dt>Password blocked</dt>
+        <dd>@(Model.PasswordBlocked ? "Yes, until they set a new one" : "No")</dd>
         <dt>Two-step sign-in</dt>
         <dd>@(Model.MfaEnabled ? "On: an authenticator app and recovery codes" : "Off")</dd>
         <dt>Administrator</dt>
@@ -84,6 +86,12 @@
 
 <section class="card">
     <h2>Emailed links</h2>
+    @if (Model.PasswordBlocked && Model.Links.Count > 0)
+    {
+        <p class="notice">This user's password is blocked: it was typed wrong @AuthServer.Core.Users.PasswordRules.MaxFailures times in a
+            row, and even the right one is refused now. They sign in again once they set a new one, with a link you send here or with
+            "Forgot your password?" on the sign-in page.</p>
+    }
     @if (Model.Links.Count == 0)
     {
         <p class="muted">A disabled user gets no links: enable them first.</p>

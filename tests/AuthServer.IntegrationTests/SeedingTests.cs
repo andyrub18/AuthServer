@@ -20,7 +20,7 @@ namespace AuthServer.IntegrationTests;
 /// </summary>
 public sealed class SeedingTests(AuthServerFactory factory) : IDisposable
 {
-    private const string Password = "Seed-Passw0rd";
+    private const string Password = "seeds grow in the dark";
 
     private readonly List<string> _files = [];
     private readonly List<string> _variables = [];
@@ -335,6 +335,76 @@ public sealed class SeedingTests(AuthServerFactory factory) : IDisposable
         Assert.Contains($"tenant '{slug}', user 1: its password doesn't meet the server's rules: PasswordTooShort", error.Message);
         Assert.DoesNotContain(password, error.Message, StringComparison.Ordinal);
         Assert.Null(await StoredTenantAsync(slug));
+    }
+
+    [Theory]
+    [InlineData("Password1234567!", PasswordRules.TooCommon)]
+    [InlineData("                    ", PasswordRules.OnlySpaces)]
+    [InlineData("Wideline Belizaire", PasswordRules.OwnWords)]
+    // The name of the tenant that the same file creates: it doesn't exist yet when the file is checked.
+    [InlineData("Harbour-Lights 2026", PasswordRules.OwnWords)]
+    public async Task A_guessable_password_stops_startup_before_anything_is_written(string typed, string code)
+    {
+        var slug = NewSlug();
+        var (variable, password) = Variable(typed);
+
+        var error = StartFails($$"""
+            { "tenants": [{ "slug": "{{slug}}", "displayName": "Harbour Lights", "users": [{ "email": "{{TestData.Unique("weak")}}@example.test",
+              "firstName": "Wideline", "lastName": "Belizaire", "password": "${{{variable}}}", "emailVerified": true }] }] }
+            """);
+
+        Assert.Contains($"tenant '{slug}', user 1: its password doesn't meet the server's rules: {code}.", error.Message);
+        Assert.DoesNotContain(password, error.Message, StringComparison.Ordinal);
+        Assert.Null(await StoredTenantAsync(slug));
+    }
+
+    [Fact]
+    public async Task A_tenant_that_asks_for_longer_passwords_since_never_stops_the_next_start()
+    {
+        var slug = NewSlug();
+        var id = Guid.CreateVersion7();
+        var (variable, _) = Variable(Password);
+        string File(string users) => $$"""
+            { "tenants": [{ "slug": "{{slug}}", "displayName": "Longer", "users": [{{users}}] }] }
+            """;
+        string Entry(string email, string more = "") => $$"""{ {{more}} "email": "{{email}}@example.test", "password": "${{{variable}}}", "emailVerified": true }""";
+        var byEmail = Entry(TestData.Unique("kept"));
+        var byId = Entry(TestData.Unique("moved"), $"\"id\": \"{id}\",");
+        Start(File($"{byEmail}, {byId}"));
+        var tenant = await factory.FindTenantAsync(slug);
+
+        // An administrator of the tenant asks for more than the file's passwords have, and one user's address changes.
+        await factory.ConfigureTenantAsync(tenant, new TenantSettingsChange(PasswordMinLength: 40));
+        var changed = await factory.UseAsync<UserAdminService, AdminResult<User>>(tenant, async users =>
+            await users.UpdateAsync((await users.FindAsync(id))!, new UserChanges(Email: $"{TestData.Unique("after")}@example.test"), Cancellation));
+        Assert.True(changed.Succeeded, string.Join(" ", changed.Errors));
+        Start(File($"{byEmail}, {byId}"));
+
+        // Erased, the entry's user still holds its id. A user the file adds is under the tenant's length.
+        Assert.True(await factory.UseAsync<UserAdminService, bool>(tenant, async users => await users.EraseAsync((await users.FindAsync(id))!, Cancellation)));
+        Start(File($"{byEmail}, {byId}"));
+        var error = StartFails(File($"{byEmail}, {byId}, {Entry(TestData.Unique("added"))}"));
+
+        Assert.Contains($"tenant '{slug}', user 3: its password doesn't meet the server's rules: PasswordTooShort", error.Message);
+        Assert.DoesNotContain("user 1", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("user 2", error.Message, StringComparison.Ordinal);
+        Assert.Equal(2, (await factory.AuditEventsAsync(tenant, e => e.Action == AuditActions.UserCreated)).Count);
+    }
+
+    [Fact]
+    public async Task An_existing_user_s_old_password_in_the_file_never_stops_a_start()
+    {
+        // Seeded by a version whose rules took it: 8 characters, with a capital and a digit.
+        var tenant = await factory.CreateTenantAsync();
+        var existing = await factory.CreateUserAsync(tenant);
+        var (variable, _) = Variable("Old-Passw0rd");
+
+        Start($$"""
+            { "tenants": [{ "slug": "{{tenant.Slug}}", "displayName": "Test tenant",
+              "users": [{ "email": "{{existing.Email}}", "password": "${{{variable}}}", "emailVerified": true }] }] }
+            """);
+
+        Assert.True(factory.Logs.Contains($"Seeding: user {existing.Id} in tenant {tenant.Slug} exists: left as it is"));
     }
 
     [Fact]

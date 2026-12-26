@@ -74,8 +74,8 @@ AuthServer can share a process, a DI container and a database with an app that h
 - Razor Pages in `Areas/Auth/Pages`, with the shared layout and `wwwroot/css/authserver.css`. No JavaScript framework, no inline script.
 - Every POST page keeps antiforgery (the Razor Pages default). Never `[IgnoreAntiforgeryToken]`.
 - No account enumeration: an unknown email, a wrong password, a locked or unconfirmed account get the same answer, and
-  "forgot password" always answers as if the account exists. At sign-in the answer comes after one password hash, whatever the account:
-  a path that refuses without checking the user's own calls `CheckDecoy` (ADR-0023). Only the right password on an unconfirmed account gets
+  "forgot password" always answers as if the account exists. At sign-in the answer comes after one password hash, whatever the account
+  (two for text that NFC changes, see "Passwords"): a path that refuses without checking the user's own calls `CheckDecoy` (ADR-0023). Only the right password on an unconfirmed account gets
   "confirm your email address" (and a new link, ADR-0014).
 - **Registration** ([ADR-0019](../../docs/adr/0019-registration-sets-the-password-through-its-link.md)) asks for no password:
   `userManager.CreateAsync(user)` without one, so the account is `Invited`, then `ActionEmail.SendRegistrationAsync`, whose link
@@ -87,6 +87,19 @@ AuthServer can share a process, a DI container and a database with an app that h
   and count the failure in `IUserLockStore.RunLockedAsync`, on the user as read again. Never hash a password while holding the
   row (slow, open to anyone, and waiting keeps a database connection), never count outside it, and tell the attempt that locked
   the account with `LockedTheAccount(result)`, never by reading the lockout beforehand.
+- **Passwords** ([ADR-0024](../../docs/adr/0024-password-policy.md)): `PasswordRules` is the one place with rules for a new password
+  (the tenant's `PasswordMinLength`, the list in `CommonPasswords`, the user's and the tenant's own words). It is registered as an
+  `IPasswordValidator<User>`, so every path that sets a password runs `UserManager.PasswordValidators`; one that hashes a password
+  itself runs them first. Give it a `User` with their names and address, in a scope of their tenant, or it can't see their own words.
+  Never set or read `IdentityOptions.Password`: it's a host app's. `UserPasswordHasher` is Identity's hasher after NFC: never compare,
+  hash or normalize a password anywhere else, nor trim one. Normalize only through `PasswordText.Normalize`: the BCL's takes the square
+  of the number of marks in a row, on text anyone can send. Text that NFC changes is checked as typed too, for passwords older than the
+  ADR, and both checks always run: the number of hashes must never depend on the account or the answer. No character types, expiry
+  or history: that needs an ADR. A page writes a refusal by its code (`Texts.Describe`), with a text in each language for each of the
+  rules' codes a page can meet.
+  `User.FailedPasswords` counts wrong passwords in a row, in the same save as the lockout's count, under the user's row; the right
+  password and a link that sets a new one put it back to zero, and nothing else does. At `PasswordRules.MaxFailures` the password is
+  blocked: `IsPasswordBlocked(result)`, checked before the lockout, and never told on the sign-in page.
 - **Rate limits** ([ADR-0023](../../docs/adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)): `RateLimits` holds the counters
   (one singleton, in memory), and `RequestLimits` applies them to a request: it sets 429 and `Retry-After`, and records `request.limited`
   once per limit, key, tenant and window. Never ASP.NET Core's rate limiting middleware or `RateLimiterOptions`, which are the host app's.
@@ -310,8 +323,8 @@ AuthServer can share a process, a DI container and a database with an app that h
   every rule that needs no database (the admin API's JSON rules, references `${NAME}` filled from the environment, a value written in
   the file only in Development and Testing). `StartupSeeder` checks the rest against the database, then creates what's missing
   through the Core services, one DI scope per item. It never changes or deletes what exists, and never checks it again: an item
-  that exists (a client by client id, a user by email, then by given id) is found before any check against the tenant's scopes,
-  so a change made in the console or the admin API never stops a start.
+  that exists (a client by client id, a user by email, then by given id) is found before any check against the tenant's scopes
+  or the password rules, so a change made in the console or the admin API never stops a start.
 - [ADR-0010](../../docs/adr/0010-seeding-and-tenants-changes.md): a given id held by an erased user of the same tenant
   (`IUserErasureStore.IsErasedAsync`) leaves them erased, with a warning; only another tenant's user stops startup
   (`user.id_taken`). Never create an erased user again, nor reuse their id.

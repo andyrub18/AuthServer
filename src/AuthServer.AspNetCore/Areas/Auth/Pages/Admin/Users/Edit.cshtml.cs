@@ -73,6 +73,9 @@ public sealed class EditModel(
 
     public bool LockedOut { get; private set; }
 
+    /// <summary>100 wrong passwords in a row (ADR-0024): only a new password lets the user sign in again.</summary>
+    public bool PasswordBlocked { get; private set; }
+
     public bool Administrator { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
@@ -229,6 +232,7 @@ public sealed class EditModel(
         Status = user.Status;
         EmailConfirmed = user.EmailConfirmed;
         LockedOut = user.LockoutEnd > timeProvider.GetUtcNow();
+        PasswordBlocked = user.IsPasswordBlocked;
         Administrator = user.IsAdministrator;
         CreatedAt = user.CreatedAt;
         ActiveSessions = (await sessions.CountActiveAsync([user.Id], cancellationToken)).GetValueOrDefault(user.Id);

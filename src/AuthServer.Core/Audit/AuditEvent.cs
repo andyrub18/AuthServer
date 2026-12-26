@@ -55,6 +55,9 @@ public static class AuditActions
     public const string UserSignedIn = "user.signed_in";
     public const string UserSignInFailed = "user.sign_in_failed";
     public const string UserLockedOut = "user.locked_out";
+
+    /// <summary>The 100th wrong password in a row (ADR-0024): the right one is refused too, until a link sets a new one.</summary>
+    public const string UserPasswordBlocked = "user.password_blocked";
     public const string UserSignedOut = "user.signed_out";
     public const string UserSessionsEnded = "user.sessions_ended";
     public const string UserRegistered = "user.registered";
@@ -116,7 +119,7 @@ public static class AuditActions
         ClientCreated, ClientUpdated, ApiScopeCreated, ApiScopeUpdated, TenantCreated, TenantUpdated, UserUpdated, UserDeleted,
         ClientDeleted, ClientSecretRotated, ApiScopeDeleted, UserReauthenticationFailed, UserPasswordChanged, UserEmailChanged,
         TenantSettingsChanged, TenantEmailTemplateChanged, UserMfaEnabled, UserMfaRemoved, UserRecoveryCodesGenerated,
-        UserRecoveryCodeUsed, RequestLimited,
+        UserRecoveryCodeUsed, RequestLimited, UserPasswordBlocked,
     ];
 }
 
@@ -147,6 +150,9 @@ public static class AuditReasons
 
     /// <summary>A code from an authenticator app, refused after 100 wrong ones in a row (ADR-0021).</summary>
     public const string CodesBlocked = "codes_blocked";
+
+    /// <summary>A password, right or wrong, refused after 100 wrong ones in a row (ADR-0024).</summary>
+    public const string PasswordBlocked = "password_blocked";
 
     // Which limit refused, on request.limited (ADR-0023).
 

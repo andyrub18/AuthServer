@@ -149,7 +149,7 @@ public sealed class AccountPageTests(AuthServerFactory factory)
     }
 
     [Fact]
-    public async Task A_new_password_Identity_refuses_changes_nothing()
+    public async Task A_new_password_the_rules_refuse_changes_nothing()
     {
         var user = await factory.CreateUserAsync(factory.Tenant);
         using var browser = factory.CreateBrowser();
@@ -157,7 +157,7 @@ public sealed class AccountPageTests(AuthServerFactory factory)
 
         var page = await ReadAsync(await ChangePasswordAsync(browser, TestData.Password, "short"));
 
-        Assert.Contains("Use at least 8 characters.", page);
+        Assert.Contains("Use at least 15 characters.", page);
         using var later = factory.CreateBrowser();
         await later.SignInAsync(factory.Tenant, user.Email!, TestData.Password);
     }

@@ -9,8 +9,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Settings;
 
 /// <summary>
-/// The tenant's languages and branding, for its administrators (ADR-0016), and whether its users need a second factor (ADR-0021):
-/// the same service as the admin API's <c>/tenant</c>. Its display name stays the operators' setting.
+/// The tenant's languages and branding, for its administrators (ADR-0016), whether its users need a second factor (ADR-0021), and the
+/// length of their new passwords (ADR-0024): the same service as the admin API's <c>/tenant</c>. Its display name stays the operators'
+/// setting.
 /// </summary>
 public sealed class IndexModel(TenantSettingsService settings) : PageModel
 {
@@ -32,14 +33,7 @@ public sealed class IndexModel(TenantSettingsService settings) : PageModel
     public async Task<IActionResult> OnGetAsync(string? done, CancellationToken cancellationToken)
     {
         var current = await settings.GetAsync(cancellationToken);
-        Input = new InputModel
-        {
-            Languages = [.. current.Languages],
-            DefaultLanguage = current.DefaultLanguage,
-            AccentColor = current.AccentColor,
-            EmailSenderName = current.EmailSenderName,
-            Mfa = current.Mfa,
-        };
+        Input = InputModel.From(current);
         Notice = done is not null ? Notices.GetValueOrDefault(done) : null;
         LogoUrl = await Look.LogoUrlAsync(Request, cancellationToken);
         return Page();
@@ -47,9 +41,13 @@ public sealed class IndexModel(TenantSettingsService settings) : PageModel
 
     public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
     {
+        // Such as a length that isn't a number: it binds to nothing, which would save the rest and change nothing there.
+        if (!ModelState.IsValid)
+            return await RefusedAsync([], cancellationToken);
+
         var result = await settings.UpdateAsync(
             new TenantSettingsChange(Input.Languages, Input.DefaultLanguage ?? string.Empty, Input.AccentColor ?? string.Empty,
-                Input.EmailSenderName ?? string.Empty, Input.Mfa),
+                Input.EmailSenderName ?? string.Empty, Input.Mfa, Input.PasswordMinLength),
             cancellationToken);
         if (result.Succeeded)
             return RedirectToPage(new { done = "saved" });
@@ -79,16 +77,7 @@ public sealed class IndexModel(TenantSettingsService settings) : PageModel
             ModelState.AddModelError(string.Empty, error);
 
         if (!keepInput)
-        {
-            var current = await settings.GetAsync(cancellationToken);
-            Input = new InputModel
-            {
-                Languages = [.. current.Languages],
-                DefaultLanguage = current.DefaultLanguage,
-                AccentColor = current.AccentColor,
-                EmailSenderName = current.EmailSenderName,
-            };
-        }
+            Input = InputModel.From(await settings.GetAsync(cancellationToken));
 
         LogoUrl = await Look.LogoUrlAsync(Request, cancellationToken);
         return Page();
@@ -109,6 +98,20 @@ public sealed class IndexModel(TenantSettingsService settings) : PageModel
 
         /// <summary>Null when the form didn't send it: it stays as it is.</summary>
         public MfaPolicy? Mfa { get; set; }
+
+        /// <summary>The fewest characters of a new password (ADR-0024). Null when the form didn't send it: it stays as it is.</summary>
+        public int? PasswordMinLength { get; set; }
+
+        // Every field, wherever the form is drawn from the stored settings: one left out would be saved as its default.
+        internal static InputModel From(TenantSettings settings) => new()
+        {
+            Languages = [.. settings.Languages],
+            DefaultLanguage = settings.DefaultLanguage,
+            AccentColor = settings.AccentColor,
+            EmailSenderName = settings.EmailSenderName,
+            Mfa = settings.Mfa,
+            PasswordMinLength = settings.PasswordMinLength,
+        };
     }
 
     /// <summary>The languages AuthServer ships, with their names.</summary>

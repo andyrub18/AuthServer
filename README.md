@@ -10,8 +10,8 @@ and logout, plus admin pages for clients, API scopes and users. Users reset a fo
 their own password and email address. Sessions live on the server: users see theirs and can sign out everywhere, and
 administrators can end a user's sessions. Products' back ends manage their users, clients and API scopes through an admin API,
 as service clients, and the operators' service clients manage tenants.
-Users can add an authenticator app, with recovery codes, and a tenant can require one. Failed sign-ins are limited per account and
-per IP address.
+Users can add an authenticator app, with recovery codes, and a tenant can require one. New passwords are checked against a list of
+common ones, and each tenant sets their shortest length. Failed sign-ins are limited per account and per IP address.
 Each tenant keeps an append-only record of sign-ins, failures and changes, which its administrators read.
 Pages and emails speak English, French and Haitian Creole, in each tenant's look, and tenants may write their own emails.
 One server hosts many tenants, each a separate identity provider with its own issuer, users, clients and signing key.
@@ -39,7 +39,7 @@ You need the .NET 10 SDK and Docker.
 
 ```bash
 docker compose up -d                       # PostgreSQL on localhost:5432, with the authserver role and database
-dotnet user-secrets set "AuthServer:Bootstrap:Password" "<a password>" --project src/AuthServer.Host
+dotnet user-secrets set "AuthServer:Bootstrap:Password" "<a password>" --project src/AuthServer.Host   # 15 characters or more
 dotnet run --project src/AuthServer.Host   # https://localhost:7028
 ```
 
@@ -97,17 +97,20 @@ Users manage their own account at `/t/<tenant>/Auth` ([ADR-0014](docs/adr/0014-s
 - A wrong current password counts toward the lockout. Users get at most one link of each kind they ask for per
   `LinkRequestInterval` (5 minutes); links that administrators send don't wait.
 
-Repeated attempts are held back in two ways ([ADR-0022](docs/adr/0022-one-attempt-counted-at-a-time.md),
-[ADR-0023](docs/adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)):
+Repeated attempts are held back in three ways ([ADR-0022](docs/adr/0022-one-attempt-counted-at-a-time.md),
+[ADR-0023](docs/adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md),
+[ADR-0024](docs/adr/0024-password-policy.md)):
 
 - **Lockout:** five failed attempts in a row lock an account for 5 minutes, wherever they come from.
+- **At most 100 wrong passwords in a row:** then the password is blocked, and even the right one is refused, until a link sets a new
+  one (see "Passwords").
 - **Rate limits**, under `AuthServer:RateLimits` (see "Configuration"): failed sign-ins and password checks at once per IP address,
   sign-in attempts per typed email address, and "forgot password" and registration forms per IP address. Past a limit the page
   answers 429, with a `Retry-After` header and "Too many attempts. Try again in a few minutes.", even to the right password.
 
 The sign-in page gives every failure the same text, after the same work: an unknown address, a wrong password, and a disabled or
-locked account. So a user whose account is locked reads "Invalid email or password", with the advice to wait a few minutes. The
-tenant's audit events say what happened.
+locked account, and a blocked password. So a user whose account is locked, or whose password is blocked, reads "Invalid email or
+password", with the advice to wait a few minutes or to set a new password. The tenant's audit events say what happened.
 
 The compose file creates PostgreSQL's `authserver` role on a new volume only. If you have a volume from an earlier
 version, remove it once: `docker compose down -v`.
@@ -260,11 +263,11 @@ so does an app that calls `InitializeAuthServerAsync`.
     them the link that verifies the address and sets a password, from the console or the admin API. A user
     without a password is invited, but seeding sends no email: send the invitation from the console or the admin API.
 - **The whole file is checked before anything is written:** its JSON (comments are allowed; unknown and repeated members are
-  refused), the variables it names, the console's rules, a verified address for every password, and the server's password
-  rules. Then each tenant is made with its API
-  scopes, clients and users, one at a time. When an item fails for a reason only the database knows, such as a user id that
-  another tenant's user holds, startup stops and names it. The items made before it stay, and a start after the fix creates the
-  rest.
+  refused), the variables it names, the console's rules, a verified address for every password, and the server's
+  rules for the passwords of users still to be created (see "Passwords"; a tenant that the file creates starts at 15
+  characters). Then each tenant is made with its API scopes, clients and users, one at a time. When an item fails for a reason
+  only the database knows, such as a user id that another tenant's user holds, startup stops and names it. The items made before
+  it stay, and a start after the fix creates the rest.
 - **Messages and logs name items by key or id:** a slug, a scope's name, a client id. Users are named by their position in their
   tenant's list and their id, never by address.
 
@@ -305,6 +308,37 @@ Tokens from one tenant don't validate at an app configured for another, and a cl
 - A client's **home URL** (optional) is where emailed links offer to send people back to, after they set their password.
 - Send `ui_locales` (such as `ui_locales=ht fr`) in the authorization request to show the sign-in pages in your app's language.
   The discovery document lists the tenant's languages in `ui_locales_supported`.
+
+## Passwords
+
+A new password follows the same rules wherever it is set: an emailed link, the change of password page, a seed file and the
+bootstrap administrator ([ADR-0024](docs/adr/0024-password-policy.md)).
+
+- **Length:** at least 15 characters. A tenant can choose from 8 to 64: `passwordMinLength`, on the console's **Tenant** page or
+  with `PATCH /tenant`. Keep 15 unless the tenant also requires two-step sign-in: a password that stands alone needs the length.
+- **Not a common one:** AuthServer has a list of about 214,000 passwords that many people use, and asks no outside service.
+  Digits, symbols and spaces around a common word of 8 letters or more don't hide it: `Password1234567!` is refused. The list
+  has no shorter words, so `Dragon` with enough digits after it passes.
+- **Not your own words:** the user's email address or names, or the tenant's name or slug, alone or with digits and symbols around.
+  One made only of digits is refused only alone or with symbols around: a longer number may hold it by chance.
+- **Nothing else:** no capital letters or digits to add, no expiry, no history. A few unrelated words make a good password.
+- **Not text:** broken Unicode is refused, and so are more than 30 accents or other marks on one letter.
+- **Existing passwords keep working,** whatever their length. The rules apply the next time one is set.
+
+After 100 wrong passwords in a row, at sign-in or where a page asks for the password again, a password is **blocked**: the right one
+is refused too, while open sessions keep working. The right password, before that, starts the count again. The user sets a new
+password with "Forgot your password?", or with a link that an administrator sends from the console's user page, which shows the
+block. Anyone who knows an address can block its password this way, but it takes them about an hour and a half.
+
+If emails can't be sent and nobody can sign in to the console, unblock a password in the database, as a superuser (the server's own
+role sees one tenant at a time):
+
+```sql
+UPDATE auth.users SET failed_passwords = 0 WHERE id = '<user id>';
+```
+
+The list comes from two public ones, with their licenses beside it
+([README](src/AuthServer.Core/Users/CommonPasswords/README.md)). `dotnet run tools/build-common-passwords.cs` builds it again.
 
 ## Two-step sign-in
 
@@ -439,8 +473,8 @@ A product's back end manages the tenant's users, clients and API scopes through 
 | `GET /tenants`, `GET /tenants/{id}` | Lists tenants by id (`limit`, `cursor`), reads one | `admin.tenants.manage` |
 | `POST /tenants` | Creates a tenant and invites its first administrator: `slug`, `displayName`, `signUp` (`closed` or `open`), `administrator` (`email`, `firstName`, `lastName`, `language`). Answers 201. If the invitation can't be sent, the answer is a 500 with no problem code, though the tenant and its administrator were created | `admin.tenants.manage` |
 | `PATCH /tenants/{id}` | Changes `displayName`, `signUp` or `status` (`active`, `suspended`) | `admin.tenants.manage` |
-| `GET /tenant` | The caller's tenant: `languages`, `defaultLanguage`, `accentColor`, `emailSenderName`, `hasLogo` and `mfa` | `admin.tenant.manage` |
-| `PATCH /tenant` | Changes `languages` (replaced whole), `defaultLanguage`, `accentColor` (`#RRGGBB`), `emailSenderName` (at most 64 characters) or `mfa` (`optional` or `required`), as a merge patch: `null` clears the color or the sender name. Answers the settings | `admin.tenant.manage` |
+| `GET /tenant` | The caller's tenant: `languages`, `defaultLanguage`, `accentColor`, `emailSenderName`, `hasLogo`, `mfa` and `passwordMinLength` | `admin.tenant.manage` |
+| `PATCH /tenant` | Changes `languages` (replaced whole), `defaultLanguage`, `accentColor` (`#RRGGBB`), `emailSenderName` (at most 64 characters), `mfa` (`optional` or `required`) or `passwordMinLength` (8 to 64, for new passwords), as a merge patch: `null` clears the color or the sender name. Answers the settings | `admin.tenant.manage` |
 | `PUT /tenant/logo`, `DELETE /tenant/logo` | Sets the logo, the image as the body with its `Content-Type` (`image/png`, `image/jpeg` or `image/webp`, at most 200 KB), or removes it. Answers 204 | `admin.tenant.manage` |
 | `GET /tenant/email-templates` | The tenant's own templates: `message`, `language`, `updatedAt`. Answers `{"items": [...]}` | `admin.tenant.manage` |
 | `GET /tenant/email-templates/{message}/{language}` | The template in effect: `subject`, `body`, and `custom` (whether it's the tenant's own) | `admin.tenant.manage` |
@@ -481,7 +515,7 @@ never cached (`Cache-Control: no-store`).
 ### Audit events
 
 Each tenant records what happens to its accounts and settings ([ADR-0006](docs/adr/0006-audit-events.md)): sign-ins and why
-they failed, lockouts, sign-outs, sessions ended, registrations, links issued and used, sign-ins to apps, revocations,
+they failed, lockouts, blocked passwords, sign-outs, sessions ended, registrations, links issued and used, sign-ins to apps, revocations,
 changes made through the console or the admin API, password and email changes users make themselves, authenticators set up and
 removed, recovery codes made and used, a password or code refused when the console or the account pages asked for it again, and
 rate limits reached (`request.limited`, once per window; its reason names the limit). Each event says who acted (a user, a service client, an operator, an
@@ -560,7 +594,7 @@ All settings live under `AuthServer` unless noted.
 | `Database:ApplyMigrationsOnStartup` | Migrate at startup. Fine for development and single instances; run migrations separately otherwise. |
 | `Credentials:Mode` | `Certificates` (default, required in production), `Development` (self-signed, local only) or `Ephemeral` (tests). |
 | `Credentials:Encryption:Path` / `Password` | PFX used to encrypt authorization codes and refresh tokens. Signing keys aren't configured: each tenant gets its own, below. |
-| `Bootstrap:Email` / `Password` | The operators' first administrator, in the `system` tenant, created only when there is none. Remove it once you have one. |
+| `Bootstrap:Email` / `Password` | The operators' first administrator, in the `system` tenant, created only when there is none. The password follows the rules in "Passwords", or startup stops. Remove both once you have an administrator. |
 | `Seed:Path` | A seed file, applied at startup: absolute, or relative to the content root. See "Seeding". |
 | `Smtp:Host`, `Port`, `Security`, `UserName`, `Password`, `FromAddress`, `FromName` | Outgoing email. `Security` is `StartTls`, `SslOnConnect` or `None`. A tenant's email sender name replaces `FromName` for its emails; the address stays `FromAddress`. |
 | `AccessTokenLifetime`, `RefreshTokenLifetime` | Defaults: 1 hour, 14 days. |
@@ -641,7 +675,11 @@ the key ring to survive restarts, and to be encrypted in production. If the app 
 its security stamp validators and their settings stay its own: the server's check uses `SecurityStampValidatorOptions` named
 `AuthServer.Session`, and signing out of the server never touches Identity's other cookies. Two-step sign-in uses its own
 cookie scheme, `AuthServer.TwoFactor`, never Identity's two-factor schemes, and Identity's TOTP provider under its own name,
-`AuthServer.Authenticator`, so a provider the app registers under Identity's default name stays the app's. `AddAuthServer` registers one
+`AuthServer.Authenticator`, so a provider the app registers under Identity's default name stays the app's. AuthServer's password rules
+and the app's don't meet either: it neither sets nor reads `IdentityOptions.Password`. To add a check of your own for AuthServer's
+users, such as a leaked passwords service, register another `IPasswordValidator<User>` (`AuthServer.Core.Users`): it runs next to
+AuthServer's, and its refusal reads "Choose another password." The lockout and confirmed email settings in `IdentityOptions` are
+still shared. `AddAuthServer` registers one
 hosted service, which sends the emails of "Forgot your password?" in the background, through the app's `IEmailSender` if it
 registered one first.
 

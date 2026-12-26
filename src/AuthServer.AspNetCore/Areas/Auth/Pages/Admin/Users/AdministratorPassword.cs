@@ -30,6 +30,10 @@ internal static class AdministratorPassword
     /// <summary>Too many passwords are being checked for this IP address (ADR-0023): this one wasn't looked at.</summary>
     internal const string RateLimited = "Too many attempts. Nothing was changed. Try again in a few minutes.";
 
+    /// <summary>100 wrong passwords in a row (ADR-0024). Told plainly: it takes this administrator's session to read it.</summary>
+    internal const string PasswordBlocked =
+        "Your password is blocked after too many wrong attempts. Nothing was changed. Set a new one with \"Forgot your password?\" on the sign-in page.";
+
     internal const string Missing = "Type your password: this action on another administrator asks for it.";
 
     internal const string MissingCode = "Type a code from your authenticator app, or a recovery code, with your password: this action asks for it.";
@@ -60,6 +64,7 @@ internal static class AdministratorPassword
             ReauthenticationOutcome.Accepted => null,
             ReauthenticationOutcome.MissingCode => MissingCode,
             ReauthenticationOutcome.RateLimited => RateLimited,
+            ReauthenticationOutcome.PasswordBlocked => PasswordBlocked,
             _ => administrator.TwoFactorEnabled ? RefusalWithCode : Refusal,
         };
     }

@@ -1,3 +1,5 @@
+using AuthServer.Core.Users;
+
 namespace AuthServer.Core.Tenancy;
 
 /// <summary>The tenant of the current request or operation, or none.</summary>
@@ -30,6 +32,9 @@ public sealed record CurrentTenant(Guid Id, string Slug, string DisplayName, Sig
     /// <summary>Whether its users need a second factor to sign in (ADR-0021).</summary>
     public bool RequiresMfa => Mfa == MfaPolicy.Required;
 
+    /// <inheritdoc cref="Tenant.PasswordMinLength"/>
+    public int PasswordMinLength { get; init; } = PasswordRules.DefaultMinLength;
+
     /// <summary>The language of someone whose own is <paramref name="tag"/>: it when the tenant enables it, else the default.</summary>
     public string LanguageFor(string? tag) => Localization.Languages.Match(tag, Languages) ?? DefaultLanguage;
 
@@ -43,6 +48,7 @@ public sealed record CurrentTenant(Guid Id, string Slug, string DisplayName, Sig
             AccentColor = tenant.AccentColor,
             EmailSenderName = tenant.EmailSenderName,
             Mfa = tenant.Mfa,
+            PasswordMinLength = tenant.PasswordMinLength,
         };
     }
 }

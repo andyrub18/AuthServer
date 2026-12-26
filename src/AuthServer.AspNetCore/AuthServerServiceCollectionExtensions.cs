@@ -202,16 +202,17 @@ public static class AuthServerServiceCollectionExtensions
 
     private static void AddIdentity(IServiceCollection services)
     {
+        // AuthServer's own password rules and hasher (ADR-0024), for its users alone. Before AddIdentityCore, which adds Identity's
+        // only when there are none: those read IdentityOptions.Password, which is a host app's. An app that registered a check of its
+        // own for User keeps it, next to this one.
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPasswordValidator<User>, PasswordRules>());
+        services.TryAddScoped<IPasswordHasher<User>, UserPasswordHasher>();
+
         // AddIdentityCore rather than AddIdentity: AddIdentity would take over the app's default schemes.
         services.AddIdentityCore<User>(identity =>
             {
                 identity.User.RequireUniqueEmail = true;
                 identity.SignIn.RequireConfirmedEmail = true;
-                identity.Password.RequiredLength = 8;
-                identity.Password.RequireDigit = true;
-                identity.Password.RequireLowercase = true;
-                identity.Password.RequireUppercase = true;
-                identity.Password.RequireNonAlphanumeric = false;
             })
             .AddClaimsPrincipalFactory<AuthServerUserClaimsPrincipalFactory>()
             // Identity's own TOTP check (ADR-0021), under AuthServer's name: Identity's default name is a host app's.

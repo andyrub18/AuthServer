@@ -19,6 +19,9 @@ internal enum ReauthenticationOutcome
 
     LockedOut,
 
+    /// <summary>100 wrong passwords in a row (ADR-0024): waiting changes nothing, only a new password by an emailed link does.</summary>
+    PasswordBlocked,
+
     /// <summary>
     /// The user changed while the check waited its turn: this session has ended, or is about to. The page sends the browser to
     /// sign in, whether what was typed was right or not, and doesn't draw itself again: the user it holds has the new values.
@@ -45,6 +48,7 @@ internal sealed record Reauthentication(ReauthenticationOutcome Outcome, bool Wi
         ReauthenticationOutcome.MissingCode => Resources.PageTexts.Common_CodeMissing,
         ReauthenticationOutcome.CodesBlocked => Resources.PageTexts.Common_CodesBlocked,
         ReauthenticationOutcome.LockedOut => Resources.PageTexts.Common_LockedOut,
+        ReauthenticationOutcome.PasswordBlocked => Resources.PageTexts.Common_PasswordBlocked,
         ReauthenticationOutcome.RateLimited => Resources.PageTexts.Common_TooManyAttempts,
         _ when WithCode => Resources.PageTexts.Common_WrongPasswordOrCode,
         _ => Resources.PageTexts.Common_WrongCurrentPassword,
@@ -63,7 +67,7 @@ internal static class CurrentPassword
     /// toward lockout; then, if the user has an authenticator app, <paramref name="code"/>, by the second step's rules
     /// (<see cref="AuthenticatorService.CheckAsync"/>). A missing code is refused before anything is checked. A refusal records
     /// <c>user.reauthentication_failed</c> with <paramref name="action"/>, and the other administrator as <c>target</c> when there's
-    /// one; and <c>user.locked_out</c> when it locks the account. Neither the password nor the code is kept.
+    /// one; <c>user.locked_out</c> when it locks the account, and <c>user.password_blocked</c> when it blocks the password. Neither the password nor the code is kept.
     /// The session behind the request must still stand once both are checked: each check waits for the user's row and reads the user
     /// again (ADR-0022), and going on with a new security stamp would, for example, send a link that a password reset should have voided.
     /// A right password in a session that ended records nothing: a wrong one is still counted and recorded.
@@ -88,15 +92,17 @@ internal static class CurrentPassword
         if (!result.Succeeded)
         {
             var lockedNow = AuthServerSignInManager.LockedTheAccount(result);
+            var blockedNow = AuthServerSignInManager.BlockedThePassword(result);
 
             // Sign-in failures' reasons (ADR-0006), which also make the event's outcome a failure.
             var reason = result switch
             {
                 { IsNotAllowed: true } => user.DisabledAt is null ? AuditReasons.EmailUnconfirmed : AuditReasons.Disabled,
+                _ when AuthServerSignInManager.IsPasswordBlocked(result) => AuditReasons.PasswordBlocked,
                 { IsLockedOut: true } when !lockedNow => AuditReasons.LockedOut,
                 _ => AuditReasons.WrongPassword,
             };
-            await RecordAsync(audit, user, reason, action, target, lockedNow);
+            await RecordAsync(audit, user, reason, action, target, lockedNow, blockedNow);
         }
 
         // The stamp changed while this waited: a password or address change, "sign out everywhere", an authenticator set up or removed.
@@ -106,7 +112,13 @@ internal static class CurrentPassword
             return new Reauthentication(ReauthenticationOutcome.SessionEnded, withCode);
 
         if (!result.Succeeded)
-            return new Reauthentication(result.IsLockedOut ? ReauthenticationOutcome.LockedOut : ReauthenticationOutcome.WrongPassword, withCode);
+        {
+            // Blocked first, on the attempt that did it too: "wait a few minutes" would be the wrong advice.
+            var outcome = AuthServerSignInManager.IsPasswordBlocked(result) || AuthServerSignInManager.BlockedThePassword(result)
+                ? ReauthenticationOutcome.PasswordBlocked
+                : result.IsLockedOut ? ReauthenticationOutcome.LockedOut : ReauthenticationOutcome.WrongPassword;
+            return new Reauthentication(outcome, withCode);
+        }
 
         if (!withCode)
             return new Reauthentication(ReauthenticationOutcome.Accepted, withCode);
@@ -133,7 +145,8 @@ internal static class CurrentPassword
         }, withCode);
     }
 
-    private static async Task RecordAsync(AuditService audit, User user, string reason, string action, Guid? target, bool lockedNow)
+    private static async Task RecordAsync(
+        AuditService audit, User user, string reason, string action, Guid? target, bool lockedNow, bool blockedNow = false)
     {
         var subject = AuditSubject.User(user.Id);
         var data = new Dictionary<string, string> { ["action"] = action };
@@ -142,5 +155,7 @@ internal static class CurrentPassword
         await audit.RecordAsync(new AuditRecord(AuditActions.UserReauthenticationFailed, subject, reason, Data: data));
         if (lockedNow)
             await audit.RecordAsync(new AuditRecord(AuditActions.UserLockedOut, subject));
+        if (blockedNow)
+            await audit.RecordAsync(new AuditRecord(AuditActions.UserPasswordBlocked, subject));
     }
 }

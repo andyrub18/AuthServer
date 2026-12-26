@@ -67,7 +67,7 @@ public sealed class StartupSeeder(IServiceScopeFactory scopes, ILogger<StartupSe
     }
 
     // What only the database or the server's settings can tell, for the whole file, before anything is written: the scopes clients
-    // name, an API client's API, and Identity's rules for user names and passwords.
+    // name, an API client's API, Identity's rules for user names, and the password rules (ADR-0024) for the users still to be created.
     private async Task<Dictionary<string, Tenant?>> CheckAsync(SeedFile file, Tenant system, CancellationToken cancellationToken)
     {
         var problems = new List<string>();
@@ -104,13 +104,23 @@ public sealed class StartupSeeder(IServiceScopeFactory scopes, ILogger<StartupSe
                     problems.Add($"{where}, client '{client.ClientId}': an API client's id is the API it checks tokens for, and no API scope names '{client.ClientId}' as its API.");
             }
 
+            // The password rules read the tenant: one still to be created has its own name and slug, and the length every tenant starts with.
+            var checkedAs = found ?? new Tenant { Slug = tenant.Slug, DisplayName = tenant.DisplayName ?? string.Empty };
             foreach (var (user, index) in (tenant.Users ?? []).Select((user, index) => (user, index)))
             {
-                var errors = await InScopeAsync(found ?? system, async services =>
+                var errors = await InScopeAsync(checkedAs, async services =>
                 {
                     var users = services.GetRequiredService<UserAdminService>();
                     var all = users.Check(AsNewUser(user)).ToList();
-                    if (user.Password is not null && await users.PasswordErrorsAsync(user.Email, user.Password) is { Count: > 0 } codes)
+                    if (user.Password is null)
+                        return all;
+
+                    // A user who exists keeps their password, whatever the file says: a tenant that asks for longer ones since, or
+                    // the rules themselves, never stop a start.
+                    if (found is not null && all.Count == 0 && await FindUserAsync(services, user, cancellationToken) is not null)
+                        return all;
+
+                    if (await users.PasswordErrorsAsync(AsNewUser(user), user.Password) is { Count: > 0 } codes)
                         all.Add($"its password doesn't meet the server's rules: {string.Join(", ", codes)}.");
                     return all;
                 });
@@ -175,16 +185,10 @@ public sealed class StartupSeeder(IServiceScopeFactory scopes, ILogger<StartupSe
     {
         var (id, erased, result) = await InScopeAsync(tenant, async services =>
         {
-            var users = services.GetRequiredService<UserAdminService>();
-            // By email address, then by the given id: a user of this tenant whose address changed since it was seeded is still found.
-            if (await users.FindByEmailAsync(user.Email) is { } existing)
-                return (existing.Id, false, (AdminResult<User>?)null);
-            if (user.Id is { } givenId && await users.FindAsync(givenId) is { } holder)
-                return (holder.Id, false, null);
-            // The tenant's queries no longer see an erased user, but their row keeps the id: they stay erased (ADR-0010).
-            if (user.Id is { } erasedId && await services.GetRequiredService<IUserErasureStore>().IsErasedAsync(erasedId, cancellationToken))
-                return (erasedId, true, null);
+            if (await FindUserAsync(services, user, cancellationToken) is { } found)
+                return (found.Id, found.Erased, (AdminResult<User>?)null);
 
+            var users = services.GetRequiredService<UserAdminService>();
             var created = await users.CreateWithPasswordAsync(AsNewUser(user), user.Password, user.EmailVerified, cancellationToken);
             if (created.Code == UserAdminService.EmailTaken.Code && await users.FindByEmailAsync(user.Email) is { } other)
                 return (other.Id, false, null);
@@ -202,6 +206,21 @@ public sealed class StartupSeeder(IServiceScopeFactory scopes, ILogger<StartupSe
                 ["This id belongs to a user of another tenant, who may have been erased: ids are unique on the whole server and never reused."]);
         else
             throw Failed(UserWhere(tenant.Slug, user, index), result.Code, result.Errors);
+    }
+
+    // The user of the scope's tenant that an entry names, if they exist.
+    private static async Task<(Guid Id, bool Erased)?> FindUserAsync(IServiceProvider services, SeedUser user, CancellationToken cancellationToken)
+    {
+        var users = services.GetRequiredService<UserAdminService>();
+        // By email address, then by the given id: a user of this tenant whose address changed since it was seeded is still found.
+        if (await users.FindByEmailAsync(user.Email) is { } existing)
+            return (existing.Id, false);
+        if (user.Id is { } givenId && await users.FindAsync(givenId) is { } holder)
+            return (holder.Id, false);
+        // The tenant's queries no longer see an erased user, but their row keeps the id: they stay erased (ADR-0010).
+        if (user.Id is { } erasedId && await services.GetRequiredService<IUserErasureStore>().IsErasedAsync(erasedId, cancellationToken))
+            return (erasedId, true);
+        return null;
     }
 
     private static NewUser AsNewUser(SeedUser user) =>

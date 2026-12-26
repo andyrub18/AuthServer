@@ -23,7 +23,7 @@ public sealed class AdminApiTenantTests(AuthServerFactory factory)
 
         var initial = await AdminApi.ReadJsonAsync(await SendAsync(browser, tenant, token, HttpMethod.Get, "tenant"));
         var patched = await SendAsync(browser, tenant, token, HttpMethod.Patch, "tenant",
-            new { languages = new[] { "fr", "en" }, defaultLanguage = "fr", accentColor = "#8A1C7C", emailSenderName = "Acme" });
+            new { languages = new[] { "fr", "en" }, defaultLanguage = "fr", accentColor = "#8A1C7C", emailSenderName = "Acme", passwordMinLength = 12 });
         var changed = await AdminApi.ReadJsonAsync(patched);
         var cleared = await AdminApi.ReadJsonAsync(await SendAsync(browser, tenant, token, HttpMethod.Patch, "tenant", Json("{\"accentColor\":null}")));
 
@@ -32,19 +32,22 @@ public sealed class AdminApiTenantTests(AuthServerFactory factory)
         Assert.Equal(JsonValueKind.Null, initial.GetProperty("accentColor").ValueKind);
         Assert.Equal(JsonValueKind.Null, initial.GetProperty("emailSenderName").ValueKind);
         Assert.False(initial.GetProperty("hasLogo").GetBoolean());
+        Assert.Equal(15, initial.GetProperty("passwordMinLength").GetInt32());
         Assert.Equal(HttpStatusCode.OK, patched.StatusCode);
         Assert.True(patched.Headers.CacheControl?.NoStore);
         Assert.Equal(["en", "fr"], Strings(changed.GetProperty("languages")));
         Assert.Equal("fr", changed.GetProperty("defaultLanguage").GetString());
         Assert.Equal("#8a1c7c", changed.GetProperty("accentColor").GetString());
         Assert.Equal("Acme", changed.GetProperty("emailSenderName").GetString());
+        Assert.Equal(12, changed.GetProperty("passwordMinLength").GetInt32());
+        Assert.Equal(12, cleared.GetProperty("passwordMinLength").GetInt32());
         Assert.Equal(JsonValueKind.Null, cleared.GetProperty("accentColor").ValueKind);
         Assert.Equal("Acme", cleared.GetProperty("emailSenderName").GetString());
         Assert.Equal(["en", "fr"], Strings(cleared.GetProperty("languages")));
 
         var events = await factory.AuditEventsAsync(tenant, e => e.Action == AuditActions.TenantSettingsChanged);
         Assert.Equal(
-            ["accent_color", "languages default_language accent_color email_sender_name"],
+            ["accent_color", "languages default_language accent_color email_sender_name password_min_length"],
             events.Select(e => AuditService.DataOf(e)["fields"]).Order());
         Assert.All(events, e => Assert.Equal((AuditSubjectTypes.Tenant, tenant.Id.ToString()), (e.SubjectType, e.SubjectId)));
     }
@@ -57,6 +60,10 @@ public sealed class AdminApiTenantTests(AuthServerFactory factory)
     [InlineData("{\"languages\":null}")]
     [InlineData("{\"defaultLanguage\":\"ht\"}")]
     [InlineData("{\"defaultLanguage\":null}")]
+    [InlineData("{\"passwordMinLength\":7}")]
+    [InlineData("{\"passwordMinLength\":65}")]
+    [InlineData("{\"passwordMinLength\":null}")]
+    [InlineData("{\"passwordMinLength\":15.5}")]
     [InlineData("{\"emailSenderName\":\"Acme\\r\\nBcc: someone@example.test\"}")]
     [InlineData("{\"emailSenderName\":\"0123456789012345678901234567890123456789012345678901234567890123456789\"}")]
     public async Task A_refused_setting_answers_validation_failed_and_changes_nothing(string patch)
