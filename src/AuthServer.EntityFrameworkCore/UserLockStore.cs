@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AuthServer.EntityFrameworkCore;
 
 /// <summary>
-/// Holds a user's row for the length of a transaction (ADR-0021), as signing keys hold their tenant's. The scope's context is
+/// Holds a user's row for the length of a transaction (ADR-0021, ADR-0022), as signing keys hold their tenant's. The scope's context is
 /// Identity's too, so the saves of <see cref="Microsoft.AspNetCore.Identity.UserManager{TUser}"/> inside the work join the transaction.
 /// </summary>
 internal sealed class UserLockStore(AuthServerDbContext db) : IUserLockStore

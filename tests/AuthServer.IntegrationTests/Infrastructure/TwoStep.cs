@@ -32,9 +32,9 @@ public static partial class TwoStep
 
         var user = await users.FindByIdAsync(userId.ToString());
         var key = authenticators.NewKey();
-        var enabled = await authenticators.EnableAsync(user!, key, Totp.Code(key), keptSessionId: null);
-        Assert.True(enabled.Succeeded);
-        return new Authenticator(key, enabled.Value!);
+        var setup = await authenticators.EnableAsync(user!, key, Totp.Code(key), keptSessionId: null);
+        Assert.Equal(SetupOutcome.Enabled, setup.Outcome);
+        return new Authenticator(key, setup.RecoveryCodes);
     }
 
     /// <summary>A tenant of the test's own that requires a second factor.</summary>

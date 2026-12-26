@@ -55,6 +55,7 @@ public static class SessionEndCauses
 public sealed class SessionService(
     ISessionStore sessions,
     UserManager<User> userManager,
+    IUserLockStore locks,
     IOpenIddictAuthorizationManager authorizations,
     IOpenIddictTokenManager tokens,
     AuditService audit,
@@ -143,19 +144,33 @@ public sealed class SessionService(
     /// Ends every session of the user, rotates their security stamp so refresh tokens issued before stop working, and revokes their
     /// grants and tokens so introspection and the admin API agree (ADR-0005): "sign out everywhere", a password set, or an administrator
     /// cutting a user off. <paramref name="cause"/> is one of <see cref="SessionEndCauses"/>, for the audit event.
+    /// <paramref name="user"/> is read again first: a change the caller hasn't saved is lost.
     /// </summary>
-    public async Task<int> EndAllAsync(User user, string cause, CancellationToken cancellationToken = default)
+    public Task<int> EndAllAsync(User user, string cause, CancellationToken cancellationToken = default) =>
+        EndAllAsync(user, cause, change: null, cancellationToken);
+
+    /// <summary>The same, saving <paramref name="change"/> with the new stamp. It may run more than once: it only changes the user.</summary>
+    internal async Task<int> EndAllAsync(User user, string cause, Action<User>? change, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentException.ThrowIfNullOrEmpty(cause);
 
         // The stamp first: a sign-in that lands in between gets the new stamp, and its row is then deleted with the others.
-        var result = await userManager.UpdateSecurityStampAsync(user);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(
-                "The security stamp could not be rotated: " + string.Join(", ", result.Errors.Select(error => error.Code)));
+        // Holding the user's row, on the user as read again: many callers have just saved a new password or address, and a wrong
+        // password counted since (ADR-0022) would fail this save on the concurrency stamp, leaving their change half done.
+        await locks.RunLockedAsync(user, async () =>
+        {
+            change?.Invoke(user);
+            var result = await userManager.UpdateSecurityStampAsync(user);
+            return result.Succeeded
+                ? result
+                : throw new InvalidOperationException(
+                    "The security stamp could not be rotated: " + string.Join(", ", result.Errors.Select(error => error.Code)));
+        }, cancellationToken);
 
-        var ended = await sessions.DeleteForUserAsync(user.Id, cancellationToken);
+        // Not cancellable from here on: the stamp is saved, and the change with it. A caller that hung up now would leave the tokens
+        // unrevoked and the events unwritten, and trying again wouldn't record a disable that is already there.
+        var ended = await sessions.DeleteForUserAsync(user.Id, CancellationToken.None);
         await RevokeAndRecordAsync(user, ended, cause);
         return ended;
     }

@@ -61,6 +61,9 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
   there). `TwoStep.KeyOn(page)` reads a setup page's key and its protected field, `RecoveryCodesOn(page)` the codes shown.
   The contract suite never switches its shared tenant to `required`. Codes sent at once: one browser per request, each past
   the password step, then `Task.WhenAll` (`Wrong_codes_sent_at_once_each_count_toward_the_lockout`).
+  For a change that lands while an attempt waits, `factory.QueueOnUserAsync(userId, steps)` holds the user's row and queues each
+  step behind the one before it (`ChangesMeetingAttemptsTests`): never a delay, nor `pg_stat_activity`, which PostgreSQL
+  freezes for the length of a transaction.
 - Personal data in logs: `factory.Logs` captures every log entry. Check that a test user's email address never appears in it.
   `factory.WithTraceLogging()` is a second server on the same database with OpenIddict at Trace, logging into the same `Logs`:
   drive a whole flow through it with `AuthServerFactory.CreateBrowser(traced)`, since its keys are its own.

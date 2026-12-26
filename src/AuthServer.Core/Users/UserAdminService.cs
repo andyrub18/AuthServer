@@ -291,9 +291,9 @@ public sealed partial class UserAdminService(
             }
             finally
             {
-                // Even when ending the sessions fails (a concurrent write to the user, a database fault): the address changed, and
-                // the stamp with it, so the old address hears of it. The failure then reaches the caller without the event, since
-                // the context may still hold the failed write. Never throws.
+                // Even when ending the sessions fails (a database fault): the address changed, and the stamp with it, so the old
+                // address hears of it. The failure then reaches the caller without the event, since the context may still hold
+                // the failed write. Never throws.
                 data["notice"] = await EmailChangedNotice.SendAsync(emailSender, emailComposer, logger, user, before.Email, before.EmailConfirmed,
                     timeProvider.GetUtcNow());
             }
@@ -345,11 +345,14 @@ public sealed partial class UserAdminService(
     public async Task DisableAsync(User user, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(user);
-        var wasDisabled = user.DisabledAt is not null;
-        user.DisabledAt ??= timeProvider.GetUtcNow();
 
         // Saves DisabledAt with the new stamp, deletes the sessions and revokes the tokens.
-        await sessions.EndAllAsync(user, SessionEndCauses.Disabled, cancellationToken);
+        var wasDisabled = false;
+        await sessions.EndAllAsync(user, SessionEndCauses.Disabled, current =>
+        {
+            wasDisabled = current.DisabledAt is not null;
+            current.DisabledAt ??= timeProvider.GetUtcNow();
+        }, cancellationToken);
         if (!wasDisabled)
             await audit.RecordAsync(new AuditRecord(AuditActions.UserDisabled, AuditSubject.User(user.Id)));
     }
