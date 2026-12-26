@@ -41,6 +41,12 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
     /// </summary>
     public static readonly IPAddress ClientAddress = IPAddress.Parse("203.0.113.10");
 
+    /// <summary>The header a test browser names another address in, or <see cref="NoAddress"/>. Only the test server reads it.</summary>
+    private const string TestAddressHeader = "X-Test-Address";
+
+    /// <summary>A browser whose connection has no IP address, as a Unix socket's.</summary>
+    public const string NoAddress = "none";
+
     private readonly PostgreSqlContainer _database = new PostgreSqlBuilder("postgres:17-alpine").Build();
 
     public CapturingEmailSender Emails { get; } = new();
@@ -77,12 +83,32 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
     public TestBrowser CreateBrowser() => CreateBrowser(this);
 
     /// <summary>A browser for <paramref name="host"/>: this server or one made from it, such as <see cref="WithTraceLogging"/>.</summary>
-    public static TestBrowser CreateBrowser(WebApplicationFactory<Program> host)
+    /// <param name="address">Where its requests come from: an IP address, or <see cref="NoAddress"/>. <see cref="ClientAddress"/> by default.</param>
+    public static TestBrowser CreateBrowser(WebApplicationFactory<Program> host, string? address = null)
     {
         ArgumentNullException.ThrowIfNull(host);
         var cookies = new CookieContainer();
-        return new TestBrowser(host.CreateDefaultClient(new Uri("https://localhost"), new CookieContainerHandler(cookies)), cookies);
+        var http = host.CreateDefaultClient(new Uri("https://localhost"), new CookieContainerHandler(cookies));
+        if (address is not null)
+            http.DefaultRequestHeaders.Add(TestAddressHeader, address);
+        return new TestBrowser(http, cookies);
     }
+
+    /// <summary>
+    /// A second server on the same database with some of ADR-0023's limits on, which this one has off: each setting is a name under
+    /// <c>AuthServer:RateLimits</c>, such as <c>FailedSignInsPerIp:Permits</c>. Its counters are its own.
+    /// </summary>
+    public WebApplicationFactory<Program> WithLimits(
+        IEnumerable<(string Name, string Value)> limits, Action<IServiceCollection>? services = null, params (string Name, string Value)[] settings) =>
+        WithWebHostBuilder(builder =>
+        {
+            foreach (var (name, value) in limits)
+                builder.UseSetting($"AuthServer:RateLimits:{name}", value);
+            foreach (var (name, value) in settings)
+                builder.UseSetting(name, value);
+            if (services is not null)
+                builder.ConfigureTestServices(services);
+        });
 
     /// <summary>
     /// A second server on the same database, with OpenIddict logging at Trace (its most talkative level: tokens, payloads, claims) into
@@ -90,6 +116,25 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
     /// </summary>
     public WebApplicationFactory<Program> WithTraceLogging() =>
         WithWebHostBuilder(builder => builder.ConfigureLogging(logging => logging.AddFilter<CapturingLoggerProvider>("OpenIddict", LogLevel.Trace)));
+
+    /// <summary>
+    /// A server where one failed sign-in spends an IP address's budget, for 15 minutes. Shared: give each test's browsers addresses of
+    /// their own (<see cref="NewAddress"/>).
+    /// </summary>
+    public WebApplicationFactory<Program> OneFailure => _oneFailure.Value;
+
+    private readonly Lazy<WebApplicationFactory<Program>> _oneFailure;
+
+    public AuthServerFactory() => _oneFailure = new(() => WithLimits([("FailedSignInsPerIp:Permits", "1")]));
+
+    /// <summary>An IP address no other test sends requests from (a range reserved for tests, RFC 2544).</summary>
+    public static string NewAddress()
+    {
+        var number = Interlocked.Increment(ref _addresses);
+        return $"198.18.{number / 250}.{(number % 250) + 1}";
+    }
+
+    private static int _addresses;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -100,6 +145,9 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
         builder.UseSetting("AuthServer:PublicOrigin", PublicOrigin);
         builder.UseSetting("AuthServer:Bootstrap:Email", AdminEmail);
         builder.UseSetting("AuthServer:Bootstrap:Password", AdminPassword);
+        // Every test comes from one address and many share a user: the limits (ADR-0023) are for the tests about them (WithLimits).
+        foreach (var limit in new[] { "FailedSignInsPerIp:Permits", "ChecksAtOncePerIp", "SignInsPerEmail:Permits", "EmailRequestsPerIp:Permits", "RequestsPerServiceClient:Permits" })
+            builder.UseSetting($"AuthServer:RateLimits:{limit}", "0");
         builder.ConfigureLogging(logging => logging.AddProvider(Logs));
         builder.ConfigureTestServices(services =>
         {
@@ -125,7 +173,12 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
         {
             app.Use((context, nextMiddleware) =>
             {
-                context.Connection.RemoteIpAddress = ClientAddress.MapToIPv6();
+                context.Connection.RemoteIpAddress = context.Request.Headers[TestAddressHeader].ToString() switch
+                {
+                    "" => ClientAddress.MapToIPv6(),
+                    NoAddress => null,
+                    var address => IPAddress.Parse(address),
+                };
                 return nextMiddleware(context);
             });
             next(app);
@@ -153,6 +206,8 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
             Database = "authserver",
             Username = "authserver_app",
             Password = "app-passw0rd",
+            // Under PostgreSQL's 100, which the tests' other servers and the superuser share: a burst waits for a connection instead of failing.
+            MaxPoolSize = 40,
         }.ConnectionString;
     }
 
@@ -170,7 +225,10 @@ public sealed class CapturingLoggerProvider : ILoggerProvider
 
     public ILogger CreateLogger(string categoryName) => new Logger(categoryName, _entries);
 
-    public bool Contains(string text) => _entries.Any(entry => entry.Contains(text, StringComparison.OrdinalIgnoreCase));
+    public bool Contains(string text) => Count(text) > 0;
+
+    /// <summary>How many entries contain <paramref name="text"/>.</summary>
+    public int Count(string text) => _entries.Count(entry => entry.Contains(text, StringComparison.OrdinalIgnoreCase));
 
     public void Dispose()
     {

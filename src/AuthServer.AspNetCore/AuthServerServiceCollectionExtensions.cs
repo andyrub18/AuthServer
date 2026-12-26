@@ -6,6 +6,7 @@ using AuthServer.AspNetCore.Audit;
 using AuthServer.AspNetCore.Identity;
 using AuthServer.AspNetCore.Localization;
 using AuthServer.AspNetCore.Protocol;
+using AuthServer.AspNetCore.RateLimiting;
 using AuthServer.AspNetCore.Tenancy;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.ApiScopes;
@@ -58,6 +59,8 @@ public static class AuthServerServiceCollectionExtensions
         }
         if (options.LinkRequestInterval < TimeSpan.Zero || options.LinkRequestInterval > TimeSpan.FromDays(1))
             throw new InvalidOperationException("AuthServer:LinkRequestInterval must be from 0 (off) to 1 day.");
+        if (options.RateLimits.Problem() is { } problem)
+            throw new InvalidOperationException(problem);
         if (options.PublicOrigin is { } origin
             && (!origin.IsAbsoluteUri || (origin.Scheme != Uri.UriSchemeHttps && origin.Scheme != Uri.UriSchemeHttp)
                 || !string.IsNullOrEmpty(origin.Query) || !string.IsNullOrEmpty(origin.Fragment)))
@@ -168,6 +171,11 @@ public static class AuthServerServiceCollectionExtensions
         services.TryAddScoped<AccountService>();
         services.TryAddScoped<AuthenticatorService>();
         services.TryAddSingleton<AuthenticatorSetupKeys>();
+        // AuthServer's own counters (ADR-0023), never the app's rate limiting middleware or its options.
+        services.TryAddSingleton<RateLimits>();
+        services.TryAddScoped<RequestLimits>();
+        services.TryAddSingleton<DecoyPassword>();
+        services.AddHostedService(provider => provider.GetRequiredService<DecoyPassword>());
         services.TryAddSingleton<LinkEmailQueue>();
         services.AddHostedService<LinkEmailSender>();
         services.TryAddScoped<AuditService>();

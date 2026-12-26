@@ -1,6 +1,6 @@
 # ADR-0022: Each user's attempts are counted one at a time
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [ADR-0023](0023-rate-limits-and-one-answer-for-refused-sign-ins.md)
 - **Date:** 2026-12-25
 - **Deciders:** Project owner
 - **Related:** amends [ADR-0021](0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md) (what is stored about codes,

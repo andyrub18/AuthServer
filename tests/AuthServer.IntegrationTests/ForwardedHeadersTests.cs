@@ -84,7 +84,8 @@ public sealed class ForwardedHeadersTests(AuthServerFactory factory)
     [InlineData("ForwardedHeaders:KnownNetworks:0", "10.0.0.0/33", "isn't a network")]
     [InlineData("ForwardedHeaders:KnownNetworks:0", "0.0.0.0/0", "takes in every address")]
     [InlineData("ForwardedHeaders:KnownNetworks:0", "::/0", "takes in every address")]
-    public void A_proxy_setting_that_names_no_proxy_stops_startup(string setting, string value, string expected)
+    [InlineData("ForwardedHeaders:ForwardLimit", "0", "must be at least 1")]
+    public void A_proxy_setting_that_makes_no_sense_stops_startup(string setting, string value, string expected)
     {
         using var server = factory.WithWebHostBuilder(builder => builder.UseSetting(setting, value));
 

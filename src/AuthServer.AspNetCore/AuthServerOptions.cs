@@ -42,6 +42,9 @@ public sealed class AuthServerOptions
     /// </summary>
     public Uri? PublicOrigin { get; set; }
 
+    /// <summary>Limits per client address, typed email address and service client (ADR-0023).</summary>
+    public RateLimitOptions RateLimits { get; set; } = new();
+
     public CredentialsOptions Credentials { get; set; } = new();
 
     public BootstrapAdminOptions Bootstrap { get; set; } = new();

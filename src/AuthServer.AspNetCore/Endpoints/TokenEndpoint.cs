@@ -1,6 +1,8 @@
 using System.Security.Claims;
+using AuthServer.AspNetCore.AdminApi;
 using AuthServer.AspNetCore.Identity;
 using AuthServer.AspNetCore.Protocol;
+using AuthServer.AspNetCore.RateLimiting;
 using AuthServer.Core.Clients;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
@@ -8,6 +10,7 @@ using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
@@ -34,7 +37,7 @@ internal static class TokenEndpoint
             ?? throw new InvalidOperationException("The OpenID Connect request cannot be retrieved.");
 
         if (request.IsClientCredentialsGrantType())
-            return await ClientCredentialsAsync(request, scopeManager);
+            return await ClientCredentialsAsync(context, request, scopeManager);
 
         if (!request.IsAuthorizationCodeGrantType() && !request.IsRefreshTokenGrantType())
             throw new InvalidOperationException("The specified grant type is not supported.");
@@ -72,8 +75,21 @@ internal static class TokenEndpoint
 
     // OpenIddict has authenticated the client with its secret and checked that it may use this grant and these scopes. No user is
     // involved: the token's subject is the client (RFC 9068), and it carries no profile.
-    private static async Task<IResult> ClientCredentialsAsync(OpenIddictRequest request, IOpenIddictScopeManager scopeManager)
+    private static async Task<IResult> ClientCredentialsAsync(HttpContext context, OpenIddictRequest request, IOpenIddictScopeManager scopeManager)
     {
+        // ADR-0023: one budget with its admin API requests. Users' own token requests have no limit.
+        if (!await context.RequestServices.GetRequiredService<RequestLimits>().MayServeClientAsync(request.ClientId!))
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Json(
+                new Dictionary<string, string>
+                {
+                    [Parameters.Error] = Errors.TemporarilyUnavailable,
+                    [Parameters.ErrorDescription] = "This client sent too many requests. Retry-After says when to try again.",
+                },
+                AdminApiResults.Json, "application/json", StatusCodes.Status429TooManyRequests);
+        }
+
         var scopes = request.GetScopes();
         if (scopes.Contains(Scopes.OpenId))
             return OpenIddictResults.Forbid(Errors.InvalidScope, "A service client asks for API scopes only.");

@@ -50,9 +50,11 @@ public sealed class LoginModel(
 
     private async Task<string> DescribeFailureAsync(IdentitySignInResult result, CancellationToken cancellationToken)
     {
-        if (result.IsLockedOut)
-            return Resources.PageTexts.Common_LockedOut;
+        if (AuthServerSignInManager.IsRateLimited(result))
+            return Resources.PageTexts.Common_TooManyAttempts;
 
+        // A locked account gets the common answer, whose advice to wait shows for everyone (ADR-0023): its own text would tell that
+        // the address has an account.
         // The sign-in manager answers NotAllowed for an unconfirmed account only once the password is right, after counting
         // wrong ones toward the lockout, so the message can't tell which addresses have accounts.
         // A disabled account gets the common answer: nothing the user can do about it here.

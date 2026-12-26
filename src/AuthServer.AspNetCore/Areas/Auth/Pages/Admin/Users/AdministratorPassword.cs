@@ -27,6 +27,9 @@ internal static class AdministratorPassword
     /// <summary>One answer for every refusal of an administrator with an authenticator app: a wrong password or code, a locked account.</summary>
     internal const string RefusalWithCode = "That isn't your password or code, or your account is locked for now. Nothing was changed.";
 
+    /// <summary>Too many passwords are being checked for this IP address (ADR-0023): this one wasn't looked at.</summary>
+    internal const string RateLimited = "Too many attempts. Nothing was changed. Try again in a few minutes.";
+
     internal const string Missing = "Type your password: this action on another administrator asks for it.";
 
     internal const string MissingCode = "Type a code from your authenticator app, or a recovery code, with your password: this action asks for it.";
@@ -56,6 +59,7 @@ internal static class AdministratorPassword
         {
             ReauthenticationOutcome.Accepted => null,
             ReauthenticationOutcome.MissingCode => MissingCode,
+            ReauthenticationOutcome.RateLimited => RateLimited,
             _ => administrator.TwoFactorEnabled ? RefusalWithCode : Refusal,
         };
     }

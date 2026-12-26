@@ -30,7 +30,7 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
   `Oidc.UserInfoStatusAsync` shows whether the server still accepts an access token that no API can introspect.
 - Audit events: `factory.AuditEventsAboutAsync(tenant, AuditSubject.User(id))` or `factory.AuditEventsAsync(tenant, filter)` read
   them past the API; events of one request may share a millisecond, so compare sets, or order by `OccurredAt` across requests.
-  Every test request comes from `AuthServerFactory.ClientAddress`. Unit tests build services by hand with `FakeAudit`, which keeps
+  Every test request comes from `AuthServerFactory.ClientAddress`, unless its browser was given another. Unit tests build services by hand with `FakeAudit`, which keeps
   events in memory.
 - Emails that fail: `factory.Emails.Refuse(address)` makes every send to that address throw, with the address in the message, as
   a mail server's answer would, or the exception given (a `TaskCanceledException` for a timeout); use an address no other test
@@ -45,6 +45,11 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
   happen only after something later did. A user's stored links, with their purpose and pending address, come from
   `factory.LinksOfAsync(tenant, userId)`; `TestData.EventuallyAsync(condition)` waits up to 10 seconds for a background effect,
   such as a link deleted after its email failed.
+- Rate limits (ADR-0023) are off in the shared server, since every test comes from one address. A test about them starts its own with
+  `factory.WithLimits([("SignInsPerEmail:Permits", "3")])`, or uses `factory.OneFailure`, a shared one where a single failed sign-in
+  spends an address's budget, with addresses of its own (`AuthServerFactory.NewAddress()`). `AuthServerFactory.CreateBrowser(server, address)`
+  sets where a browser's requests come from, or `NoAddress`. `Limits` has the sign-in page's two answers. The limiters run on the real
+  clock, not `TimeProvider`: a test of the refill uses a window of a few seconds. The contract suite runs with the default limits.
 - Languages and branding (ADR-0016): a test that changes a tenant's languages, look or templates makes a tenant of its own
   (`CreateTenantWithLanguagesAsync`, `ConfigureTenantAsync`, `SetLogoAsync` with `TestData.Png()`): other tests read
   `factory.Tenant`'s pages and emails. A page's language is its `<html lang>`. Razor encodes apostrophes (`&#x27;`) and
@@ -55,7 +60,7 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
 - Two-step sign-in (ADR-0021): `tests/Shared/Totp.cs` (namespace `AuthServer.Testing`, linked into both test projects) is what
   an authenticator app does: `Totp.Code(key, stepOffset)` and `Totp.WrongCode(key)`. The server never computes a code.
   `factory.SetUpAuthenticatorAsync(tenant, userId)` gives an `Authenticator` (key and recovery codes); it confirmed step 0's
-  code, and a code works once, so a test types later steps, increasing (`Totp.Code(key, 1)`, then 2), which stay apart however
+  code (`SpentCode`; computed again, it may be the next step's), and a code works once, so a test types later steps, increasing (`Totp.Code(key, 1)`, then 2), which stay apart however
   the clock moves. `browser.TypePasswordAsync`, `TypeCodeAsync` and `SignInWithCodeAsync` drive the two steps;
   `CreateTenantRequiringMfaAsync` and `RequireMfaAsync` set a tenant's `mfa` (never on `factory.Tenant`: other tests sign in
   there). `TwoStep.KeyOn(page)` reads a setup page's key and its protected field, `RecoveryCodesOn(page)` the codes shown.

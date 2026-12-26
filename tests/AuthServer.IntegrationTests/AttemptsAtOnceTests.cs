@@ -31,10 +31,10 @@ public sealed class AttemptsAtOnceTests(AuthServerFactory factory)
         var pages = await Task.WhenAll(browsers.Select(async browser => await ReadAsync(await browser.TypePasswordAsync(factory.Tenant, user.Email!, Wrong))));
         var right = await ReadAsync(await browsers[0].TypePasswordAsync(factory.Tenant, user.Email!));
 
-        // The fifth locks it, and says so.
-        Assert.Equal(4, pages.Count(page => page.Contains(Invalid, StringComparison.Ordinal)));
-        Assert.Equal(Attempts - 4, pages.Count(page => page.Contains(LockedOut, StringComparison.Ordinal)));
-        Assert.Contains(LockedOut, right);
+        // The fifth locks it, and no page says so (ADR-0023), not even to the right password.
+        Assert.All(pages.Append(right), page => Assert.Contains(Invalid, page));
+        Assert.All(pages.Append(right), page => Assert.DoesNotContain(LockedOut, page));
+        Assert.Equal(0, await factory.SessionCountAsync(factory.Tenant, user.Id));
         await AssertFiveCountedAsync(user, AuditActions.UserSignInFailed, Attempts + 1);
         browsers.ForEach(browser => browser.Dispose());
     }
@@ -62,8 +62,10 @@ public sealed class AttemptsAtOnceTests(AuthServerFactory factory)
         var response = await SignInAfterAsync(user, (users, stored) =>
             users.SetLockoutEndDateAsync(stored, TimeProvider.System.GetUtcNow().AddMinutes(5)));
 
-        Assert.Contains(LockedOut, await ReadAsync(response));
+        Assert.Contains(Invalid, await ReadAsync(response));
         Assert.Equal(0, await factory.SessionCountAsync(factory.Tenant, user.Id));
+        Assert.Contains(await factory.AuditEventsAboutAsync(factory.Tenant, AuditSubject.User(user.Id)),
+            e => e.Action == AuditActions.UserSignInFailed && e.Reason == AuditReasons.LockedOut);
     }
 
     [Fact]

@@ -52,12 +52,18 @@ var knownNetworks = (builder.Configuration.GetSection("ForwardedHeaders:KnownNet
         ? throw new InvalidOperationException($"ForwardedHeaders:KnownNetworks holds '{network}', which takes in every address: name the proxies' network.")
         : parsed)
     .ToList();
+// How many proxies a request passes through, one after the other: past the first, the address is still a proxy's. Never more than
+// there are, or a client inside a known network could choose its own address.
+var forwardLimit = builder.Configuration.GetValue("ForwardedHeaders:ForwardLimit", 1);
+if (forwardLimit < 1)
+    throw new InvalidOperationException("ForwardedHeaders:ForwardLimit must be at least 1: how many proxies a request passes through.");
 var behindProxy = knownProxies.Count > 0 || knownNetworks.Count > 0;
 if (behindProxy)
 {
     builder.Services.Configure<ForwardedHeadersOptions>(options =>
     {
         options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        options.ForwardLimit = forwardLimit;
         options.KnownProxies.Clear();
         options.KnownIPNetworks.Clear();
         knownProxies.ForEach(options.KnownProxies.Add);

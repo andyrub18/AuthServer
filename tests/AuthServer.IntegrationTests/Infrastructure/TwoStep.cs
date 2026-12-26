@@ -11,7 +11,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace AuthServer.IntegrationTests.Infrastructure;
 
 /// <summary>An authenticator app set up for a test user: its key, for <see cref="Totp.Code"/>, and the recovery codes shown once.</summary>
-public sealed record Authenticator(string Key, IReadOnlyList<string> RecoveryCodes);
+/// <param name="SpentCode">The code that confirmed the setup. Computed again later, it may be the next step's, which is still good.</param>
+public sealed record Authenticator(string Key, IReadOnlyList<string> RecoveryCodes, string SpentCode);
 
 /// <summary>
 /// Two-step sign-in (ADR-0021) for tests. A code is accepted once: an authenticator set up here confirmed step 0's code, so a test
@@ -32,9 +33,10 @@ public static partial class TwoStep
 
         var user = await users.FindByIdAsync(userId.ToString());
         var key = authenticators.NewKey();
-        var setup = await authenticators.EnableAsync(user!, key, Totp.Code(key), keptSessionId: null);
+        var code = Totp.Code(key);
+        var setup = await authenticators.EnableAsync(user!, key, code, keptSessionId: null);
         Assert.Equal(SetupOutcome.Enabled, setup.Outcome);
-        return new Authenticator(key, setup.RecoveryCodes);
+        return new Authenticator(key, setup.RecoveryCodes, code);
     }
 
     /// <summary>A tenant of the test's own that requires a second factor.</summary>

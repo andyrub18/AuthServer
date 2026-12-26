@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using AuthServer.AspNetCore.Protocol;
+using AuthServer.AspNetCore.RateLimiting;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Tenancy;
@@ -7,6 +8,7 @@ using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -24,6 +26,7 @@ namespace AuthServer.AspNetCore.Identity;
 /// holds the user, the tenant, the security stamp and "keep me signed in" for 5 minutes. Identity's own two-factor schemes belong
 /// to a host app if they exist: every method of Identity's that reads or writes them is overridden here.
 /// A password's failure is counted while holding the user's row (ADR-0022), so passwords sent at once can't get around lockout.
+/// Both steps go through ADR-0023's limits first, and every sign-in with a wrong password checks one hash, known account or not.
 /// </remarks>
 public sealed class AuthServerSignInManager : SignInManager<User>
 {
@@ -37,6 +40,9 @@ public sealed class AuthServerSignInManager : SignInManager<User>
     private readonly AuthenticatorService _authenticators;
     private readonly ITenantContext _tenantContext;
     private readonly IUserLockStore _locks;
+
+    // Whether the sign-in under way has checked a password hash, which is what takes its time.
+    private bool _hashChecked;
 
     public AuthServerSignInManager(
         UserManager<User> userManager,
@@ -61,37 +67,91 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         _locks = locks;
     }
 
+    // Internal types, so not constructor parameters of this public class.
+    private RequestLimits Limits => Context.RequestServices.GetRequiredService<RequestLimits>();
+
+    private DecoyPassword Decoy => Context.RequestServices.GetRequiredService<DecoyPassword>();
+
     /// <summary>
     /// Identity's sign-in with an email and a password, recording a failure for an unknown account too. Its event has no subject and
-    /// nothing of what was typed (ADR-0006).
+    /// nothing of what was typed (ADR-0006). Past ADR-0023's limits nothing is checked, the right password included, and the answer is
+    /// <see cref="IsRateLimited"/>, with the response's status set to 429.
     /// </summary>
-    public override async Task<IdentitySignInResult> PasswordSignInAsync(string userName, string password, bool isPersistent, bool lockoutOnFailure)
+    public override Task<IdentitySignInResult> PasswordSignInAsync(string userName, string password, bool isPersistent, bool lockoutOnFailure)
     {
-        if (await UserManager.FindByNameAsync(userName) is { } user)
-            return await PasswordSignInAsync(user, password, isPersistent, lockoutOnFailure);
+        ArgumentNullException.ThrowIfNull(userName);
 
-        await _audit.RecordAsync(new AuditRecord(AuditActions.UserSignInFailed, Reason: AuditReasons.UnknownAccount, Actor: AuditActor.Anonymous));
+        return LimitedAsync(UserManager.NormalizeName(userName), async () =>
+        {
+            if (await UserManager.FindByNameAsync(userName) is { } user)
+                return await SignInWithPasswordAsync(user, password, isPersistent, lockoutOnFailure);
 
-        // Identity's own answer, so its sign-in metrics count the failure too.
-        return await base.PasswordSignInAsync(userName, password, isPersistent, lockoutOnFailure);
+            CheckDecoy(null, password);
+            await _audit.RecordAsync(new AuditRecord(AuditActions.UserSignInFailed, Reason: AuditReasons.UnknownAccount, Actor: AuditActor.Anonymous));
+
+            // Never Identity's own method here: it looks the account up again, and one created since would come back through the
+            // method below, which would wait for a second place while this request holds the first.
+            return (IdentitySignInResult.Failed, Failed: true);
+        });
     }
+
+    /// <summary>As <see cref="PasswordSignInAsync(string, string, bool, bool)"/>, for a user already found.</summary>
+    public override Task<IdentitySignInResult> PasswordSignInAsync(User user, string password, bool isPersistent, bool lockoutOnFailure)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+
+        return LimitedAsync(user.NormalizedUserName ?? string.Empty, () => SignInWithPasswordAsync(user, password, isPersistent, lockoutOnFailure));
+    }
+
+    // ADR-0023: one of the address's places while the password is checked, and a failure counted before the place is free again.
+    private async Task<IdentitySignInResult> LimitedAsync(string normalizedEmail, Func<Task<(IdentitySignInResult Result, bool Failed)>> signIn)
+    {
+        using var turn = await Limits.EnterSignInAsync(normalizedEmail);
+        if (turn.IsRefused)
+            return RateLimited;
+
+        var (result, failed) = await signIn();
+        if (failed)
+            turn.CountFailure();
+        return result;
+    }
+
+    // The time of a hash, for a sign-in refused without one: the user's own if they have a password, whose answer is ignored.
+    private void CheckDecoy(User? user, string password) =>
+        UserManager.PasswordHasher.VerifyHashedPassword(user ?? new User(), user?.PasswordHash ?? Decoy.Hash, password);
+
+    /// <summary>Takes a place to check a signed-in user's password again (ADR-0023); dispose it once checked.</summary>
+    internal Task<LimitedTurn> EnterCheckAsync() => Limits.EnterCheckAsync();
+
+    /// <summary>Whether <paramref name="result"/> means that nothing was checked: a limit was reached (ADR-0023).</summary>
+    public static bool IsRateLimited(IdentitySignInResult result) => ReferenceEquals(result, RateLimited);
+
+    // Identity has no such answer: a plain failure, told apart by reference.
+    private static readonly IdentitySignInResult RateLimited = new RateLimitedResult();
+
+    private sealed class RateLimitedResult : IdentitySignInResult;
 
     /// <summary>
     /// Identity's sign-in with a password, recording why it failed. Identity refuses a disabled or unconfirmed account before it
     /// looks at the lockout or the password. For an unconfirmed account this then does both, as Identity does for the others, so
     /// guesses count toward the lockout: <c>NotAllowed</c> for an account that isn't disabled means the password was right.
-    /// A disabled account's reason doesn't say whether it was.
+    /// A disabled account's reason doesn't say whether it was. <c>Failed</c> is false when the password was right, for an unconfirmed
+    /// account too.
     /// </summary>
-    public override async Task<IdentitySignInResult> PasswordSignInAsync(User user, string password, bool isPersistent, bool lockoutOnFailure)
+    private async Task<(IdentitySignInResult Result, bool Failed)> SignInWithPasswordAsync(
+        User user, string password, bool isPersistent, bool lockoutOnFailure)
     {
-        ArgumentNullException.ThrowIfNull(user);
-
+        _hashChecked = false;
         var result = await base.PasswordSignInAsync(user, password, isPersistent, lockoutOnFailure);
         if (result.Succeeded || result.RequiresTwoFactor)
-            return result;
+            return (result, Failed: false);
 
         if (result.IsNotAllowed && user.DisabledAt is null && !await UserManager.IsEmailConfirmedAsync(user))
             result = await CheckUnconfirmedAsync(user, password, lockoutOnFailure);
+
+        // A disabled or locked account, or one without a password: its answer takes as long as a wrong password's.
+        if (!_hashChecked)
+            CheckDecoy(user, password);
 
         var reason = result switch
         {
@@ -106,7 +166,7 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         if (LockedTheAccount(result))
             await _audit.RecordAsync(new AuditRecord(AuditActions.UserLockedOut, subject, Actor: AuditActor.Anonymous));
 
-        return result;
+        return (result, Failed: reason != AuditReasons.EmailUnconfirmed);
     }
 
     /// <summary>
@@ -136,6 +196,7 @@ public sealed class AuthServerSignInManager : SignInManager<User>
     private async Task<IdentitySignInResult> CheckAndCountAsync(
         User user, string password, bool lockoutOnFailure, Func<User, Task<bool>> mayTry, IdentitySignInResult right)
     {
+        _hashChecked = user.PasswordHash is not null;
         var matches = await UserManager.CheckPasswordAsync(user, password);
         // Read after the check, which may have hashed the password again.
         var checkedHash = user.PasswordHash;
@@ -236,9 +297,21 @@ public sealed class AuthServerSignInManager : SignInManager<User>
     /// The second step: a code from the user's authenticator app or a recovery code (<see cref="AuthenticatorService.CheckAsync"/>).
     /// Accepted, it opens the session, with <c>amr</c> <c>pwd otp mfa</c> or <c>pwd mfa</c>. Refused, it records
     /// <c>user.sign_in_failed</c> (<c>wrong_code</c>, <c>codes_blocked</c>, <c>locked_out</c>), and <c>user.locked_out</c> for the
-    /// code that locks the account.
+    /// code that locks the account. ADR-0023's limits per IP address come first, and a refused code counts there too.
     /// </summary>
     public async Task<SecondStep> SignInWithCodeAsync(string? code)
+    {
+        using var turn = await Limits.EnterSignInAsync(normalizedEmail: null);
+        if (turn.IsRefused)
+            return SecondStep.RateLimited;
+
+        var outcome = await CheckCodeAsync(code);
+        if (outcome is SecondStep.Wrong or SecondStep.Blocked or SecondStep.LockedOut)
+            turn.CountFailure();
+        return outcome;
+    }
+
+    private async Task<SecondStep> CheckCodeAsync(string? code)
     {
         if (await GetTwoFactorUserAsync() is not { } pending)
             return SecondStep.Expired;
@@ -284,9 +357,21 @@ public sealed class AuthServerSignInManager : SignInManager<User>
     /// Setting up an authenticator app at sign-in, in a tenant that requires one, for a user who has none: a code from the new
     /// <paramref name="key"/> stores it (<see cref="AuthenticatorService.EnableAsync"/>) and opens the session, with <c>amr</c>
     /// <c>pwd otp mfa</c>. The recovery codes come back, to be shown once. A key set up since the password step, in another
-    /// browser, is never replaced from here: the user types a code from it.
+    /// browser, is never replaced from here: the user types a code from it. Limited as <see cref="SignInWithCodeAsync"/> is.
     /// </summary>
     public async Task<(SecondStep Outcome, IReadOnlyList<string> RecoveryCodes)> SetUpAndSignInAsync(string key, string? code)
+    {
+        using var turn = await Limits.EnterSignInAsync(normalizedEmail: null);
+        if (turn.IsRefused)
+            return (SecondStep.RateLimited, []);
+
+        var setup = await SetUpAsync(key, code);
+        if (setup.Outcome is SecondStep.Wrong or SecondStep.LockedOut)
+            turn.CountFailure();
+        return setup;
+    }
+
+    private async Task<(SecondStep Outcome, IReadOnlyList<string> RecoveryCodes)> SetUpAsync(string key, string? code)
     {
         if (await GetTwoFactorUserAsync() is not { } pending || _tenantContext.Current?.RequiresMfa != true)
             return (SecondStep.Expired, []);
@@ -352,10 +437,11 @@ public sealed class AuthServerSignInManager : SignInManager<User>
 
     private static NotSupportedException NoPasskeys() => new("AuthServer has no passkeys yet.");
 
-    private static IdentitySignInResult ToIdentityResult(SecondStep outcome) => outcome switch
+    internal static IdentitySignInResult ToIdentityResult(SecondStep outcome) => outcome switch
     {
         SecondStep.Succeeded => IdentitySignInResult.Success,
         SecondStep.LockedOut => IdentitySignInResult.LockedOut,
+        SecondStep.RateLimited => RateLimited,
         _ => IdentitySignInResult.Failed,
     };
 
@@ -483,4 +569,7 @@ public enum SecondStep
 
     /// <summary>The user already has an authenticator app: type a code from it.</summary>
     AlreadySetUp,
+
+    /// <summary>A limit was reached (ADR-0023): nothing was checked. The response's status is set to 429.</summary>
+    RateLimited,
 }

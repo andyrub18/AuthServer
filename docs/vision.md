@@ -1,7 +1,7 @@
 # AuthServer: vision and offering
 
 - **Status:** Draft, under discussion with the project owner. Sections marked **Proposed** aren't decided; section 9 lists what is.
-- **Last reviewed:** 2026-12-25
+- **Last reviewed:** 2026-12-26
 - **Name:** "AuthServer" is a placeholder.
 
 ## 1. What it is
@@ -60,7 +60,7 @@ What it needs from an identity provider, and the generic feature that meets each
 | Fixed user ids for development data | Create a user with a given id, through the admin API or a seed file ([ADR-0009](adr/0009-container-image-and-seeding.md)) | Done |
 | The invitation and the pages in French, Haitian Creole and English, in the user's language | Localization of pages and emails, with those three shipped | 4 |
 | **SaaS:** each tenant's invitation and sign-in pages in its own branding (Keycloak's shared realm can't do this) | Per-tenant branding | 4 |
-| MFA, brute-force protection, password policy | MFA step (authenticator apps and a tenant's requirement done, [ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)), lockout (done), per-tenant password policy | 5 |
+| MFA, brute-force protection, password policy | MFA step (authenticator apps and a tenant's requirement done, [ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)), lockout and rate limits (done, [ADR-0023](adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)), per-tenant password policy | 5 |
 | Per-customer SSO (Entra ID, Google Workspace), then SAML and LDAP/AD | Upstream identity providers per tenant | 6–9 |
 | SCIM provisioning, and directory groups the app maps to its own roles | SCIM, with groups as identity data | 7 |
 | Machine access for its public API | Client credentials, per tenant | 3 |
@@ -178,7 +178,7 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Federation | LDAP and Active Directory | Step 9 |
 | Provisioning | SCIM 2.0 server, per tenant | Step 7 |
 | Security | Audit events for sign-ins, failures, account and admin changes, read in the console and the admin API | Done ([ADR-0006](adr/0006-audit-events.md)); retention with step 5 |
-| Security | Rate limiting on sign-in, reset and token endpoints | Step 5 |
+| Security | Rate limits per IP address, typed email address and service client: sign-in, forgot password, registration, client credentials and the admin API. One answer for every refused sign-in | Done ([ADR-0023](adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)). Users' token requests, introspection and revocation have none, on purpose |
 | Security | Signing keys per tenant | Done |
 | Security | Automatic key rotation | Later |
 | Operations | Data Protection keys in PostgreSQL (standalone server) | Done |
@@ -233,7 +233,7 @@ The order, agreed on 2026-12-12: skeleton, tenancy, admin API, localization and 
 | 2 | **Tenancy:** a spike on M1–M3, then an ADR, then tenants, the system tenant, the issuer and signing keys per tenant, `tenant_id` and row-level security on every table, uniqueness per tenant, sign-up setting. The Initial migration is rebuilt (no production data yet) | Done ([ADR-0001](adr/0001-tenancy-model.md), accepted 2026-12-12): 114 tests pass, including two tenants' users, clients, codes, refresh tokens and sessions refused across the boundary, and row-level security checked in SQL |
 | 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators. In progress: server-side sessions and stored action tokens are done ([ADR-0002](adr/0002-server-side-sessions.md), [ADR-0003](adr/0003-stored-action-tokens.md)); service clients, client credentials, the admin API's users endpoints and invitations are built ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); revocation and introspection, with API clients, are built ([ADR-0005](adr/0005-token-revocation-and-introspection.md)); audit events are built ([ADR-0006](adr/0006-audit-events.md)); the rest of the admin API, users, clients, API scopes and tenants, is built, with the console's matching pages ([ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)); the contract suite is built ([ADR-0008](adr/0008-contract-suite.md)); a container image, health endpoints and startup seeding are built, and CI runs the contract suite against the seeded image ([ADR-0009](adr/0009-container-image-and-seeding.md), [ADR-0010](adr/0010-seeding-and-tenants-changes.md)); safeguards against an administrator taking over another's account are built ([ADR-0011](adr/0011-administrator-takeover-safeguards.md), [ADR-0012](adr/0012-password-to-invite-an-administrator.md)); users' own account pages, forgot password, a new confirmation link and changing one's password and email address, are built ([ADR-0014](adr/0014-self-service-account-pages.md)) | SGC's port contract passes against AuthServer |
 | 4 | **Localization and branding:** resources for pages and emails in fr, ht, en; tenant languages; per-tenant branding; tenants' own email templates (an ADR first: the template engine must be sandboxed, since tenants write the text). Built ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)): no template engine, plain text with placeholders that AuthServer renders; a user's names only in an administrator's password link, to a confirmed address ([ADR-0017](adr/0017-names-only-to-proven-addresses.md), [ADR-0018](adr/0018-names-only-in-administrators-password-links.md)) | An invitation in Creole, in the tenant's look. Passes (`EmailLanguageTests`); the French and Creole texts await a native speaker's review before a release |
-| 5 | **MFA and hardening:** TOTP, recovery codes, passkeys, MFA policy, password policy, rate limiting. In progress: authenticator apps (TOTP), recovery codes and a tenant's requirement are built ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)); passkeys, the password policy and rate limiting are next | A tenant that requires MFA can't be entered without it. Passes for authenticator apps (`MfaRequirementTests`) |
+| 5 | **MFA and hardening:** TOTP, recovery codes, passkeys, MFA policy, password policy, rate limiting. In progress: authenticator apps (TOTP), recovery codes and a tenant's requirement are built ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)); rate limits and one answer for every refused sign-in are built ([ADR-0023](adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)); passkeys and the password policy are next | A tenant that requires MFA can't be entered without it. Passes for authenticator apps (`MfaRequirementTests`) |
 | 6 | **Upstream OpenID Connect** per tenant: Entra ID, Google, generic; routing by email domain; linking rules | A tenant's users sign in with their Entra ID accounts |
 | 7 | **SCIM 2.0** (before SAML: enterprise buyers ask for SSO with SCIM) | Entra ID provisions and deprovisions users |
 | 8 | **SAML 2.0** to customers' identity providers | Sign-in through a SAML identity provider |
@@ -265,11 +265,11 @@ Still open:
 ## Follow-ups
 
 - The OpenID Foundation's conformance suite was planned from step 2 on and isn't set up yet. It needs a reachable test deployment.
-- ADR-0005's follow-ups: rate limiting on revocation and introspection (step 5); an index on tokens' and authorizations' subject if
-  ending a user's sessions gets slow.
+- ADR-0005's follow-up: an index on tokens' and authorizations' subject if ending a user's sessions gets slow. (Revocation and
+  introspection stay without a rate limit, ADR-0023.)
 - ADR-0007's follow-ups: re-inviting a tenant's first administrator
   from the operators' tenant, the way back for a tenant whose administrators are all lost; a trigram index for user search when
-  a tenant needs it; rate limiting on the admin API (step 5).
+  a tenant needs it.
 - The console can't yet make an existing user an administrator of their tenant, or take that away: only an invitation sets it.
   When it can, giving the flag asks for one's password (ADR-0012).
   An administrator can't disable or erase themselves, or change their own email address, so a tenant keeps one, unless two
@@ -280,7 +280,7 @@ Still open:
   (2026-12-19), a user with an authenticator app types a code with the password; without one, a browser's password manager can
   still fill the password asked again, on a computer left unlocked.
 - ADR-0021's follow-ups: security notices by email (an authenticator added or removed, a recovery code used), as new messages;
-  limits per account on codes, with the rate limiting ADR; a tenant's `mfa` in the seed file; a requirement per user; `acr`
+  a tenant's `mfa` in the seed file; a requirement per user; `acr`
   and `acr_values`; passkeys. Found while building it (2026-12-19): refreshing the session cookie kept only the first of
   its `amr` claims, unseen while sessions had one method; fixed, and checked by `MfaRequirementTests`. Found in its security
   review (2026-12-21) and fixed, each with a test: wrong codes sent at once counted once, and a code accepted before a later
@@ -292,10 +292,8 @@ Still open:
   way in (ADR-0014), but the admin API's 500 stays until its answer is decided, which changes the contract.
 - ADR-0015's follow-up: link emails that can't be sent are results, and nothing makes a caller read one but the test each caller
   has. If a forgotten check slips through, consider an analyzer that requires reading `ActionEmail`'s results (CLAUDE.md rule 8).
-- ADR-0014's follow-ups: sign-in takes less time for an unknown address (no password hash), and forgot password more for a known
-  one (a few database writes): decide with step 5's enumeration answers, for example by hashing for unknown addresses too. Tell
-  the address when its password changes, as a new email message (ADR-0016's follow-ups). Limits per client address on the account pages
-  (step 5). A durable outbox if new notices need emails that survive a restart; until then a forgot-password email
+- ADR-0014's follow-ups: tell the address when its password changes, as a new email message (ADR-0016's follow-ups). A durable
+  outbox if new notices need emails that survive a restart; until then a forgot-password email
   waiting in memory is lost if the server stops before sending it, or if the queue is full. The interval between links is
   checked before the link is issued, not in one unit with it, so requests sent at once can each get a link: it holds back
   floods, not every second email (found while building ADR-0014, 2026-12-18).
@@ -342,7 +340,7 @@ Still open:
   password without `"emailVerified": true`. Using a link took two saves (the address confirmed, then the password set), so a
   failed second one left the address confirmed with the old password: one save since 2026-12-25. Setting a password through a
   link doesn't clear a lockout, so failed sign-ins on an
-  unfinished registration or invitation can greet its owner with "Too many failed attempts". The console's "Send the
+  unfinished registration or invitation can make its owner wait a few minutes: the page says so (ADR-0023). The console's "Send the
   invitation again" shows for a user who registered and was never invited.
 - ADR-0006's follow-ups: the audit retention setting (one year by default) and its sweep in step 5, which needs its own way past
   the append-only trigger; an export or stream for a SIEM; a user's view of their recent sign-ins; new events as features land.
@@ -354,11 +352,22 @@ Still open:
 - ADR-0010's follow-up: if seeded items that someone deleted keep coming back from the seed file, remember what seeding created
   (a tenant-owned table), so a deleted item isn't made again (decided with the owner after the security review of ADR-0009,
   2026-12-15).
-- Account enumeration on the sign-in page: "Too many failed attempts" only ever shows for an account that exists, so repeated
-  attempts tell which addresses have accounts (CLAUDE.md rule 6). Since 2026-12-18 unconfirmed accounts lock too: their wrong
-  passwords used to go uncounted, so anyone could guess them without limit. Registration, in tenants with open sign-up, also
-  says when an address is taken. Decide the answers before rate limiting (step 5): Keycloak, for one, gives a temporarily locked
-  account its usual answer (found while reviewing ADR-0006, 2026-12-14).
+- ~~Account enumeration on the sign-in page~~: done (ADR-0023, 2026-12-26). A locked account's own text and a known account's slower
+  answer told which addresses have accounts. Every refused password now gets one text after one password hash. A user who sets a
+  password through a link while locked out is told to wait, since the sign-in page no longer says so.
+- ADR-0023's follow-ups: registration, in tenants with open sign-up, still says when an address is taken (hiding it changes ADR-0019,
+  so it needs its own ADR); forgot password answers a few milliseconds later for a known address, which looking the account up in
+  the background would end; a password isn't disabled after 100 failures in a row, as NIST SP 800-63B-4 asks, only slowed by
+  lockout (with the password policy's ADR); a limit on password hashes for the whole server, against floods from many IP
+  addresses; remembering browsers that signed in before, so others behind the same IP address can't stop them; metrics on refusals.
+  Also, from its security review: after a change of the password hasher's settings, a wrong password on an account that hasn't
+  signed in since takes a different time from an unknown address.
+- Found in ADR-0023's security review (2026-12-26) and fixed, each with a test. A sign-in with an unknown address waited for a second
+  place when the account was created meanwhile: four of those, sent on purpose, stopped every sign-in from their IP address
+  (`SignInLimitTests`). Failures that kept coming four at a time got four times the budget, since only the first was counted: they are
+  now all counted, and paid back before the budget allows one more. Behind two proxies in a row, both named, every user still
+  counted as the outer one: `ForwardedHeaders:ForwardLimit` says how many there are, and the server warns (`ClientAddressLimitTests`).
+  One cost: Identity's sign-in metric no longer counts unknown addresses; the audit events do (`unknown_account`).
 - ~~Parallel guesses get around the lockout~~: done (ADR-0022, 2026-12-25). Of 40 passwords sent at once, one failure was
   counted and the right one signed in. Each attempt's failure is now counted while holding the user's row, for passwords as for
   codes. Two costs: Identity's `check_password_sign_in` metric is no longer reported (the sign-in and `check_password` ones are),

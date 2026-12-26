@@ -89,7 +89,8 @@ public sealed class LoginSetupModel(
                 LockedOut = true;
                 return Page();
             default:
-                ModelState.AddModelError(string.Empty, Resources.PageTexts.Setup_WrongNewCode);
+                ModelState.AddModelError(string.Empty,
+                    outcome == SecondStep.RateLimited ? Resources.PageTexts.Common_TooManyAttempts : Resources.PageTexts.Setup_WrongNewCode);
                 Key = AuthenticatorKeyView.For(tenantContext.Current!.DisplayName, user.Email ?? string.Empty, key);
                 Code = null;
                 return Page();

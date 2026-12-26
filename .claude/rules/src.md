@@ -50,6 +50,7 @@ AuthServer can share a process, a DI container and a database with an app that h
 - No hand-written protocol or crypto: no JWT built or parsed by hand, no own signing, hashing or token format. OpenIddict issues and validates
   every token; Identity hashes passwords; client secrets are hashed by OpenIddict and shown once. Random values come from `RandomNumberGenerator`.
   The one exception is `ActionTokenSecret` (ADR-0003): the BCL's SHA-256 of a 256-bit random secret, as a lookup key for emailed links.
+  (`RequestLimits` hashes a typed email address too, only to give a counter's key a fixed size: it protects nothing.)
 - Never turn off an OpenIddict check (`EnableDegradedMode`, `DisableScopeValidation`, `DisableAudienceValidation`…) or PKCE.
   `DisableAccessTokenEncryption` is deliberate: access tokens are signed JWTs that any stack validates through JWKS.
 - Every claim gets an explicit destination in `Protocol/ClaimDestinations.cs`. A claim with none stays out of every token.
@@ -73,7 +74,8 @@ AuthServer can share a process, a DI container and a database with an app that h
 - Razor Pages in `Areas/Auth/Pages`, with the shared layout and `wwwroot/css/authserver.css`. No JavaScript framework, no inline script.
 - Every POST page keeps antiforgery (the Razor Pages default). Never `[IgnoreAntiforgeryToken]`.
 - No account enumeration: an unknown email, a wrong password, a locked or unconfirmed account get the same answer, and
-  "forgot password" always answers as if the account exists. Only the right password on an unconfirmed account gets
+  "forgot password" always answers as if the account exists. At sign-in the answer comes after one password hash, whatever the account:
+  a path that refuses without checking the user's own calls `CheckDecoy` (ADR-0023). Only the right password on an unconfirmed account gets
   "confirm your email address" (and a new link, ADR-0014).
 - **Registration** ([ADR-0019](../../docs/adr/0019-registration-sets-the-password-through-its-link.md)) asks for no password:
   `userManager.CreateAsync(user)` without one, so the account is `Invited`, then `ActionEmail.SendRegistrationAsync`, whose link
@@ -85,6 +87,17 @@ AuthServer can share a process, a DI container and a database with an app that h
   and count the failure in `IUserLockStore.RunLockedAsync`, on the user as read again. Never hash a password while holding the
   row (slow, open to anyone, and waiting keeps a database connection), never count outside it, and tell the attempt that locked
   the account with `LockedTheAccount(result)`, never by reading the lockout beforehand.
+- **Rate limits** ([ADR-0023](../../docs/adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)): `RateLimits` holds the counters
+  (one singleton, in memory), and `RequestLimits` applies them to a request: it sets 429 and `Retry-After`, and records `request.limited`
+  once per limit, key, tenant and window. Never ASP.NET Core's rate limiting middleware or `RateLimiterOptions`, which are the host app's.
+  A new way to sign in goes through `EnterSignInAsync`, counts its failures with `turn.CountFailure()` before the turn is disposed, and
+  answers a refused turn without checking anything; a password asked again goes through `EnterCheckAsync`. A new anonymous form that
+  can send an email asks `MayAskForEmailAsync` before it looks the address up. Wait for a turn before opening a transaction, never inside
+  `RunLockedAsync`, and never twice in one request: with every place held, it waits on itself. (Identity's `PasswordSignInAsync` with an
+  email calls the overridden one with a user: never call it.) A budget taken from only after the work gets an overdraft, as many as can
+  run at once, or each refilled attempt lets them all through. Read a budget with `IsSpent`, never by asking the limiter for zero
+  permits: that lets attempts through. A new limit gets its settings in `RateLimitOptions`, a reason in `AuditReasons` and a row in
+  the README.
 - **`RunLockedAsync` reads the user again**, so the user carries values the caller never checked, the new security stamp among
   them. Work that a cookie let in keeps the stamp from before the lock and compares it first inside it
   (`AuthenticatorService.IsStale`, `CurrentPassword.CheckAsync`): otherwise a request that waited while the password was reset,
@@ -314,7 +327,7 @@ AuthServer can share a process, a DI container and a database with an app that h
   a secret or a password. A seed record that holds one overrides `ToString`.
 - The standalone server's own hosting (forwarded headers from `ForwardedHeaders:KnownProxies` / `KnownNetworks`, the health
   endpoints) lives in `Program.cs`, since it's app-wide; what an embedding app could reuse (`AddAuthServerDatabase`) is in the
-  library. Never add the forwarded headers middleware with empty lists: ASP.NET Core then trusts every sender. For the same
+  library. `ForwardedHeaders:ForwardLimit` is how many proxies stand in a row: one by default, never unlimited. Never add the forwarded headers middleware with empty lists: ASP.NET Core then trusts every sender. For the same
   reason the server refuses `ASPNETCORE_FORWARDEDHEADERS_ENABLED` and a network with prefix length 0.
 
 ## Dependencies

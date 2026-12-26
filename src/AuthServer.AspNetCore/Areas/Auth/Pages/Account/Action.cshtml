@@ -28,7 +28,7 @@
         else
         {
             <h1>@PageTexts.Action_PasswordSet</h1>
-            <p class="notice">@PageTexts.Action_PasswordSetText</p>
+            <p class="notice">@(Model.LockedOut ? PageTexts.Action_PasswordSetLockedOut : PageTexts.Action_PasswordSetText)</p>
         }
 
         @if (Model.Return is not null)
