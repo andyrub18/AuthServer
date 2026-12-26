@@ -115,7 +115,23 @@ public sealed class PasswordRulesTests
     [InlineData("Password1234567!")]
     [InlineData("  PASSWORD 2026  ")]
     [InlineData("!!!Sunshine!!!!!!")]
+    // Nor does one too short to be a password itself (ADR-0025).
+    [InlineData("Dragon123456789!")]
+    [InlineData("qwerty!!!!!!!!!!")]
+    [InlineData("2026 Love 2026 2026")]
     public void Common_passwords_are_refused(string password) => Assert.Equal([PasswordRules.TooCommon], Codes(password));
+
+    [Fact]
+    public void A_short_word_with_digits_around_it_is_refused_whatever_the_tenant_s_length() =>
+        Assert.Equal([PasswordRules.TooCommon], Codes("Qwerty2026!", minLength: 8));
+
+    [Theory]
+    // Short common words, together with others.
+    [InlineData("love my dragon")]
+    [InlineData("dragon river table")]
+    // Words of 3 letters are too common in good passwords to mean anything.
+    [InlineData("abc 8274 6501")]
+    public void A_short_common_word_that_isn_t_alone_passes(string password) => Assert.Empty(Codes(password, minLength: 8));
 
     [Fact]
     public void Every_reason_is_given_at_once() =>
@@ -138,7 +154,7 @@ public sealed class PasswordRulesTests
     [Theory]
     [InlineData("Acme 360", "acme360123456789", true)]
     [InlineData("Acme 360", "2026 Acme-360 !!!!", true)]
-    [InlineData("3 Rivers", "123 3-rivers 456", true)]
+    [InlineData("3 Kalalou", "123 3-kalalou 456", true)]
     // Digits alone are only what they are: any longer number may hold them.
     [InlineData("20262027", "2026-2027-------", true)]
     [InlineData("20262027", "1111202620271111", false)]
@@ -192,11 +208,13 @@ public sealed class PasswordRulesTests
     [Fact]
     public void The_list_is_whole_and_written_as_it_is_compared()
     {
-        Assert.Equal(214_317, CommonPasswords.All.Count);
+        Assert.Equal(227_536, CommonPasswords.All.Count);
         Assert.All(CommonPasswords.All, password =>
         {
-            Assert.True(PasswordText.Length(password) >= PasswordRules.LowestMinLength);
             Assert.Equal((PasswordText.Normalize(password) ?? password).ToLowerInvariant(), password);
+            // A shorter entry is only ever compared with what is left of a password: the script that builds the list takes the same.
+            if (PasswordText.Length(password) is var length && length < PasswordRules.LowestMinLength)
+                Assert.Equal((true, password), (length >= 4, PasswordText.WithoutEnds(password)));
         });
     }
 
