@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using AuthServer.AspNetCore.Identity;
 using AuthServer.AspNetCore.Localization;
+using AuthServer.AspNetCore.RateLimiting;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Email;
@@ -9,6 +10,7 @@ using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AuthServer.AspNetCore.Areas.Auth.Pages.Account;
 
@@ -47,6 +49,13 @@ public sealed class RegisterModel(
 
         if (!ModelState.IsValid)
             return Page();
+
+        // ADR-0023: before the address is looked up, so a refusal tells nothing about it.
+        if (!await HttpContext.RequestServices.GetRequiredService<RequestLimits>().MayAskForEmailAsync())
+        {
+            ModelState.AddModelError(string.Empty, Resources.PageTexts.Common_TooManyAttempts);
+            return Page();
+        }
 
         var user = new User
         {

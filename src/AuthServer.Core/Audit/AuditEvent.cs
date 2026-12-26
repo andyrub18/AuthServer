@@ -103,6 +103,12 @@ public static class AuditActions
     /// </summary>
     public const string TenantEmailTemplateChanged = "tenant.email_template_changed";
 
+    /// <summary>
+    /// A rate limit refused a request (ADR-0023); the reason names the limit. Once per limit, IP address (or email address, or service
+    /// client), tenant and window, however many requests it refuses. The subject is the service client, when it's one's limit.
+    /// </summary>
+    public const string RequestLimited = "request.limited";
+
     public static IReadOnlyList<string> All { get; } =
     [
         UserSignedIn, UserSignInFailed, UserLockedOut, UserSignedOut, UserSessionsEnded, UserRegistered, UserCreated, UserDisabled,
@@ -110,7 +116,7 @@ public static class AuditActions
         ClientCreated, ClientUpdated, ApiScopeCreated, ApiScopeUpdated, TenantCreated, TenantUpdated, UserUpdated, UserDeleted,
         ClientDeleted, ClientSecretRotated, ApiScopeDeleted, UserReauthenticationFailed, UserPasswordChanged, UserEmailChanged,
         TenantSettingsChanged, TenantEmailTemplateChanged, UserMfaEnabled, UserMfaRemoved, UserRecoveryCodesGenerated,
-        UserRecoveryCodeUsed,
+        UserRecoveryCodeUsed, RequestLimited,
     ];
 }
 
@@ -141,6 +147,23 @@ public static class AuditReasons
 
     /// <summary>A code from an authenticator app, refused after 100 wrong ones in a row (ADR-0021).</summary>
     public const string CodesBlocked = "codes_blocked";
+
+    // Which limit refused, on request.limited (ADR-0023).
+
+    /// <summary>Too many failed sign-ins from the IP address.</summary>
+    public const string FailedSignIns = "failed_sign_ins";
+
+    /// <summary>Too many password and code checks waiting for the IP address.</summary>
+    public const string ChecksAtOnce = "checks_at_once";
+
+    /// <summary>Too many sign-in attempts for one email address, whether or not it has an account. The address isn't kept.</summary>
+    public const string SignIns = "sign_ins";
+
+    /// <summary>Too many "forgot password" and registration forms from the IP address.</summary>
+    public const string EmailRequests = "email_requests";
+
+    /// <summary>Too many requests from the service client.</summary>
+    public const string ClientRequests = "client_requests";
 }
 
 public static class AuditActorTypes

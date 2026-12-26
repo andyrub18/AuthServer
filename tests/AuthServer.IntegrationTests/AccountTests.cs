@@ -1,4 +1,5 @@
 using System.Net;
+using AuthServer.Core.Users;
 using AuthServer.IntegrationTests.Infrastructure;
 
 namespace AuthServer.IntegrationTests;
@@ -31,8 +32,10 @@ public sealed class AccountTests(AuthServerFactory factory)
 
         var withRightPassword = await SignInAsync(browser, user.Email!, TestData.Password);
 
+        // The common answer: a locked account's own would tell that the address has one (ADR-0023).
         Assert.Equal(HttpStatusCode.OK, withRightPassword.StatusCode);
-        Assert.Contains("Too many failed attempts", await ReadAsync(withRightPassword));
+        Assert.Contains("Invalid email or password.", await ReadAsync(withRightPassword));
+        await AssertLockedOutAsync(user);
     }
 
     [Fact]
@@ -41,17 +44,20 @@ public sealed class AccountTests(AuthServerFactory factory)
         var user = await factory.CreateUserAsync(factory.Tenant, emailConfirmed: false);
         using var browser = factory.CreateBrowser();
 
-        for (var attempt = 0; attempt < 4; attempt++)
-            Assert.Contains("Invalid email or password.", await ReadAsync(await SignInAsync(browser, user.Email!, "Wrong-Passw0rd")));
         // The fifth locks the account, as for any account.
-        Assert.Contains("Too many failed attempts", await ReadAsync(await SignInAsync(browser, user.Email!, "Wrong-Passw0rd")));
+        for (var attempt = 0; attempt < 5; attempt++)
+            Assert.Contains("Invalid email or password.", await ReadAsync(await SignInAsync(browser, user.Email!, "Wrong-Passw0rd")));
+        await AssertLockedOutAsync(user);
 
         // The right password, while the account is locked, doesn't say the address needs confirming.
         var withRightPassword = await ReadAsync(await SignInAsync(browser, user.Email!, TestData.Password));
 
-        Assert.Contains("Too many failed attempts", withRightPassword);
+        Assert.Contains("Invalid email or password.", withRightPassword);
         Assert.DoesNotContain("Confirm your email address", withRightPassword);
     }
+
+    private async Task AssertLockedOutAsync(User user) =>
+        Assert.True((await factory.StoredUserAsync(factory.Tenant, user.Id))!.LockoutEnd > TimeProvider.System.GetUtcNow());
 
     [Fact]
     public async Task The_right_password_resets_an_unconfirmed_accounts_failed_attempts()

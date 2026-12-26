@@ -92,8 +92,8 @@ public sealed class TwoStepSignInTests(AuthServerFactory factory)
         await browser.TypePasswordAsync(factory.Tenant, user.Email!);
 
         var wrong = await browser.TypeCodeAsync(factory.Tenant, Totp.WrongCode(authenticator.Key));
-        // Step 0's code was accepted at setup: still within the window, and refused as spent.
-        var reused = await browser.TypeCodeAsync(factory.Tenant, Totp.Code(authenticator.Key));
+        // The code accepted at setup: still within the window, and refused as spent.
+        var reused = await browser.TypeCodeAsync(factory.Tenant, authenticator.SpentCode);
         var notACode = await browser.TypeCodeAsync(factory.Tenant, "12345");
 
         foreach (var response in new[] { wrong, reused, notACode })

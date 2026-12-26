@@ -10,7 +10,8 @@ and logout, plus admin pages for clients, API scopes and users. Users reset a fo
 their own password and email address. Sessions live on the server: users see theirs and can sign out everywhere, and
 administrators can end a user's sessions. Products' back ends manage their users, clients and API scopes through an admin API,
 as service clients, and the operators' service clients manage tenants.
-Users can add an authenticator app, with recovery codes, and a tenant can require one.
+Users can add an authenticator app, with recovery codes, and a tenant can require one. Failed sign-ins are limited per account and
+per IP address.
 Each tenant keeps an append-only record of sign-ins, failures and changes, which its administrators read.
 Pages and emails speak English, French and Haitian Creole, in each tenant's look, and tenants may write their own emails.
 One server hosts many tenants, each a separate identity provider with its own issuer, users, clients and signing key.
@@ -94,8 +95,19 @@ Users manage their own account at `/t/<tenant>/Auth` ([ADR-0014](docs/adr/0014-s
   only when that link is opened, within `EmailChangeLifetime` (1 day): the user is then signed out everywhere, and a verified
   old address gets the short email above. Whether another account has the new address is said only to whoever opens the link.
 - A wrong current password counts toward the lockout. Users get at most one link of each kind they ask for per
-  `LinkRequestInterval` (5 minutes); links that administrators send don't wait. Limits per client address come with roadmap
-  step 5.
+  `LinkRequestInterval` (5 minutes); links that administrators send don't wait.
+
+Repeated attempts are held back in two ways ([ADR-0022](docs/adr/0022-one-attempt-counted-at-a-time.md),
+[ADR-0023](docs/adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)):
+
+- **Lockout:** five failed attempts in a row lock an account for 5 minutes, wherever they come from.
+- **Rate limits**, under `AuthServer:RateLimits` (see "Configuration"): failed sign-ins and password checks at once per IP address,
+  sign-in attempts per typed email address, and "forgot password" and registration forms per IP address. Past a limit the page
+  answers 429, with a `Retry-After` header and "Too many attempts. Try again in a few minutes.", even to the right password.
+
+The sign-in page gives every failure the same text, after the same work: an unknown address, a wrong password, and a disabled or
+locked account. So a user whose account is locked reads "Invalid email or password", with the advice to wait a few minutes. The
+tenant's audit events say what happened.
 
 The compose file creates PostgreSQL's `authserver` role on a new volume only. If you have a volume from an earlier
 version, remove it once: `docker compose down -v`.
@@ -117,7 +129,8 @@ docker build --tag authserver .
   `Kestrel__Certificates__Default__KeyPath` for PEM files or `__Password` for a PFX), or a TLS proxy in front forwards to HTTP on
   port 8080. Then name the proxy: `ForwardedHeaders__KnownProxies__0=10.0.0.5`, or its network:
   `ForwardedHeaders__KnownNetworks__0=10.0.0.0/8`. The server applies `X-Forwarded-Proto` and `X-Forwarded-For` from those
-  addresses only. The server refuses to start with `ASPNETCORE_FORWARDEDHEADERS_ENABLED`, which some guides suggest, or with a
+  addresses only. With two proxies in a row, such as a CDN and a load balancer, name both and set
+  `ForwardedHeaders__ForwardLimit=2`. The server refuses to start with `ASPNETCORE_FORWARDEDHEADERS_ENABLED`, which some guides suggest, or with a
   network that takes in every address (`0.0.0.0/0`, `::/0`): either would trust those headers from anyone, so any client could
   claim HTTPS or another address.
 - **Host names:** set `AuthServer__PublicOrigin` to the server's address, and `AllowedHosts` to its host name
@@ -438,6 +451,9 @@ Users have a `status`: `invited` (no password yet: invited, or registered withou
 `disabled`, and `mfaEnabled`, whether they have an authenticator app. The audit events tell an invitation (`user.created`) from a registration (`user.registered`). Errors are problem details (RFC 9457) with a
 stable `code`, such as `user.email_taken` (with the existing user's `userId`), `user.not_found`, `validation_failed` or
 `email.not_sent`.
+A client that sends too many requests, 1,200 a minute by default with its token requests included, gets a 429 with the code
+`rate_limited`: wait for the seconds in `Retry-After`, then try again. The token endpoint answers 429 with the error
+`temporarily_unavailable` ([ADR-0023](docs/adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)).
 The API's JSON doesn't depend on the host app's settings, and it refuses unknown members and `null` in lists. Answers are
 never cached (`Cache-Control: no-store`).
 
@@ -467,7 +483,8 @@ never cached (`Cache-Control: no-store`).
 Each tenant records what happens to its accounts and settings ([ADR-0006](docs/adr/0006-audit-events.md)): sign-ins and why
 they failed, lockouts, sign-outs, sessions ended, registrations, links issued and used, sign-ins to apps, revocations,
 changes made through the console or the admin API, password and email changes users make themselves, authenticators set up and
-removed, recovery codes made and used, and a password or code refused when the console or the account pages asked for it again. Each event says who acted (a user, a service client, an operator, an
+removed, recovery codes made and used, a password or code refused when the console or the account pages asked for it again, and
+rate limits reached (`request.limited`, once per window; its reason names the limit). Each event says who acted (a user, a service client, an operator, an
 operators' service client, `anonymous` or `system`), on what, from which IP address, and with which client. Events hold ids and codes, never an email
 address, a name or anything a person typed. The database refuses to change or delete them. Read them in the console's
 **Audit** page or with `GET /audit-events`. They're kept until retention arrives with roadmap step 5 (one year by default).
@@ -552,9 +569,15 @@ All settings live under `AuthServer` unless noted.
 | `InvitationLifetime`, `PasswordResetLifetime` | How long an invitation link and a link to set a new password work, unless the admin API asks for another lifetime. Links asked for with "Forgot your password?" work `PasswordResetLifetime`, whatever they do. Defaults: 7 days, 1 hour. At most 30 days. |
 | `EmailChangeLifetime` | How long a link that changes a user's email address works. Default: 1 day. At most 30 days. |
 | `LinkRequestInterval` | The shortest time between two links of one kind that users ask for themselves: "Forgot your password?", a new confirmation link, an email change. Registration's link counts as one: "Forgot your password?" sends a new one only after this time, unless registration's email couldn't be sent. Default: 5 minutes. `00:00:00` turns it off; at most 1 day. |
+| `RateLimits:FailedSignInsPerIp:Permits` / `Window` | Failed sign-ins, passwords and codes, from one IP address in all tenants together (an IPv6 address counts by its /64 network). Default: 100 per 15 minutes. As for each limit with a window: that many at once, then refilled evenly; `Permits` is at most 1,000,000 and 0 turns the limit off; `Window` is from 1 second to 1 day. |
+| `RateLimits:ChecksAtOncePerIp` | Password and code checks running at the same moment for one IP address; 100 more wait their turn. Default: 4. At most 1,000; 0 turns it off. With 0, or a high number, more failures sent at once get past `FailedSignInsPerIp`, and their address stays refused for longer afterwards: each one is paid back first. |
+| `RateLimits:SignInsPerEmail:Permits` / `Window` | Sign-in attempts, right or wrong, for one typed email address in one tenant. Default: 30 per 5 minutes. |
+| `RateLimits:EmailRequestsPerIp:Permits` / `Window` | "Forgot your password?" and registration forms from one IP address, in all tenants together. Default: 30 per 15 minutes. |
+| `RateLimits:RequestsPerServiceClient:Permits` / `Window` | One service client's admin API requests and client credentials tokens. Default: 1,200 per minute. |
 | `PublicOrigin` | The server's public address, such as `https://id.example.com` (with the app's path base, if any). Emailed links are built from it. Required outside Development; there, unset means the request's host. |
 | `DataProtection:Certificate:Path` / `Password` | Not under `AuthServer`, and read by the standalone server only. PFX that encrypts the Data Protection key ring in the database. Required in the `Certificates` mode: the server refuses to start without it. |
 | `ForwardedHeaders:KnownProxies` / `KnownNetworks` | Not under `AuthServer`, and read by the standalone server only. The proxies (IP addresses) and networks (such as `10.0.0.0/8`) whose `X-Forwarded-For` and `X-Forwarded-Proto` the server applies. None: those headers are ignored. A network of every address (`0.0.0.0/0`, `::/0`) and `ASPNETCORE_FORWARDEDHEADERS_ENABLED` stop startup. |
+| `ForwardedHeaders:ForwardLimit` | Not under `AuthServer`, and read by the standalone server only. How many proxies a request passes through, one after the other. Default: 1. Too low, and a proxy's address counts as every client's. Never higher than the fewest a request can pass through: a client inside a known network could then choose its own address. |
 | `Kestrel:Certificates:Default:Path` / `KeyPath` / `Password`, `ASPNETCORE_HTTPS_PORTS` | ASP.NET Core's own: the certificate the server serves HTTPS with, and its port. See "Run it in a container". |
 
 Each tenant's token signing key (RSA, RS256) is made by the server when the tenant first needs it. It's stored in the
@@ -567,8 +590,16 @@ Before production:
   forged `Host` header. Set `AllowedHosts` to the server's host name too: the issuer is built from the request's host.
 - Behind a reverse proxy, name it in `ForwardedHeaders:KnownProxies` or `KnownNetworks` (an app that embeds AuthServer
   configures forwarded headers itself): OpenIddict refuses requests that aren't HTTPS, and audit events record the client's
-  address as ASP.NET Core sees it (`HttpContext.Connection.RemoteIpAddress`). The standalone server refuses
+  address as ASP.NET Core sees it (`HttpContext.Connection.RemoteIpAddress`). **The rate limits count by that address too:** with a
+  proxy that isn't named, or more proxies in a row than `ForwardedHeaders:ForwardLimit` says, every user counts as the proxy, and
+  100 failed sign-ins in 15 minutes stop everyone's. The server logs a warning, once, when it sees an `X-Forwarded-For` header
+  from a proxy that isn't named, or when the address it ends up with is a named proxy's. It can't notice an outer proxy that
+  isn't named behind one that is, so check that the audit events show your users' own addresses. The standalone server refuses
   `ASPNETCORE_FORWARDEDHEADERS_ENABLED`, which trusts those headers from any sender; an app that embeds AuthServer shouldn't set it.
+- Look at the rate limits if many people reach the server from one IP address, such as a large office: they share
+  `FailedSignInsPerIp`. Each instance counts on its own, so three instances allow up to three times the limits, and a restart
+  starts the counts again. Lockout is counted in the database, for all instances together.
+- Limit floods of cheap requests (pages, discovery documents, token requests) in the proxy or network in front: AuthServer doesn't.
 - Connect as a role that owns the `auth` schema but is neither a superuser nor `BYPASSRLS`
   ([deploy/postgres/init](deploy/postgres/init/01-authserver.sql) shows the statements for local runs; use a password of
   your own). PostgreSQL row-level security keeps each tenant's rows apart, and the server refuses to start as a role that

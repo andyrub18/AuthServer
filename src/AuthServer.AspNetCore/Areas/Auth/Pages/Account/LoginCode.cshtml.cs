@@ -47,6 +47,9 @@ public sealed class LoginCodeModel(AuthServerSignInManager signInManager) : Page
             case SecondStep.LockedOut:
                 ModelState.AddModelError(string.Empty, Resources.PageTexts.Common_LockedOut);
                 break;
+            case SecondStep.RateLimited:
+                ModelState.AddModelError(string.Empty, Resources.PageTexts.Common_TooManyAttempts);
+                break;
             default:
                 ModelState.AddModelError(string.Empty, Resources.PageTexts.LoginCode_Wrong);
                 break;

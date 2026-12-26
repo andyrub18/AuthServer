@@ -63,6 +63,9 @@
   <data name="Common_LockedOut" xml:space="preserve">
     <value>Twòp tantativ ki pa mache. Eseye ankò nan kèk minit.</value>
   </data>
+  <data name="Common_TooManyAttempts" xml:space="preserve">
+    <value>Twòp tantativ. Eseye ankò nan kèk minit.</value>
+  </data>
   <data name="Common_EmailNotSent" xml:space="preserve">
     <value>Nou pa t ka voye imèl la: eseye ankò pita.</value>
   </data>
@@ -106,7 +109,7 @@
     <value>Kreye youn</value>
   </data>
   <data name="Login_Invalid" xml:space="preserve">
-    <value>Imèl oswa modpas la pa bon.</value>
+    <value>Imèl oswa modpas la pa bon. Apre plizyè tantativ ki pa mache, tann kèk minit anvan ou eseye ankò.</value>
   </data>
   <data name="Login_ConfirmLinkInEmail" xml:space="preserve">
     <value>Konfime adrès imèl ou anvan ou konekte. Lyen an nan imèl nou te voye ba ou a.</value>
@@ -191,6 +194,9 @@
   </data>
   <data name="Action_PasswordSetText" xml:space="preserve">
     <value>Modpas ou anrejistre. Kounye a ou ka konekte avè l.</value>
+  </data>
+  <data name="Action_PasswordSetLockedOut" xml:space="preserve">
+    <value>Modpas ou anrejistre. Kont sa a te gen twòp tantativ koneksyon ki pa mache : tann kèk minit anvan ou konekte.</value>
   </data>
   <data name="Action_Continue" xml:space="preserve">
     <value>Kontinye nan {0}</value>

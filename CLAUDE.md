@@ -16,9 +16,9 @@ in English, French and Haitian Creole, each tenant's languages, look and email t
 in an administrator's password link, to a confirmed address (ADR-0017, ADR-0018); the French and Creole texts await a native
 speaker's review before a release. Registration asks for no password: its emailed link confirms the address and sets the
 password (ADR-0019), and seeding refuses a password without a verified address (ADR-0020). Step 5 is under way: authenticator
-apps with recovery codes, sign-in's second step and a tenant's requirement are built (ADR-0021), and passwords or codes sent
-at once each count toward lockout (ADR-0022); passkeys, the password policy
-and rate limiting are next. See `docs/vision.md`, section 8.
+apps with recovery codes, sign-in's second step and a tenant's requirement are built (ADR-0021), passwords or codes sent
+at once each count toward lockout (ADR-0022), and rate limits per IP address, typed email address and service client are built, with
+one answer for every refused sign-in (ADR-0023); passkeys and the password policy are next. See `docs/vision.md`, section 8.
 
 ## Read before working
 
@@ -35,7 +35,7 @@ src/AuthServer.Core                tenants, users, sessions, action tokens, clie
                                    texts in Resources/), languages, branding. No ASP.NET Core, no EF Core
 src/AuthServer.EntityFrameworkCore AuthServerDbContext (schema `auth`, tenant filters, row-level security), Migrations/
 src/AuthServer.AspNetCore          OpenIddict server, tenant resolution (/t/{slug}) and per-tenant keys, session cookie, endpoints (/connect),
-                                   admin API (/api/admin/v1), Razor pages (Area "Auth", /Auth) and their texts (Resources/), the page
+                                   admin API (/api/admin/v1), rate limits (RateLimiting/), Razor pages (Area "Auth", /Auth) and their texts (Resources/), the page
                                    language (Localization/), AddAuthServer/UseAuthServerTenancy/MapAuthServer
 src/AuthServer.Host                the standalone server: Program.cs and configuration only
 tests/AuthServer.Tests             unit tests

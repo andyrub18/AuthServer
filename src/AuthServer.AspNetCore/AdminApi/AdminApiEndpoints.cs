@@ -1,5 +1,6 @@
 using System.Globalization;
 using AuthServer.AspNetCore.Identity;
+using AuthServer.AspNetCore.RateLimiting;
 using AuthServer.AspNetCore.Tenancy;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Audit;
@@ -32,7 +33,8 @@ internal static partial class AdminApiEndpoints
         var api = endpoints.MapGroup(BasePath)
             .WithMetadata(TenantEndpointMetadata.Instance)
             .AddEndpointFilter(TenantRequired.EndpointFilter)
-            .AddEndpointFilter(NoStore);
+            .AddEndpointFilter(NoStore)
+            .AddEndpointFilter(LimitClientAsync);
 
         var users = api.MapGroup("users");
         users.MapPost("", CreateUserAsync).RequireAuthorization(AuthServerDefaults.AdminUsersManagePolicy);
@@ -382,6 +384,16 @@ internal static partial class AdminApiEndpoints
     {
         context.HttpContext.Response.Headers.CacheControl = "no-store";
         return next(context);
+    }
+
+    // ADR-0023: one budget per service client, with its token requests. After authorization, so the caller is always known.
+    private static async ValueTask<object?> LimitClientAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var http = context.HttpContext;
+        return await http.RequestServices.GetRequiredService<RequestLimits>().MayServeClientAsync(Caller(http)!)
+            ? await next(context)
+            : AdminApiResults.Problem(StatusCodes.Status429TooManyRequests, "rate_limited",
+                "This client sent too many requests. Retry-After says when to try again.");
     }
 
     private static IResult UserNotFound() => AdminApiResults.NotFound("user.not_found", "No user has this id in this tenant.");

@@ -24,6 +24,9 @@ internal enum ReauthenticationOutcome
     /// sign in, whether what was typed was right or not, and doesn't draw itself again: the user it holds has the new values.
     /// </summary>
     SessionEnded,
+
+    /// <summary>Too many checks wait for this IP address already (ADR-0023): nothing was checked. The response's status is set to 429.</summary>
+    RateLimited,
 }
 
 /// <param name="WithCode">The user has an authenticator app, so a code was asked with the password.</param>
@@ -42,6 +45,7 @@ internal sealed record Reauthentication(ReauthenticationOutcome Outcome, bool Wi
         ReauthenticationOutcome.MissingCode => Resources.PageTexts.Common_CodeMissing,
         ReauthenticationOutcome.CodesBlocked => Resources.PageTexts.Common_CodesBlocked,
         ReauthenticationOutcome.LockedOut => Resources.PageTexts.Common_LockedOut,
+        ReauthenticationOutcome.RateLimited => Resources.PageTexts.Common_TooManyAttempts,
         _ when WithCode => Resources.PageTexts.Common_WrongPasswordOrCode,
         _ => Resources.PageTexts.Common_WrongCurrentPassword,
     };
@@ -63,6 +67,8 @@ internal static class CurrentPassword
     /// The session behind the request must still stand once both are checked: each check waits for the user's row and reads the user
     /// again (ADR-0022), and going on with a new security stamp would, for example, send a link that a password reset should have voided.
     /// A right password in a session that ended records nothing: a wrong one is still counted and recorded.
+    /// The check waits for one of its IP address's places (ADR-0023). Neither the address's failures nor the email address's attempts
+    /// count here: it takes a session, and lockout counts it.
     /// </summary>
     public static async Task<Reauthentication> CheckAsync(
         AuthServerSignInManager signInManager, AuthenticatorService authenticators, AuditService audit, User user, string? password,
@@ -73,6 +79,10 @@ internal static class CurrentPassword
         var (withCode, stamp) = (user.TwoFactorEnabled, user.SecurityStamp);
         if (withCode && string.IsNullOrWhiteSpace(code))
             return new Reauthentication(ReauthenticationOutcome.MissingCode, withCode);
+
+        using var turn = await signInManager.EnterCheckAsync();
+        if (turn.IsRefused)
+            return new Reauthentication(ReauthenticationOutcome.RateLimited, withCode);
 
         var result = await signInManager.CheckPasswordSignInAsync(user, password ?? string.Empty, lockoutOnFailure: true);
         if (!result.Succeeded)

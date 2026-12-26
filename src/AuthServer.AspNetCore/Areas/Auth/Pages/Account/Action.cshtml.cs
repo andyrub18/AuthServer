@@ -29,6 +29,12 @@ public sealed class ActionModel(ActionTokenService actionTokens, ClientService c
     /// <summary>The app to go back to, when the link was sent for one that still has this address.</summary>
     public ClientReturn? Return { get; private set; }
 
+    /// <summary>
+    /// The password is set, and failed sign-ins had locked the account, which the new password doesn't end (ADR-0014): the page says to
+    /// wait, or the sign-in page's one answer (ADR-0023) would read as if the new password were wrong. Only the link's holder sees it.
+    /// </summary>
+    public bool LockedOut { get; private set; }
+
     public string? Error { get; private set; }
 
     public bool SetsPassword => Pending?.Token.Actions.Contains(UserActions.SetPassword) == true;
@@ -75,7 +81,10 @@ public sealed class ActionModel(ActionTokenService actionTokens, ClientService c
                 return Page();
             }
             else
+            {
                 Used = result.Value;
+                LockedOut = SetsPassword && await userManager.IsLockedOutAsync(Pending.User);
+            }
         }
 
         if (refused.Count > 0)

@@ -63,6 +63,9 @@
   <data name="Common_LockedOut" xml:space="preserve">
     <value>Trop de tentatives échouées. Réessayez dans quelques minutes.</value>
   </data>
+  <data name="Common_TooManyAttempts" xml:space="preserve">
+    <value>Trop de tentatives. Réessayez dans quelques minutes.</value>
+  </data>
   <data name="Common_EmailNotSent" xml:space="preserve">
     <value>L'e-mail n'a pas pu être envoyé : réessayez plus tard.</value>
   </data>
@@ -106,7 +109,7 @@
     <value>Créez-en un</value>
   </data>
   <data name="Login_Invalid" xml:space="preserve">
-    <value>E-mail ou mot de passe incorrect.</value>
+    <value>E-mail ou mot de passe incorrect. Après plusieurs tentatives échouées, attendez quelques minutes avant de réessayer.</value>
   </data>
   <data name="Login_ConfirmLinkInEmail" xml:space="preserve">
     <value>Confirmez votre adresse e-mail avant de vous connecter. Le lien se trouve dans l'e-mail que nous vous avons envoyé.</value>
@@ -191,6 +194,9 @@
   </data>
   <data name="Action_PasswordSetText" xml:space="preserve">
     <value>Votre mot de passe est enregistré. Vous pouvez maintenant vous connecter avec.</value>
+  </data>
+  <data name="Action_PasswordSetLockedOut" xml:space="preserve">
+    <value>Votre mot de passe est enregistré. Ce compte a eu trop de tentatives de connexion échouées : attendez quelques minutes avant de vous connecter.</value>
   </data>
   <data name="Action_Continue" xml:space="preserve">
     <value>Continuer vers {0}</value>

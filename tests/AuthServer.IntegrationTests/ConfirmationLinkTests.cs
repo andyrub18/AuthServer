@@ -71,7 +71,8 @@ public sealed class ConfirmationLinkTests(AuthServerFactory factory)
         for (var attempt = 0; attempt < 5; attempt++)
             await SignInAsync(browser, user.Email!, "Wrong-Passw0rd");
 
-        Assert.Contains("Too many failed attempts", await SignInAsync(browser, user.Email!, TestData.Password));
+        Assert.Contains("Invalid email or password.", await SignInAsync(browser, user.Email!, TestData.Password));
+        Assert.True((await factory.StoredUserAsync(factory.Tenant, user.Id))!.LockoutEnd > TimeProvider.System.GetUtcNow());
 
         Assert.Empty(await factory.LinksOfAsync(factory.Tenant, user.Id));
     }
