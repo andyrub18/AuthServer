@@ -83,22 +83,28 @@ public sealed class TwoStepSetupModel(
         if (refusal is null)
         {
             var check = await CurrentPassword.CheckAsync(signInManager, authenticators, audit, user, Password, CurrentCode, Action, target: null);
+            if (check.SessionEnded)
+                return Challenge(AuthServerDefaults.AuthenticationScheme);
             if (!check.Succeeded)
                 refusal = check.Message;
         }
 
         if (refusal is null)
         {
-            var enabled = await authenticators.EnableAsync(user, key, Code, sessionId);
-            if (enabled.Succeeded)
+            var setup = await authenticators.EnableAsync(user, key, Code, sessionId);
+            if (setup.Succeeded)
             {
                 // The stamp changed: this browser's cookie is issued again with it, in the same session.
                 await signInManager.RefreshSignInAsync(user);
-                RecoveryCodes = enabled.Value;
+                RecoveryCodes = setup.RecoveryCodes;
                 return Page();
             }
 
-            refusal = Resources.PageTexts.Setup_WrongNewCode;
+            // The user changed since the password was checked: this session has ended.
+            if (setup.Outcome == SetupOutcome.Stale)
+                return Challenge(AuthServerDefaults.AuthenticationScheme);
+
+            refusal = setup.Outcome == SetupOutcome.LockedOut ? Resources.PageTexts.Common_LockedOut : Resources.PageTexts.Setup_WrongNewCode;
         }
 
         ModelState.AddModelError(string.Empty, refusal);

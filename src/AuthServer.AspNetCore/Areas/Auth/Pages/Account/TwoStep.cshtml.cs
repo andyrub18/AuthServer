@@ -78,13 +78,13 @@ public sealed class TwoStepModel(
             return RedirectToPage();
 
         if (await RefusalAsync(user, NewCodesAction) is { } refusal)
-        {
-            ModelState.AddModelError(string.Empty, refusal);
-            await LoadAsync(user);
-            return Page();
-        }
+            return refusal;
 
+        // None when the user changed since the password was checked: this session has ended.
         RecoveryCodes = await authenticators.NewRecoveryCodesAsync(user);
+        if (RecoveryCodes is null)
+            return Challenge(AuthServerDefaults.AuthenticationScheme);
+
         await LoadAsync(user);
         return Page();
     }
@@ -106,26 +106,34 @@ public sealed class TwoStepModel(
         }
 
         if (await RefusalAsync(user, RemoveAction) is { } refusal)
-        {
-            ModelState.AddModelError(string.Empty, refusal);
-            await LoadAsync(user);
-            return Page();
-        }
+            return refusal;
 
-        await authenticators.RemoveAsync(user, sessionId);
+        // Removed elsewhere, or the user changed, since the password was checked: this session has ended.
+        if (!await authenticators.RemoveAsync(user, sessionId))
+            return Challenge(AuthServerDefaults.AuthenticationScheme);
 
         // The stamp changed: this browser's cookie is issued again with it, in the same session.
         await signInManager.RefreshSignInAsync(user);
         return RedirectToPage(new { done = Removed });
     }
 
-    private async Task<string?> RefusalAsync(User user, string action)
+    // The page with what was wrong, or the sign-in page when the session ended meanwhile; null when the password and code are right.
+    private async Task<IActionResult?> RefusalAsync(User user, string action)
     {
-        if (string.IsNullOrEmpty(Password))
-            return Resources.PageTexts.Common_PasswordMissing;
+        var message = Resources.PageTexts.Common_PasswordMissing;
+        if (!string.IsNullOrEmpty(Password))
+        {
+            var check = await CurrentPassword.CheckAsync(signInManager, authenticators, audit, user, Password, Code, action, target: null);
+            if (check.Succeeded)
+                return null;
+            if (check.SessionEnded)
+                return Challenge(AuthServerDefaults.AuthenticationScheme);
+            message = check.Message;
+        }
 
-        var check = await CurrentPassword.CheckAsync(signInManager, authenticators, audit, user, Password, Code, action, target: null);
-        return check.Succeeded ? null : check.Message;
+        ModelState.AddModelError(string.Empty, message);
+        await LoadAsync(user);
+        return Page();
     }
 
     private async Task LoadAsync(User user)

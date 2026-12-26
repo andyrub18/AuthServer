@@ -251,8 +251,10 @@ public sealed class ActionTokenService(
         {
             var result = action switch
             {
+                // Setting the password confirms the address too, in the same save.
+                UserActions.VerifyEmail when pending.Token.Actions.Contains(UserActions.SetPassword) => IdentityResult.Success,
                 UserActions.VerifyEmail => await VerifyEmailAsync(pending),
-                UserActions.SetPassword => await SetPasswordAsync(pending, newPassword!, cancellationToken),
+                UserActions.SetPassword => await SetPasswordAsync(pending, newPassword!),
                 UserActions.ChangeEmail => await ChangeEmailAsync(pending),
                 _ => throw new InvalidOperationException($"Unknown action '{action}'."),
             };
@@ -295,21 +297,28 @@ public sealed class ActionTokenService(
     }
 
     // Identity hashes the password, and the hash and a new stamp are saved in one update: a failure leaves the old password in place,
-    // never none. Then the user's sessions end, as for any password change (ADR-0002).
-    private async Task<IdentityResult> SetPasswordAsync(PendingAction pending, string password, CancellationToken cancellationToken)
+    // never none. A link that also confirms the address does it in that update: with two, a wrong password counted in between
+    // (ADR-0022) would fail the second and leave the link used, the address confirmed and no new password. Then the user's sessions
+    // end, as for any password change (ADR-0002). Not cancellable: the password is saved.
+    private async Task<IdentityResult> SetPasswordAsync(PendingAction pending, string password)
     {
         var user = pending.User;
-        var previous = user.PasswordHash;
+        var (previous, wasConfirmed) = (user.PasswordHash, user.EmailConfirmed);
+        var confirms = !wasConfirmed && pending.Token.Actions.Contains(UserActions.VerifyEmail);
         user.PasswordHash = userManager.PasswordHasher.HashPassword(user, password);
+        user.EmailConfirmed |= confirms;
         var result = await userManager.UpdateSecurityStampAsync(user);
         if (!result.Succeeded)
         {
-            user.PasswordHash = previous;
+            // The user stays tracked: put it back, so no later save in this scope writes the refused values.
+            (user.PasswordHash, user.EmailConfirmed) = (previous, wasConfirmed);
             return result;
         }
 
-        // The sessions end first: if the event can't be written, whoever else had the account is still signed out.
-        await sessions.EndAllAsync(user, SessionEndCauses.PasswordSet, cancellationToken);
+        // The sessions end first: if an event can't be written, whoever else had the account is still signed out.
+        await sessions.EndAllAsync(user, SessionEndCauses.PasswordSet, CancellationToken.None);
+        if (confirms)
+            await RecordAsync(AuditActions.UserEmailVerified, pending);
         await RecordAsync(AuditActions.UserPasswordSet, pending);
         return IdentityResult.Success;
     }

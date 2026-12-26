@@ -304,7 +304,7 @@ Users can add an authenticator app to their account, and a tenant can require on
 - **Signing in:** after the right password, a code from the app, or a recovery code. No session opens before it. The step between
   lasts 5 minutes, and no browser is remembered: every sign-in asks.
 - **Codes:** a code from the app works once. Wrong codes count toward lockout, as wrong passwords do (5 attempts, then 5
-  minutes). A user's codes are checked one at a time, so codes sent at once each count. After 100 wrong codes from the app in a row, only a recovery code works, until a recovery code is used or an
+  minutes), and those sent at once each count, for both. After 100 wrong codes from the app in a row, only a recovery code works, until a recovery code is used or an
   administrator removes the authenticator. Each recovery code works once; case, spaces and the hyphen don't matter. Getting new
   ones replaces them all.
 - **Asked again:** once a user has an authenticator, changing their password or email address, getting new recovery codes,

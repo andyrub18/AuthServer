@@ -58,6 +58,8 @@ public sealed class ChangePasswordModel(
         }
 
         var check = await CurrentPassword.CheckAsync(signInManager, authenticators, audit, user, Input.CurrentPassword, Input.Code, Action, target: null);
+        if (check.SessionEnded)
+            return Challenge(AuthServerDefaults.AuthenticationScheme);
         if (!check.Succeeded)
         {
             ModelState.AddModelError(string.Empty, check.Message);

@@ -1,7 +1,7 @@
 # AuthServer: vision and offering
 
 - **Status:** Draft, under discussion with the project owner. Sections marked **Proposed** aren't decided; section 9 lists what is.
-- **Last reviewed:** 2026-12-21
+- **Last reviewed:** 2026-12-25
 - **Name:** "AuthServer" is a placeholder.
 
 ## 1. What it is
@@ -285,8 +285,7 @@ Still open:
   its `amr` claims, unseen while sessions had one method; fixed, and checked by `MfaRequirementTests`. Found in its security
   review (2026-12-21) and fixed, each with a test: wrong codes sent at once counted once, and a code accepted before a later
   one was let in again. A user's codes are now checked under a lock on their row (`IUserLockStore`), and every code accepted
-  in the last 5 minutes is refused. The ADR's text names the last code accepted and the concurrency stamp: its rules need
-  these.
+  in the last 5 minutes is refused (ADR-0022 amends the ADR's text).
 - ADR-0012's follow-up: the existing administrators hear of a new one, as a new email message (ADR-0016's follow-ups).
 - ADR-0013's follow-ups: end a user's earlier links only once the new email has gone (a failed attempt ends them today);
   tenant creation's answer when the first administrator's invitation can't be sent. Forgot password gives that administrator a
@@ -307,9 +306,9 @@ Still open:
   link may stay unsent, and the interval holds back the next one for 5 minutes. Two users changing to the same address at
   once: the second to use their link hits the unique index after the link is spent, and gets an error page; the data stays
   right.
-- Found in ADR-0011's security reviews (2026-12-15): if ending the sessions fails after an address change (a concurrent write
-  to the same user, a database fault), the old address is still told but `user.updated` isn't recorded, and a retry finds
-  nothing to change; `SessionService.EndAllAsync` could reload the user and rotate the stamp again. The SMTP sender keeps
+- Found in ADR-0011's security reviews (2026-12-15): if ending the sessions fails after an address change (a database fault; a
+  concurrent write to the same user no longer does, since 2026-12-25), the old address is still told but `user.updated` isn't
+  recorded, and a retry finds nothing to change. The SMTP sender keeps
   MailKit's default timeout (two minutes per step), which an email sent during a request, such as the notice, waits through.
   Suspending a tenant from the operators' console asks for no password; another operator can lift it.
 - ADR-0016's follow-ups: the console in French and Creole; a `locale` claim from the user's language, under `profile`, if a
@@ -340,8 +339,9 @@ Still open:
   account whose password predated the proof of its address (ADR-0019 names only addresses an administrator changed): whoever
   knew the seed password signed in, the sign-in page sent a confirmation link, and the password survived the owner's click.
   Decided and built in [ADR-0020](adr/0020-seeded-passwords-need-a-verified-address.md) (2026-12-19): seeding refuses a
-  password without `"emailVerified": true`. Using a link takes two saves (the address confirmed, then the password set): if
-  the second fails, the address stays confirmed with the old password. Setting a password through a link doesn't clear a lockout, so failed sign-ins on an
+  password without `"emailVerified": true`. Using a link took two saves (the address confirmed, then the password set), so a
+  failed second one left the address confirmed with the old password: one save since 2026-12-25. Setting a password through a
+  link doesn't clear a lockout, so failed sign-ins on an
   unfinished registration or invitation can greet its owner with "Too many failed attempts". The console's "Send the
   invitation again" shows for a user who registered and was never invited.
 - ADR-0006's follow-ups: the audit retention setting (one year by default) and its sweep in step 5, which needs its own way past
@@ -359,12 +359,19 @@ Still open:
   passwords used to go uncounted, so anyone could guess them without limit. Registration, in tenants with open sign-up, also
   says when an address is taken. Decide the answers before rate limiting (step 5): Keycloak, for one, gives a temporarily locked
   account its usual answer (found while reviewing ADR-0006, 2026-12-14).
-- Parallel guesses get around the lockout, for every account: attempts sent at once each load the user, only the first count
-  of failures is saved (Identity's concurrency stamp), and the others answer 500 with no audit event. An account whose count
-  is 0 (new, just signed in, or just out of a lockout) can be tried many times for one counted failure. Making the check and
-  the count one unit per user replaces Identity's counter, so it needs an ADR (found in the security review of the
-  unconfirmed accounts' lockout fix, 2026-12-18). Second-factor codes have been checked under a lock on the user's row since
-  2026-12-21 (`IUserLockStore`, ADR-0021's security review); whether passwords use it too is still to decide.
+- ~~Parallel guesses get around the lockout~~: done (ADR-0022, 2026-12-25). Of 40 passwords sent at once, one failure was
+  counted and the right one signed in. Each attempt's failure is now counted while holding the user's row, for passwords as for
+  codes. Two costs: Identity's `check_password_sign_in` metric is no longer reported (the sign-in and `check_password` ones are),
+  and an Identity upgrade must be compared with `AuthServerSignInManager.CheckPasswordSignInAsync`, which repeats Identity's order.
+- Found in ADR-0022's security review (2026-12-25) and fixed, each with a test (`ChangesMeetingAttemptsTests`). A code, a setup
+  or a password asked again that waited for the user's row went on with the user as read again, new security stamp included: one
+  sent just before a disable or a password reset still opened a session, or sent an email change link (in ADR-0021's code). Such
+  a request now compares its stamp first. And a wrong password counted between the two saves of a password reset, an address
+  change or an authenticator's removal stopped it halfway: an error page, the tokens not revoked and the events missing (the
+  old cookies were refused already, by their stamp). `SessionService.EndAllAsync` now rotates the stamp while holding the row,
+  and a caller that hangs up after that no longer stops it. Left as it was: a wrong password counted between a link's reading the user and its
+  one save makes the link answer that the account couldn't be updated, and the link is used up; nothing is half done, and
+  lockout allows five such per five minutes. Using the link while holding the row would close it.
 - Under the `profile` scope alone, tokens and userinfo carry the user's email address: `preferred_username` is the user name,
   which is the email, and `name` falls back to the email when the user has no full name. Decide what `profile` should reveal
   without the `email` scope (found while reviewing ADR-0005, 2026-12-14).

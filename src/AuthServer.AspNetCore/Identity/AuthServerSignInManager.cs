@@ -23,6 +23,7 @@ namespace AuthServer.AspNetCore.Identity;
 /// session. It signs in <see cref="AuthServerDefaults.TwoFactorScheme"/> instead, which only the second step reads, and which
 /// holds the user, the tenant, the security stamp and "keep me signed in" for 5 minutes. Identity's own two-factor schemes belong
 /// to a host app if they exist: every method of Identity's that reads or writes them is overridden here.
+/// A password's failure is counted while holding the user's row (ADR-0022), so passwords sent at once can't get around lockout.
 /// </remarks>
 public sealed class AuthServerSignInManager : SignInManager<User>
 {
@@ -35,6 +36,7 @@ public sealed class AuthServerSignInManager : SignInManager<User>
     private readonly AuditService _audit;
     private readonly AuthenticatorService _authenticators;
     private readonly ITenantContext _tenantContext;
+    private readonly IUserLockStore _locks;
 
     public AuthServerSignInManager(
         UserManager<User> userManager,
@@ -47,7 +49,8 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         SessionService sessions,
         AuditService audit,
         AuthenticatorService authenticators,
-        ITenantContext tenantContext)
+        ITenantContext tenantContext,
+        IUserLockStore locks)
         : base(userManager, contextAccessor, claimsFactory, optionsAccessor, logger, schemes, confirmation)
     {
         AuthenticationScheme = AuthServerDefaults.AuthenticationScheme;
@@ -55,6 +58,7 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         _audit = audit;
         _authenticators = authenticators;
         _tenantContext = tenantContext;
+        _locks = locks;
     }
 
     /// <summary>
@@ -82,55 +86,94 @@ public sealed class AuthServerSignInManager : SignInManager<User>
     {
         ArgumentNullException.ThrowIfNull(user);
 
-        var wasLockedOut = await UserManager.IsLockedOutAsync(user);
         var result = await base.PasswordSignInAsync(user, password, isPersistent, lockoutOnFailure);
         if (result.Succeeded || result.RequiresTwoFactor)
             return result;
 
         if (result.IsNotAllowed && user.DisabledAt is null && !await UserManager.IsEmailConfirmedAsync(user))
-            result = await CheckUnconfirmedAsync(user, password, wasLockedOut, lockoutOnFailure);
+            result = await CheckUnconfirmedAsync(user, password, lockoutOnFailure);
 
         var reason = result switch
         {
             { IsNotAllowed: true } => user.DisabledAt is null ? AuditReasons.EmailUnconfirmed : AuditReasons.Disabled,
-            { IsLockedOut: true } when wasLockedOut => AuditReasons.LockedOut,
+            { IsLockedOut: true } when !LockedTheAccount(result) => AuditReasons.LockedOut,
             _ => AuditReasons.WrongPassword,
         };
         // Nobody proved who they are, whoever the browser is signed in as.
         var subject = AuditSubject.User(user.Id);
         await _audit.RecordAsync(new AuditRecord(AuditActions.UserSignInFailed, subject, reason, Actor: AuditActor.Anonymous));
 
-        // This attempt is the one that locked the account.
-        if (result.IsLockedOut && !wasLockedOut)
+        if (LockedTheAccount(result))
             await _audit.RecordAsync(new AuditRecord(AuditActions.UserLockedOut, subject, Actor: AuditActor.Anonymous));
 
         return result;
     }
 
-    // Identity's CheckPasswordSignInAsync after its pre-sign-in check, for an account refused only for its unconfirmed address:
-    // the lockout first, then the password, counting a wrong one. It still never signs the account in. As in Identity, a count
-    // that couldn't be saved (a concurrent attempt changed the user) answers Failed: a lost race confirms no password.
-    private async Task<IdentitySignInResult> CheckUnconfirmedAsync(User user, string password, bool lockedOut, bool lockoutOnFailure)
+    /// <summary>
+    /// Identity's check of a password, which opens no session, with its failure counted one attempt at a time (ADR-0022). It repeats
+    /// the order of Identity's own: whether the account may sign in, the lockout, the password, then the count. The answer to the
+    /// attempt that locks the account is <see cref="LockedTheAccount"/>.
+    /// </summary>
+    public override async Task<IdentitySignInResult> CheckPasswordSignInAsync(User user, string password, bool lockoutOnFailure)
     {
-        if (lockedOut)
-            return IdentitySignInResult.LockedOut;
+        ArgumentNullException.ThrowIfNull(user);
 
-        if (await UserManager.CheckPasswordAsync(user, password))
-        {
-            return (await UserManager.ResetAccessFailedCountAsync(user)).Succeeded
-                ? IdentitySignInResult.NotAllowed
-                : IdentitySignInResult.Failed;
-        }
+        return await PreSignInCheck(user)
+            ?? await CheckAndCountAsync(user, password, lockoutOnFailure, CanSignInAsync, IdentitySignInResult.Success);
+    }
 
-        if (lockoutOnFailure && UserManager.SupportsUserLockout)
+    // For an account refused only for its unconfirmed address: the lockout first, then the password, counting a wrong one. It still
+    // never signs the account in.
+    private async Task<IdentitySignInResult> CheckUnconfirmedAsync(User user, string password, bool lockoutOnFailure) =>
+        await UserManager.IsLockedOutAsync(user)
+            ? await LockedOut(user)
+            : await CheckAndCountAsync(user, password, lockoutOnFailure, current => Task.FromResult(current.DisabledAt is null),
+                IdentitySignInResult.NotAllowed);
+
+    // The hash is checked before the user's row is held: it's slow, anyone who knows an address can ask for it, and a request that
+    // waits for the row keeps a database connection. What the attempt is worth is decided on the user as read again under the row:
+    // attempts sent at once are taken one after the other, and a right password doesn't get past an account locked since.
+    private async Task<IdentitySignInResult> CheckAndCountAsync(
+        User user, string password, bool lockoutOnFailure, Func<User, Task<bool>> mayTry, IdentitySignInResult right)
+    {
+        var matches = await UserManager.CheckPasswordAsync(user, password);
+        // Read after the check, which may have hashed the password again.
+        var checkedHash = user.PasswordHash;
+
+        return await _locks.RunLockedAsync(user, async () =>
         {
-            if (!(await UserManager.AccessFailedAsync(user)).Succeeded)
-                return IdentitySignInResult.Failed;
+            if (!await mayTry(user))
+                return IdentitySignInResult.NotAllowed;
             if (await UserManager.IsLockedOutAsync(user))
-                return IdentitySignInResult.LockedOut;
-        }
+                return await LockedOut(user);
 
-        return IdentitySignInResult.Failed;
+            // A password changed since the check isn't the one that was typed.
+            if (matches && user.PasswordHash == checkedHash)
+            {
+                // With an authenticator app, only the second step resets the count (ADR-0021).
+                return user.TwoFactorEnabled || (await UserManager.ResetAccessFailedCountAsync(user)).Succeeded
+                    ? right
+                    : IdentitySignInResult.Failed;
+            }
+
+            if (!lockoutOnFailure || !(await UserManager.AccessFailedAsync(user)).Succeeded)
+                return IdentitySignInResult.Failed;
+            return await UserManager.IsLockedOutAsync(user) ? LockedByThisAttempt : IdentitySignInResult.Failed;
+        });
+    }
+
+    /// <summary>
+    /// Whether <paramref name="result"/> answers the attempt that locked the account, not one that found it locked. Read under the
+    /// user's row, so of attempts sent at once, one is.
+    /// </summary>
+    internal static bool LockedTheAccount(IdentitySignInResult result) => ReferenceEquals(result, LockedByThisAttempt);
+
+    // Identity's answer for a locked account, told apart by reference: Identity's PasswordSignInAsync passes it on as it is.
+    private static readonly IdentitySignInResult LockedByThisAttempt = new LockedOutResult();
+
+    private sealed class LockedOutResult : IdentitySignInResult
+    {
+        public LockedOutResult() => IsLockedOut = true;
     }
 
     /// <summary>Whether signing in needs a second factor: the user has an authenticator app, or the tenant requires one (ADR-0021).</summary>
@@ -214,6 +257,10 @@ public sealed class AuthServerSignInManager : SignInManager<User>
             return SecondStep.Succeeded;
         }
 
+        // The password was reset, or the user disabled, while the code waited: this step ended, as if its cookie had come later.
+        if (check.Outcome == CodeOutcome.Stale)
+            return SecondStep.Expired;
+
         var reason = check.Outcome switch
         {
             CodeOutcome.Blocked => AuditReasons.CodesBlocked,
@@ -249,14 +296,22 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         if (await UserManager.IsLockedOutAsync(user))
             return (SecondStep.LockedOut, []);
 
-        // Checked again under the user's lock: a setup in another browser may have just finished.
-        var enabled = await _authenticators.EnableAsync(user, key, code, keptSessionId: null, replace: false);
-        if (!enabled.Succeeded)
-            return (user.TwoFactorEnabled ? SecondStep.AlreadySetUp : SecondStep.Wrong, []);
+        // All of it is checked again under the user's lock: a setup in another browser may have just finished.
+        var setup = await _authenticators.EnableAsync(user, key, code, keptSessionId: null, replace: false);
+        if (!setup.Succeeded)
+        {
+            return (setup.Outcome switch
+            {
+                SetupOutcome.AlreadySetUp => SecondStep.AlreadySetUp,
+                SetupOutcome.LockedOut => SecondStep.LockedOut,
+                SetupOutcome.Stale => SecondStep.Expired,
+                _ => SecondStep.Wrong,
+            }, []);
+        }
 
         await Context.SignOutAsync(AuthServerDefaults.TwoFactorScheme);
         await SignInWithClaimsAsync(user, pending.IsPersistent, AuthenticationMethods.ClaimsFor(AuthenticationMethods.PasswordAndCode));
-        return (SecondStep.Succeeded, enabled.Value!);
+        return (SecondStep.Succeeded, setup.RecoveryCodes);
     }
 
     public override async Task<User?> GetTwoFactorAuthenticationUserAsync() => (await GetTwoFactorUserAsync())?.User;

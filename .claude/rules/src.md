@@ -80,6 +80,20 @@ AuthServer can share a process, a DI container and a database with an app that h
   (the `Invitation` purpose, for `EmailVerificationLifetime`, in the `registration` message) confirms the address and sets the
   password. Never let a password chosen before the address is proven survive its confirmation: a new way to create an
   account that a person other than the address's owner can start sets the password through the emailed link too.
+- **Lockout** ([ADR-0022](../../docs/adr/0022-one-attempt-counted-at-a-time.md)): check a password only through
+  `AuthServerSignInManager.CheckPasswordSignInAsync` or `PasswordSignInAsync`, which check the hash first, then decide the answer
+  and count the failure in `IUserLockStore.RunLockedAsync`, on the user as read again. Never hash a password while holding the
+  row (slow, open to anyone, and waiting keeps a database connection), never count outside it, and tell the attempt that locked
+  the account with `LockedTheAccount(result)`, never by reading the lockout beforehand.
+- **`RunLockedAsync` reads the user again**, so the user carries values the caller never checked, the new security stamp among
+  them. Work that a cookie let in keeps the stamp from before the lock and compares it first inside it
+  (`AuthenticatorService.IsStale`, `CurrentPassword.CheckAsync`): otherwise a request that waited while the password was reset,
+  or the user disabled, opens a session or issues a link under the new stamp. With a changed stamp a code isn't looked at (a
+  wrong password still counts), and an account page sends the browser to sign in (`Challenge`) instead of drawing itself with
+  the user's new values. A change to the user not saved yet is lost: pass it to `EndAllAsync`'s internal overload, or save it first.
+- **One save per change to a user.** Another request's wrong password can be counted between two saves, and the second then fails
+  on the concurrency stamp with the change half done. `SessionService.EndAllAsync` is safe after a save: it rotates the stamp
+  while holding the row.
 - Sign-in goes through `AuthServerSignInManager`. A change of password or email updates the security stamp: the cookie's validation
   then ends the user's sessions, and the token endpoint refuses their refresh tokens. Keep both checks.
 - **Sessions** ([ADR-0002](../../docs/adr/0002-server-side-sessions.md)): each sign-in opens a row in `auth.sessions`, named by the cookie's

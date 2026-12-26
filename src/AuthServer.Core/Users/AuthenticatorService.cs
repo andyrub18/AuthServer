@@ -18,6 +18,12 @@ public enum CodeOutcome
     Blocked,
 
     LockedOut,
+
+    /// <summary>
+    /// The user was disabled, or their security stamp changed, since the request read them: their password, address, second factor
+    /// or sessions changed, so what let the request in no longer does. The code wasn't looked at, and nothing was counted.
+    /// </summary>
+    Stale,
 }
 
 /// <param name="Method">For an accepted code: <c>otp</c> (the authenticator) or <c>recovery_code</c>.</param>
@@ -27,13 +33,39 @@ public sealed record CodeCheck(CodeOutcome Outcome, string? Method = null, bool 
     public bool Succeeded => Outcome == CodeOutcome.Accepted;
 }
 
+/// <summary>How setting up an authenticator app went (ADR-0021).</summary>
+public enum SetupOutcome
+{
+    Enabled,
+
+    /// <summary>The code isn't right for the new key.</summary>
+    WrongCode,
+
+    /// <summary>A key is set up already, and it wasn't to be replaced.</summary>
+    AlreadySetUp,
+
+    LockedOut,
+
+    /// <summary>As <see cref="CodeOutcome.Stale"/>: nothing was stored.</summary>
+    Stale,
+}
+
+/// <param name="RecoveryCodes">The new recovery codes, to be shown once; none unless the key was stored.</param>
+public sealed record AuthenticatorSetup(SetupOutcome Outcome, IReadOnlyList<string> RecoveryCodes)
+{
+    public bool Succeeded => Outcome == SetupOutcome.Enabled;
+
+    internal static AuthenticatorSetup Refused(SetupOutcome outcome) => new(outcome, []);
+}
+
 /// <summary>
 /// Authenticator apps and recovery codes (ADR-0021). Identity checks the codes (its <c>AuthenticatorTokenProvider</c>, registered
 /// as <see cref="TokenProvider"/>) and redeems recovery codes; the store keeps the key protected with Data Protection and the
 /// recovery codes hashed. This adds what Identity doesn't do: a code accepted once, wrong codes of both kinds counted toward
 /// lockout, at most <see cref="MaxWrongCodes"/> wrong ones in a row, and a new key stored only once a code from it is confirmed.
 /// Each check and change runs under the user's lock (<see cref="IUserLockStore"/>), so codes sent at once are each counted, and
-/// each sees the codes accepted before it.
+/// each sees the codes accepted before it. The lock reads the user again, so what the user asks for themselves first compares the
+/// security stamp their request came in with: one that waited while the password was reset, or the user disabled, does nothing.
 /// </summary>
 public sealed class AuthenticatorService(
     UserManager<User> userManager,
@@ -122,34 +154,38 @@ public sealed class AuthenticatorService(
     /// </summary>
     /// <param name="replace">
     /// Whether a key already set up is replaced. Setting up at sign-in passes false: a key set up in another browser since the
-    /// password step stays, and the failure leaves <paramref name="user"/>'s <see cref="User.TwoFactorEnabled"/> true.
+    /// password step stays.
     /// </param>
-    /// <returns>The recovery codes, or a failure when the code isn't right for the key, or a key is set up and isn't replaced.</returns>
-    public async Task<AdminResult<IReadOnlyList<string>>> EnableAsync(
-        User user, string key, string? code, Guid? keptSessionId, bool replace = true)
+    public async Task<AuthenticatorSetup> EnableAsync(User user, string key, string? code, Guid? keptSessionId, bool replace = true)
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentException.ThrowIfNullOrEmpty(key);
 
         if (!IsAuthenticatorCode(code, out var digits) || !await IsRightForNewKeyAsync(user, key, digits))
-            return AdminResult<IReadOnlyList<string>>.Failure("That code isn't right for this key.");
+            return AuthenticatorSetup.Refused(SetupOutcome.WrongCode);
 
         // The key, the code just confirmed (it can't open a session again), two-factor and the codes: all saved, or none.
-        var (replaced, codes) = await locks.RunLockedAsync(user, async () =>
+        var stamp = user.SecurityStamp;
+        var (replaced, setup) = await locks.RunLockedAsync(user, async () =>
         {
+            // First: setting one up elsewhere changed the stamp too.
             var replacing = user.TwoFactorEnabled;
             if (replacing && !replace)
-                return (replacing, (IReadOnlyList<string>?)null);
+                return (replacing, AuthenticatorSetup.Refused(SetupOutcome.AlreadySetUp));
+            if (IsStale(user, stamp))
+                return (replacing, AuthenticatorSetup.Refused(SetupOutcome.Stale));
+            if (await userManager.IsLockedOutAsync(user))
+                return (replacing, AuthenticatorSetup.Refused(SetupOutcome.LockedOut));
 
             await KeyStore.SetAuthenticatorKeyAsync(user, key, CancellationToken.None);
             await SetStateAsync(user, State.None.Accepting(digits, timeProvider.GetUtcNow()));
             Saved(await userManager.SetTwoFactorEnabledAsync(user, true));
             IReadOnlyList<string> generated = (await userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount))?.ToList()
                 ?? throw new InvalidOperationException("Identity gave no recovery codes.");
-            return (replacing, generated);
+            return (replacing, new AuthenticatorSetup(SetupOutcome.Enabled, generated));
         });
-        if (codes is null)
-            return AdminResult<IReadOnlyList<string>>.Failure("An authenticator app is already set up.");
+        if (!setup.Succeeded)
+            return setup;
 
         // The user proved the key: the request acts for them, in ending their other sessions too. Those end before the event is
         // written: if it can't be, whoever else had the account is still signed out.
@@ -157,20 +193,23 @@ public sealed class AuthenticatorService(
         await sessions.EndOthersAsync(user, keptSessionId ?? Guid.Empty, SessionEndCauses.MfaEnabled);
         await audit.RecordAsync(new AuditRecord(AuditActions.UserMfaEnabled, AuditSubject.User(user.Id),
             Data: new Dictionary<string, string> { ["replaced"] = replaced ? "true" : "false" }));
-        return AdminResult<IReadOnlyList<string>>.Success(codes);
+        return setup;
     }
 
     /// <summary>
     /// Checks a code from the user's authenticator app (six digits) or one of their recovery codes (anything else): at sign-in, or
     /// with the password when it's asked again. A wrong code of either kind counts toward lockout, and a right one resets the
     /// count. A code from the authenticator is accepted once, and refused after <see cref="MaxWrongCodes"/> wrong ones in a row
-    /// until a recovery code is used. Records <c>user.recovery_code_used</c>; the caller records a refusal.
+    /// until a recovery code is used. A user who changed since the caller read them gets <see cref="CodeOutcome.Stale"/>.
+    /// Records <c>user.recovery_code_used</c>; the caller records a refusal.
     /// </summary>
     public async Task<CodeCheck> CheckAsync(User user, string? code)
     {
         ArgumentNullException.ThrowIfNull(user);
 
-        var check = await locks.RunLockedAsync(user, () => CheckLockedAsync(user, code));
+        var stamp = user.SecurityStamp;
+        var check = await locks.RunLockedAsync(user, async () =>
+            IsStale(user, stamp) ? new CodeCheck(CodeOutcome.Stale) : await CheckLockedAsync(user, code));
         if (check is { Succeeded: true, Method: RecoveryCode })
         {
             audit.Identify(AuditActor.User(user.Id));
@@ -183,6 +222,12 @@ public sealed class AuthenticatorService(
 
         return check;
     }
+
+    // Under the user's lock, with the user read again. The caller checked the user it read (a cookie's stamp, that they may sign in),
+    // and the user now carries the new stamp: going on would open a session, or issue a link, that the change was meant to prevent.
+    // Every change that ends sessions rotates the stamp; the disabled date is compared in case one ever doesn't.
+    private static bool IsStale(User user, string? stamp) =>
+        user.DisabledAt is not null || !string.Equals(user.SecurityStamp, stamp, StringComparison.Ordinal);
 
     // Under the user's lock: the counts and the codes accepted are the ones the check before saved.
     private async Task<CodeCheck> CheckLockedAsync(User user, string? code)
@@ -215,18 +260,27 @@ public sealed class AuthenticatorService(
     /// <summary>How many recovery codes the user has left.</summary>
     public Task<int> RemainingRecoveryCodesAsync(User user) => userManager.CountRecoveryCodesAsync(user);
 
-    /// <summary>Replaces the user's recovery codes with ten new ones, shown once. Records <c>user.recovery_codes_generated</c>.</summary>
-    public async Task<IReadOnlyList<string>> NewRecoveryCodesAsync(User user)
+    /// <summary>
+    /// Replaces the user's recovery codes with ten new ones, shown once. Records <c>user.recovery_codes_generated</c>. Null, and the
+    /// old codes kept, when the user changed since the caller read them (<see cref="CodeOutcome.Stale"/>).
+    /// </summary>
+    public async Task<IReadOnlyList<string>?> NewRecoveryCodesAsync(User user)
     {
         ArgumentNullException.ThrowIfNull(user);
 
+        var stamp = user.SecurityStamp;
         var codes = await locks.RunLockedAsync(user, async () =>
         {
+            if (IsStale(user, stamp))
+                return null;
             if (!user.TwoFactorEnabled)
                 throw new InvalidOperationException("Recovery codes come with an authenticator app: set one up first.");
             return (await userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount))?.ToList()
                 ?? throw new InvalidOperationException("Identity gave no recovery codes.");
         });
+        if (codes is null)
+            return null;
+
         await audit.RecordAsync(new AuditRecord(AuditActions.UserRecoveryCodesGenerated, AuditSubject.User(user.Id)));
         return codes;
     }
@@ -236,14 +290,18 @@ public sealed class AuthenticatorService(
     /// The stamp changes: every session but <paramref name="keptSessionId"/> ends, with the user's grants and tokens (all of them
     /// without one: an administrator's removal). Records <c>user.mfa_removed</c>, by whoever the request is.
     /// </summary>
-    /// <returns>Whether there was one to remove.</returns>
+    /// <returns>
+    /// Whether it was removed: false when there was none, or when the user, asking for themselves, changed since the caller read them
+    /// (<see cref="CodeOutcome.Stale"/>). An administrator's removal goes ahead: it doesn't rest on the user's stamp.
+    /// </returns>
     public async Task<bool> RemoveAsync(User user, Guid? keptSessionId)
     {
         ArgumentNullException.ThrowIfNull(user);
 
+        var stamp = user.SecurityStamp;
         var removed = await locks.RunLockedAsync(user, async () =>
         {
-            if (!user.TwoFactorEnabled)
+            if (!user.TwoFactorEnabled || (keptSessionId is not null && IsStale(user, stamp)))
                 return false;
 
             await TokenStore.RemoveTokenAsync(user, IdentityLoginProvider, KeyTokenName, CancellationToken.None);

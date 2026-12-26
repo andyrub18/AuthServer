@@ -32,6 +32,10 @@ internal sealed class UserErasureStore(AuthServerDbContext db) : IUserErasureSto
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
+        // The user's row first, as UserLockStore takes it: a code check that holds it and saves the user's tokens would otherwise
+        // wait for this transaction's tokens while this one waits for its row.
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM auth.users WHERE id = {userId} FOR UPDATE", cancellationToken);
+
         await db.UserClaims.Where(claim => claim.UserId == userId).ExecuteDeleteAsync(cancellationToken);
         await db.UserLogins.Where(login => login.UserId == userId).ExecuteDeleteAsync(cancellationToken);
         await db.UserTokens.Where(token => token.UserId == userId).ExecuteDeleteAsync(cancellationToken);

@@ -18,12 +18,20 @@ internal enum ReauthenticationOutcome
     CodesBlocked,
 
     LockedOut,
+
+    /// <summary>
+    /// The user changed while the check waited its turn: this session has ended, or is about to. The page sends the browser to
+    /// sign in, whether what was typed was right or not, and doesn't draw itself again: the user it holds has the new values.
+    /// </summary>
+    SessionEnded,
 }
 
 /// <param name="WithCode">The user has an authenticator app, so a code was asked with the password.</param>
 internal sealed record Reauthentication(ReauthenticationOutcome Outcome, bool WithCode)
 {
     public bool Succeeded => Outcome == ReauthenticationOutcome.Accepted;
+
+    public bool SessionEnded => Outcome == ReauthenticationOutcome.SessionEnded;
 
     /// <summary>
     /// The refusal in the page's language, for the user pages. A wrong password and a wrong code get one answer, so a stolen session
@@ -52,6 +60,9 @@ internal static class CurrentPassword
     /// (<see cref="AuthenticatorService.CheckAsync"/>). A missing code is refused before anything is checked. A refusal records
     /// <c>user.reauthentication_failed</c> with <paramref name="action"/>, and the other administrator as <c>target</c> when there's
     /// one; and <c>user.locked_out</c> when it locks the account. Neither the password nor the code is kept.
+    /// The session behind the request must still stand once both are checked: each check waits for the user's row and reads the user
+    /// again (ADR-0022), and going on with a new security stamp would, for example, send a link that a password reset should have voided.
+    /// A right password in a session that ended records nothing: a wrong one is still counted and recorded.
     /// </summary>
     public static async Task<Reauthentication> CheckAsync(
         AuthServerSignInManager signInManager, AuthenticatorService authenticators, AuditService audit, User user, string? password,
@@ -59,24 +70,33 @@ internal static class CurrentPassword
     {
         ArgumentNullException.ThrowIfNull(user);
 
-        var withCode = user.TwoFactorEnabled;
+        var (withCode, stamp) = (user.TwoFactorEnabled, user.SecurityStamp);
         if (withCode && string.IsNullOrWhiteSpace(code))
             return new Reauthentication(ReauthenticationOutcome.MissingCode, withCode);
 
-        var wasLockedOut = await signInManager.UserManager.IsLockedOutAsync(user);
         var result = await signInManager.CheckPasswordSignInAsync(user, password ?? string.Empty, lockoutOnFailure: true);
         if (!result.Succeeded)
         {
+            var lockedNow = AuthServerSignInManager.LockedTheAccount(result);
+
             // Sign-in failures' reasons (ADR-0006), which also make the event's outcome a failure.
             var reason = result switch
             {
                 { IsNotAllowed: true } => user.DisabledAt is null ? AuditReasons.EmailUnconfirmed : AuditReasons.Disabled,
-                { IsLockedOut: true } when wasLockedOut => AuditReasons.LockedOut,
+                { IsLockedOut: true } when !lockedNow => AuditReasons.LockedOut,
                 _ => AuditReasons.WrongPassword,
             };
-            await RecordAsync(audit, user, reason, action, target, lockedNow: result.IsLockedOut && !wasLockedOut);
-            return new Reauthentication(result.IsLockedOut ? ReauthenticationOutcome.LockedOut : ReauthenticationOutcome.WrongPassword, withCode);
+            await RecordAsync(audit, user, reason, action, target, lockedNow);
         }
+
+        // The stamp changed while this waited: a password or address change, "sign out everywhere", an authenticator set up or removed.
+        // (Identity hashing the password again changes it too, and ends the session: the user signs in again.) One answer for a right
+        // and a wrong password: a session that has ended learns nothing more.
+        if (!string.Equals(user.SecurityStamp, stamp, StringComparison.Ordinal))
+            return new Reauthentication(ReauthenticationOutcome.SessionEnded, withCode);
+
+        if (!result.Succeeded)
+            return new Reauthentication(result.IsLockedOut ? ReauthenticationOutcome.LockedOut : ReauthenticationOutcome.WrongPassword, withCode);
 
         if (!withCode)
             return new Reauthentication(ReauthenticationOutcome.Accepted, withCode);
@@ -84,6 +104,9 @@ internal static class CurrentPassword
         var check = await authenticators.CheckAsync(user, code);
         if (check.Succeeded)
             return new Reauthentication(ReauthenticationOutcome.Accepted, withCode);
+
+        if (check.Outcome == CodeOutcome.Stale)
+            return new Reauthentication(ReauthenticationOutcome.SessionEnded, withCode);
 
         var codeReason = check.Outcome switch
         {
