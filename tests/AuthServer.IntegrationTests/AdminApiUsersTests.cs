@@ -224,7 +224,7 @@ public sealed class AdminApiUsersTests(AuthServerFactory factory)
 
         await PatchAsync(browser, token, user.Id, JsonSerializer.Serialize(new { email = $"{TestData.Unique("moved")}@example.test" }));
         var used = await browser.PostWithTokenFromAsync(factory.Tenant.Url("Auth/Account/Login"), factory.Tenant.Url("Auth/Account/Action"),
-            ("Token", TestData.SecretOf(earlier)), ("Input.Password", "New-Passw0rd"), ("Input.ConfirmPassword", "New-Passw0rd"));
+            ("Token", TestData.SecretOf(earlier)), ("Input.Password", "another phrase entirely"), ("Input.ConfirmPassword", "another phrase entirely"));
 
         Assert.Contains(Core.ActionTokens.ActionTokenService.InvalidLink, await used.Content.ReadAsStringAsync(Cancellation));
     }
@@ -272,6 +272,7 @@ public sealed class AdminApiUsersTests(AuthServerFactory factory)
         var tokens = await Oidc.RedeemCodeAsync(browser.Http, client, code, pkce);
         var token = await ServiceTokenAsync(factory.Tenant, AdminScopes.UsersManage);
         await AdminApi.SendAsync(browser.Http, factory.Tenant, token, HttpMethod.Post, $"users/{user.Id}/action-email", new { actions = new[] { "verify_email" } });
+        await browser.TypePasswordAsync(factory.Tenant, user.Email!, "Not-my-Passw0rd");
 
         var erased = await AdminApi.SendAsync(browser.Http, factory.Tenant, token, HttpMethod.Delete, $"users/{user.Id}");
 
@@ -280,6 +281,7 @@ public sealed class AdminApiUsersTests(AuthServerFactory factory)
             db.Users.IgnoreQueryFilters([AuthServerDbContext.ErasedUsersFilter]).AsNoTracking().SingleAsync(u => u.Id == user.Id, Cancellation));
         Assert.All([row.Email, row.NormalizedEmail, row.UserName, row.NormalizedUserName, row.PasswordHash, row.Language], Assert.Null);
         Assert.Equal(("", "", false), (row.FirstName, row.LastName, row.EmailConfirmed));
+        Assert.Equal((0, 0), (row.FailedPasswords, row.AccessFailedCount));
         Assert.NotNull(row.DeletedAt);
         Assert.NotEqual(user.SecurityStamp, row.SecurityStamp);
         Assert.Empty(await factory.TokenStatusesAsync(factory.Tenant, user.Id));

@@ -354,6 +354,10 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("mfa");
 
+                    b.Property<int>("PasswordMinLength")
+                        .HasColumnType("integer")
+                        .HasColumnName("password_min_length");
+
                     b.Property<string>("SignUp")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -460,6 +464,10 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                     b.Property<bool>("EmailConfirmed")
                         .HasColumnType("boolean")
                         .HasColumnName("email_confirmed");
+
+                    b.Property<int>("FailedPasswords")
+                        .HasColumnType("integer")
+                        .HasColumnName("failed_passwords");
 
                     b.Property<string>("FirstName")
                         .IsRequired()

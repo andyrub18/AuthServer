@@ -267,7 +267,7 @@ public sealed class ActionTokenService(
         return AdminResult<ActionToken>.Success(pending.Token);
     }
 
-    // Identity's password rules, without changing anything. Their descriptions name the rule, never the password or the user.
+    // The password rules (ADR-0024), without changing anything. Their descriptions name the rule, never the password or the user.
     private async Task<List<string>> ValidatePasswordAsync(User user, string? password)
     {
         if (string.IsNullOrEmpty(password))
@@ -303,15 +303,17 @@ public sealed class ActionTokenService(
     private async Task<IdentityResult> SetPasswordAsync(PendingAction pending, string password)
     {
         var user = pending.User;
-        var (previous, wasConfirmed) = (user.PasswordHash, user.EmailConfirmed);
+        var (previous, wasConfirmed, failures) = (user.PasswordHash, user.EmailConfirmed, user.FailedPasswords);
         var confirms = !wasConfirmed && pending.Token.Actions.Contains(UserActions.VerifyEmail);
         user.PasswordHash = userManager.PasswordHasher.HashPassword(user, password);
         user.EmailConfirmed |= confirms;
+        // The way back from a blocked password (ADR-0024). The lockout stays: it ends by itself.
+        user.FailedPasswords = 0;
         var result = await userManager.UpdateSecurityStampAsync(user);
         if (!result.Succeeded)
         {
             // The user stays tracked: put it back, so no later save in this scope writes the refused values.
-            (user.PasswordHash, user.EmailConfirmed) = (previous, wasConfirmed);
+            (user.PasswordHash, user.EmailConfirmed, user.FailedPasswords) = (previous, wasConfirmed, failures);
             return result;
         }
 

@@ -1,3 +1,5 @@
+using AuthServer.Core.Users;
+
 namespace AuthServer.Core.Tenancy;
 
 /// <summary>
@@ -35,6 +37,12 @@ public sealed class Tenant
 
     /// <summary>Whether its users need a second factor to sign in (ADR-0021). Optional by default.</summary>
     public MfaPolicy Mfa { get; set; } = MfaPolicy.Optional;
+
+    /// <summary>
+    /// The fewest characters of a new password (ADR-0024), from <see cref="PasswordRules.LowestMinLength"/> to
+    /// <see cref="PasswordRules.HighestMinLength"/>. Passwords set before a change keep working.
+    /// </summary>
+    public int PasswordMinLength { get; set; } = PasswordRules.DefaultMinLength;
 
     public bool IsSystem => Slug == SystemSlug;
 }

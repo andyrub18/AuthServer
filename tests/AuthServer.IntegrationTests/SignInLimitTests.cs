@@ -184,6 +184,18 @@ public sealed class SignInLimitTests(AuthServerFactory factory)
         var lockedUnconfirmed = await factory.CreateUserAsync(factory.Tenant, emailConfirmed: false);
         var disabled = await factory.CreateUserAsync(factory.Tenant);
         var withoutPassword = await factory.CreateUserAsync(factory.Tenant);
+        var blocked = await factory.CreateUserAsync(factory.Tenant);
+        var blockedAndLocked = await factory.CreateUserAsync(factory.Tenant);
+        await ChangeAsync(blocked, (users, user) =>
+        {
+            user.FailedPasswords = PasswordRules.MaxFailures;
+            return users.UpdateAsync(user);
+        });
+        await ChangeAsync(blockedAndLocked, (users, user) =>
+        {
+            user.FailedPasswords = PasswordRules.MaxFailures;
+            return users.SetLockoutEndDateAsync(user, TimeProvider.System.GetUtcNow().AddMinutes(5));
+        });
         await ChangeAsync(locked, (users, user) => users.SetLockoutEndDateAsync(user, TimeProvider.System.GetUtcNow().AddMinutes(5)));
         await ChangeAsync(lockedUnconfirmed, (users, user) => users.SetLockoutEndDateAsync(user, TimeProvider.System.GetUtcNow().AddMinutes(5)));
         await ChangeAsync(withoutPassword, (users, user) => users.RemovePasswordAsync(user));
@@ -198,7 +210,8 @@ public sealed class SignInLimitTests(AuthServerFactory factory)
                  {
                      (nameof(known), known.Email!), (nameof(unconfirmed), unconfirmed.Email!), (nameof(locked), locked.Email!),
                      (nameof(lockedUnconfirmed), lockedUnconfirmed.Email!), (nameof(disabled), disabled.Email!),
-                     (nameof(withoutPassword), withoutPassword.Email!), ("unknown", Limits.Nobody),
+                     (nameof(withoutPassword), withoutPassword.Email!), (nameof(blocked), blocked.Email!),
+                     (nameof(blockedAndLocked), blockedAndLocked.Email!), ("unknown", Limits.Nobody),
                  })
         {
             var typed = TestData.Unique("Wrong");
@@ -206,9 +219,13 @@ public sealed class SignInLimitTests(AuthServerFactory factory)
             Assert.True(hashes.Of(typed) == 1, $"{name}: {hashes.Of(typed)} hashes.");
         }
 
-        // The right password tells no more about an account that's locked or disabled.
-        await Limits.AssertRefusedPasswordAsync(await browser.TypePasswordAsync(factory.Tenant, locked.Email!));
-        await Limits.AssertRefusedPasswordAsync(await browser.TypePasswordAsync(factory.Tenant, disabled.Email!));
+        // The right password tells no more about an account that's locked or disabled, or whose password is blocked (ADR-0024).
+        var checkedSoFar = hashes.Of(TestData.Password);
+        foreach (var user in new[] { locked, disabled, blocked, blockedAndLocked })
+        {
+            await Limits.AssertRefusedPasswordAsync(await browser.TypePasswordAsync(factory.Tenant, user.Email!));
+            Assert.Equal(++checkedSoFar, hashes.Of(TestData.Password));
+        }
     }
 
     [Fact]
@@ -235,7 +252,7 @@ public sealed class SignInLimitTests(AuthServerFactory factory)
 
         // The password asked again takes a place too, and another address has places of its own.
         var changing = await signedIn.SubmitFormAsync(tenant.Url("Auth/Account/ChangePassword"),
-            ("Input.CurrentPassword", TestData.Password), ("Input.NewPassword", "A-new-Passw0rd"), ("Input.ConfirmPassword", "A-new-Passw0rd"));
+            ("Input.CurrentPassword", TestData.Password), ("Input.NewPassword", "another phrase entirely"), ("Input.ConfirmPassword", "another phrase entirely"));
         await Limits.AssertLimitedAsync(changing, retryAfter: 5);
         using var elsewhere = AuthServerFactory.CreateBrowser(server, Elsewhere);
         var fromElsewhere = elsewhere.TypePasswordAsync(tenant, Limits.Nobody, Wrong);
@@ -299,7 +316,7 @@ public sealed class SignInLimitTests(AuthServerFactory factory)
         var link = TestData.LinkIn(await factory.Emails.WaitForAsync(user.Email!));
 
         var page = await ReadAsync(await browser.PostWithTokenFromAsync(link, factory.Tenant.Url("Auth/Account/Action"),
-            ("Token", TestData.SecretOf(link)), ("Input.Password", "A-new-Passw0rd"), ("Input.ConfirmPassword", "A-new-Passw0rd")));
+            ("Token", TestData.SecretOf(link)), ("Input.Password", "another phrase entirely"), ("Input.ConfirmPassword", "another phrase entirely")));
 
         const string wait = "This account had too many failed attempts to sign in: wait a few minutes before you sign in.";
         const string now = "You can now sign in with it.";

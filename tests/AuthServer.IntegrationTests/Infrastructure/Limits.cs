@@ -6,7 +6,7 @@ namespace AuthServer.IntegrationTests.Infrastructure;
 public static class Limits
 {
     private const string TooMany = "Too many attempts. Try again in a few minutes.";
-    private const string Invalid = "Invalid email or password. After several failed attempts, wait a few minutes before trying again.";
+    private const string Invalid = "Invalid email or password. After several failed attempts, wait a few minutes before trying again, or set a new password.";
 
     /// <summary>An email address without an account.</summary>
     public static string Nobody => $"{TestData.Unique("nobody")}@example.test";

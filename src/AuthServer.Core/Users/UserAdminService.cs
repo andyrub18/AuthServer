@@ -75,7 +75,7 @@ public sealed partial class UserAdminService(
         CreateAsync(input, password: null, emailConfirmed: false, cancellationToken);
 
     /// <summary>
-    /// Seeding (ADR-0009): creates a user with the password a seed file gives, under Identity's password rules, and with their address
+    /// Seeding (ADR-0009): creates a user with the password a seed file gives, under the password rules (ADR-0024), and with their address
     /// verified when the file says so, in one write. Only Core's seeding calls it: administrators never set a user's password.
     /// A password needs a verified address (ADR-0020): the seed file's reader refuses the rest, so one reaching here is a bug.
     /// </summary>
@@ -87,10 +87,17 @@ public sealed partial class UserAdminService(
         return CreateAsync(input, password, emailConfirmed, cancellationToken);
     }
 
-    /// <summary>What Identity's password rules say of <paramref name="password"/> for a user with this address, as error codes.</summary>
-    internal async Task<IReadOnlyList<string>> PasswordErrorsAsync(string email, string password)
+    /// <summary>What the password rules (ADR-0024) say of <paramref name="password"/> for this new user, as error codes.</summary>
+    internal async Task<IReadOnlyList<string>> PasswordErrorsAsync(NewUser input, string password)
     {
-        var user = new User { UserName = email, Email = email };
+        var email = input.Email?.Trim() ?? string.Empty;
+        var user = new User
+        {
+            UserName = email,
+            Email = email,
+            FirstName = input.FirstName?.Trim() ?? string.Empty,
+            LastName = input.LastName?.Trim() ?? string.Empty,
+        };
         var codes = new List<string>();
         foreach (var validator in userManager.PasswordValidators)
             codes.AddRange((await validator.ValidateAsync(userManager, user, password)).Errors.Select(error => error.Code));

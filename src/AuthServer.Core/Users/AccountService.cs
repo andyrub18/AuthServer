@@ -10,7 +10,7 @@ namespace AuthServer.Core.Users;
 /// </summary>
 public sealed class AccountService(UserManager<User> userManager, SessionService sessions, AuditService audit)
 {
-    /// <summary>The new password was refused: by Identity's rules, or the current one no longer matches.</summary>
+    /// <summary>The new password was refused: by the password rules (ADR-0024), or the current one no longer matches.</summary>
     public static readonly AdminError PasswordRejected = new("password.rejected", "Choose another password.");
 
     /// <summary>The one answer for a current password that doesn't match.</summary>

@@ -190,11 +190,12 @@ internal sealed record TenantResponse(
 
 /// <summary>The tenant's own settings (ADR-0016).</summary>
 internal sealed record TenantSettingsResponse(
-    IReadOnlyList<string> Languages, string DefaultLanguage, string? AccentColor, string? EmailSenderName, bool HasLogo, MfaPolicy Mfa)
+    IReadOnlyList<string> Languages, string DefaultLanguage, string? AccentColor, string? EmailSenderName, bool HasLogo, MfaPolicy Mfa,
+    int PasswordMinLength)
 {
     public static TenantSettingsResponse From(TenantSettings settings) => new(
         settings.Languages, settings.DefaultLanguage, settings.AccentColor, settings.EmailSenderName, settings.Logo is not null,
-        settings.Mfa);
+        settings.Mfa, settings.PasswordMinLength);
 }
 
 internal sealed class TenantSettingsPatchRequest : MergePatch
@@ -209,6 +210,9 @@ internal sealed class TenantSettingsPatchRequest : MergePatch
 
     /// <summary><c>optional</c> or <c>required</c> (ADR-0021).</summary>
     public MfaPolicy? Mfa { get; set => field = Present(value); }
+
+    /// <summary>The fewest characters of a new password, from 8 to 64 (ADR-0024).</summary>
+    public int? PasswordMinLength { get; set => field = Present(value); }
 }
 
 internal sealed record EmailTemplateRequest(string Subject, string Body);

@@ -11,6 +11,11 @@
     <InternalsVisibleTo Include="AuthServer.Tests" />
   </ItemGroup>
 
+  <!-- The passwords many people use (ADR-0024), built by tools/build-common-passwords.cs. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Users\CommonPasswords\list.txt.br" LogicalName="AuthServer.Core.CommonPasswords.txt.br" />
+  </ItemGroup>
+
   <!-- The emails' default texts (ADR-0016). English is the neutral language, in the main assembly. -->
   <ItemGroup>
     <AssemblyAttribute Include="System.Resources.NeutralResourcesLanguageAttribute">

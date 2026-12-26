@@ -25,7 +25,8 @@ namespace AuthServer.AspNetCore.Identity;
 /// session. It signs in <see cref="AuthServerDefaults.TwoFactorScheme"/> instead, which only the second step reads, and which
 /// holds the user, the tenant, the security stamp and "keep me signed in" for 5 minutes. Identity's own two-factor schemes belong
 /// to a host app if they exist: every method of Identity's that reads or writes them is overridden here.
-/// A password's failure is counted while holding the user's row (ADR-0022), so passwords sent at once can't get around lockout.
+/// A password's failure is counted while holding the user's row (ADR-0022), so passwords sent at once can't get around lockout, nor
+/// around the 100 wrong ones in a row that block the password (ADR-0024).
 /// Both steps go through ADR-0023's limits first, and every sign-in with a wrong password checks one hash, known account or not.
 /// </remarks>
 public sealed class AuthServerSignInManager : SignInManager<User>
@@ -149,13 +150,14 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         if (result.IsNotAllowed && user.DisabledAt is null && !await UserManager.IsEmailConfirmedAsync(user))
             result = await CheckUnconfirmedAsync(user, password, lockoutOnFailure);
 
-        // A disabled or locked account, or one without a password: its answer takes as long as a wrong password's.
+        // A disabled or locked account, a blocked password, or none: its answer takes as long as a wrong password's.
         if (!_hashChecked)
             CheckDecoy(user, password);
 
         var reason = result switch
         {
             { IsNotAllowed: true } => user.DisabledAt is null ? AuditReasons.EmailUnconfirmed : AuditReasons.Disabled,
+            _ when IsPasswordBlocked(result) => AuditReasons.PasswordBlocked,
             { IsLockedOut: true } when !LockedTheAccount(result) => AuditReasons.LockedOut,
             _ => AuditReasons.WrongPassword,
         };
@@ -165,18 +167,24 @@ public sealed class AuthServerSignInManager : SignInManager<User>
 
         if (LockedTheAccount(result))
             await _audit.RecordAsync(new AuditRecord(AuditActions.UserLockedOut, subject, Actor: AuditActor.Anonymous));
+        if (BlockedThePassword(result))
+            await _audit.RecordAsync(new AuditRecord(AuditActions.UserPasswordBlocked, subject, Actor: AuditActor.Anonymous));
 
         return (result, Failed: reason != AuditReasons.EmailUnconfirmed);
     }
 
     /// <summary>
     /// Identity's check of a password, which opens no session, with its failure counted one attempt at a time (ADR-0022). It repeats
-    /// the order of Identity's own: whether the account may sign in, the lockout, the password, then the count. The answer to the
-    /// attempt that locks the account is <see cref="LockedTheAccount"/>.
+    /// the order of Identity's own: whether the account may sign in, the lockout, the password, then the count. A password blocked by
+    /// 100 wrong ones in a row (<see cref="IsPasswordBlocked"/>) comes before the lockout, which ends while it doesn't: its hash isn't
+    /// checked, so nothing tells whether it was right. The attempt that locked the account answers <see cref="LockedTheAccount"/>, and
+    /// the one that blocked the password <see cref="BlockedThePassword"/>.
     /// </summary>
     public override async Task<IdentitySignInResult> CheckPasswordSignInAsync(User user, string password, bool lockoutOnFailure)
     {
         ArgumentNullException.ThrowIfNull(user);
+        if (user.DisabledAt is null && user.IsPasswordBlocked)
+            return PasswordBlocked;
 
         return await PreSignInCheck(user)
             ?? await CheckAndCountAsync(user, password, lockoutOnFailure, CanSignInAsync, IdentitySignInResult.Success);
@@ -205,36 +213,64 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         {
             if (!await mayTry(user))
                 return IdentitySignInResult.NotAllowed;
+            if (user.IsPasswordBlocked)
+                return PasswordBlocked;
             if (await UserManager.IsLockedOutAsync(user))
                 return await LockedOut(user);
 
             // A password changed since the check isn't the one that was typed.
             if (matches && user.PasswordHash == checkedHash)
-            {
-                // With an authenticator app, only the second step resets the count (ADR-0021).
-                return user.TwoFactorEnabled || (await UserManager.ResetAccessFailedCountAsync(user)).Succeeded
-                    ? right
-                    : IdentitySignInResult.Failed;
-            }
+                return (await ResetCountsAsync(user)).Succeeded ? right : IdentitySignInResult.Failed;
 
-            if (!lockoutOnFailure || !(await UserManager.AccessFailedAsync(user)).Succeeded)
+            if (!lockoutOnFailure)
                 return IdentitySignInResult.Failed;
-            return await UserManager.IsLockedOutAsync(user) ? LockedByThisAttempt : IdentitySignInResult.Failed;
+
+            // Both counts in one save. An invited user has no password to block.
+            if (user.PasswordHash is not null)
+                user.FailedPasswords++;
+            return (await UserManager.AccessFailedAsync(user)).Succeeded
+                ? new CountedFailure(await UserManager.IsLockedOutAsync(user), user.IsPasswordBlocked)
+                : IdentitySignInResult.Failed;
         });
+    }
+
+    // The right password: no more wrong ones in a row (ADR-0024), even with a code still to come. The lockout's count waits for that
+    // code (ADR-0021). One save, and none when both are at zero already.
+    private async Task<IdentityResult> ResetCountsAsync(User user)
+    {
+        var hadFailures = user.FailedPasswords > 0;
+        user.FailedPasswords = 0;
+        if (!user.TwoFactorEnabled && user.AccessFailedCount > 0)
+            return await UserManager.ResetAccessFailedCountAsync(user);
+        return hadFailures ? await UserManager.UpdateAsync(user) : IdentityResult.Success;
     }
 
     /// <summary>
     /// Whether <paramref name="result"/> answers the attempt that locked the account, not one that found it locked. Read under the
     /// user's row, so of attempts sent at once, one is.
     /// </summary>
-    internal static bool LockedTheAccount(IdentitySignInResult result) => ReferenceEquals(result, LockedByThisAttempt);
+    internal static bool LockedTheAccount(IdentitySignInResult result) => result is CountedFailure { IsLockedOut: true };
 
-    // Identity's answer for a locked account, told apart by reference: Identity's PasswordSignInAsync passes it on as it is.
-    private static readonly IdentitySignInResult LockedByThisAttempt = new LockedOutResult();
+    /// <summary>Whether <paramref name="result"/> answers the attempt that blocked the password: the 100th wrong one in a row (ADR-0024).</summary>
+    internal static bool BlockedThePassword(IdentitySignInResult result) => result is CountedFailure { PasswordBlocked: true };
 
-    private sealed class LockedOutResult : IdentitySignInResult
+    /// <summary>
+    /// Whether <paramref name="result"/> means that the password was blocked before this attempt (ADR-0024): refused, right or wrong,
+    /// and not counted. Only a new password ends it.
+    /// </summary>
+    public static bool IsPasswordBlocked(IdentitySignInResult result) => ReferenceEquals(result, PasswordBlocked);
+
+    // Identity has no such answer: a plain failure, told apart by reference. Identity's PasswordSignInAsync passes it on as it is.
+    private static readonly IdentitySignInResult PasswordBlocked = new PasswordBlockedResult();
+
+    private sealed class PasswordBlockedResult : IdentitySignInResult;
+
+    // A wrong password that was counted, and what the count did.
+    private sealed class CountedFailure : IdentitySignInResult
     {
-        public LockedOutResult() => IsLockedOut = true;
+        public CountedFailure(bool locked, bool passwordBlocked) => (IsLockedOut, PasswordBlocked) = (locked, passwordBlocked);
+
+        public bool PasswordBlocked { get; }
     }
 
     /// <summary>Whether signing in needs a second factor: the user has an authenticator app, or the tenant requires one (ADR-0021).</summary>

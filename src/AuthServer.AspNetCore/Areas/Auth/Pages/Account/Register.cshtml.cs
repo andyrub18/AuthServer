@@ -71,7 +71,7 @@ public sealed class RegisterModel(
         if (!result.Succeeded)
         {
             // Identity's codes, in the page's language. The email doubles as the user name, so a duplicate is reported twice: once is shown.
-            var errors = result.Errors.Select(error => Texts.Describe(error, userManager.Options.Password)).Distinct(StringComparer.Ordinal);
+            var errors = result.Errors.Select(error => Texts.Describe(error, tenantContext.Current!.PasswordMinLength)).Distinct(StringComparer.Ordinal);
             foreach (var error in errors)
                 ModelState.AddModelError(string.Empty, error);
             EmailTaken = result.Errors.Any(error => error.Code is nameof(IdentityErrorDescriber.DuplicateEmail) or nameof(IdentityErrorDescriber.DuplicateUserName));

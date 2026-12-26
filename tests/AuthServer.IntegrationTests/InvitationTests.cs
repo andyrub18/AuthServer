@@ -13,7 +13,7 @@ namespace AuthServer.IntegrationTests;
 /// </summary>
 public sealed class InvitationTests(AuthServerFactory factory)
 {
-    private const string NewPassword = "New-Passw0rd";
+    private const string NewPassword = "another phrase entirely";
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
@@ -101,7 +101,7 @@ public sealed class InvitationTests(AuthServerFactory factory)
         var weak = await ReadAsync(await SetPasswordAsync(browser, link, "short"));
         var mismatched = await ReadAsync(await SetPasswordAsync(browser, link, NewPassword, confirm: NewPassword + "x"));
 
-        Assert.Contains("Use at least 8 characters.", weak);
+        Assert.Contains("Use at least 15 characters.", weak);
         Assert.Contains("The passwords don&#x27;t match.", mismatched);
         Assert.Equal(UserStatus.Invited, (await FindUserAsync(id))!.Status);
         Assert.Contains("Password set", await ReadAsync(await SetPasswordAsync(browser, link, NewPassword)));

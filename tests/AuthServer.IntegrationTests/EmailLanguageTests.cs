@@ -12,7 +12,7 @@ namespace AuthServer.IntegrationTests;
 /// </summary>
 public sealed class EmailLanguageTests(AuthServerFactory factory)
 {
-    private const string NewPassword = "N3w-Passw0rd!";
+    private const string NewPassword = "another phrase entirely";
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 

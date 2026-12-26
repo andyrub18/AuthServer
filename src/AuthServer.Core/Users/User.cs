@@ -29,6 +29,15 @@ public class User : IdentityUser<Guid>, ITenantOwned
     public DateTimeOffset? DisabledAt { get; set; }
 
     /// <summary>
+    /// Wrong passwords in a row (ADR-0024), across lockouts: only the right password, or a link that sets a new one, puts it back to
+    /// zero. Wrong codes don't count here.
+    /// </summary>
+    public int FailedPasswords { get; set; }
+
+    /// <summary>Too many wrong passwords in a row: the right one is refused too, until a link sets a new one (ADR-0024).</summary>
+    public bool IsPasswordBlocked => FailedPasswords >= PasswordRules.MaxFailures;
+
+    /// <summary>
     /// When the user was erased (ADR-0007): their personal data is gone, and the row only holds their id, so it is never reused.
     /// A named query filter hides erased users from every query. Null: not erased.
     /// </summary>

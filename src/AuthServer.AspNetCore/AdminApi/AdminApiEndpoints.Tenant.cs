@@ -45,6 +45,8 @@ internal static partial class AdminApiEndpoints
             errors.Add("'defaultLanguage' can't be cleared.");
         if (body.Has(nameof(TenantSettingsPatchRequest.Mfa)) && body.Mfa is null)
             errors.Add("'mfa' can't be cleared.");
+        if (body.Has(nameof(TenantSettingsPatchRequest.PasswordMinLength)) && body.PasswordMinLength is null)
+            errors.Add("'passwordMinLength' can't be cleared.");
         if (errors.Count > 0)
             return AdminApiResults.Invalid(errors);
 
@@ -54,7 +56,8 @@ internal static partial class AdminApiEndpoints
                 body.DefaultLanguage,
                 body.Has(nameof(TenantSettingsPatchRequest.AccentColor)) ? body.AccentColor ?? string.Empty : null,
                 body.Has(nameof(TenantSettingsPatchRequest.EmailSenderName)) ? body.EmailSenderName ?? string.Empty : null,
-                body.Mfa),
+                body.Mfa,
+                body.PasswordMinLength),
             cancellationToken);
         if (!result.Succeeded)
             return AdminApiResults.Problem(StatusCodes.Status400BadRequest, result);

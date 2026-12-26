@@ -54,7 +54,7 @@ form.stacked { display: flex; flex-direction: column; gap: 0.35rem; }
 form.stacked label { font-weight: 500; margin-top: 0.6rem; }
 form.stacked .actions { display: flex; gap: 0.75rem; align-items: center; margin-top: 1.25rem; }
 
-input[type="text"], input[type="email"], input[type="password"], input:not([type]), select, textarea {
+input[type="text"], input[type="email"], input[type="password"], input[type="number"], input:not([type]), select, textarea {
     font: inherit;
     width: 100%;
     padding: 0.5rem 0.65rem;

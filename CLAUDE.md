@@ -18,7 +18,8 @@ speaker's review before a release. Registration asks for no password: its emaile
 password (ADR-0019), and seeding refuses a password without a verified address (ADR-0020). Step 5 is under way: authenticator
 apps with recovery codes, sign-in's second step and a tenant's requirement are built (ADR-0021), passwords or codes sent
 at once each count toward lockout (ADR-0022), and rate limits per IP address, typed email address and service client are built, with
-one answer for every refused sign-in (ADR-0023); passkeys and the password policy are next. See `docs/vision.md`, section 8.
+one answer for every refused sign-in (ADR-0023), and so is the password policy: a length per tenant, a built-in list of common
+passwords, and a password blocked after 100 wrong ones in a row (ADR-0024); passkeys are next. See `docs/vision.md`, section 8.
 
 ## Read before working
 
@@ -42,6 +43,7 @@ tests/AuthServer.Tests             unit tests
 tests/AuthServer.IntegrationTests  the real Host on a PostgreSQL container (Testcontainers)
 tests/AuthServer.ContractTests     the contract suite (ADR-0008): HTTP only, against the Host in-process or a server given by environment variables
 docs/                              vision.md, adr/
+tools/                             scripts run by hand: build-common-passwords.cs builds Core's list of common passwords (ADR-0024)
 compose.yaml                       PostgreSQL for local runs; deploy/postgres/init creates the server's role (not a superuser)
 Dockerfile                         the standalone server's image (ADR-0009); deploy/seed/ holds the contract suite's seed file
 .github/workflows/ci.yml           build, format check, migrations check and tests; then the image, seeded, checked by the contract suite

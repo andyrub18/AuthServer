@@ -1,6 +1,6 @@
 # ADR-0023: Rate limits, and one answer for every refused sign-in
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [ADR-0024](0024-password-policy.md)
 - **Date:** 2026-12-26
 - **Deciders:** Project owner
 - **Related:** amends [ADR-0022](0022-one-attempt-counted-at-a-time.md) (a refused account costs a hash too, and a locked one gets

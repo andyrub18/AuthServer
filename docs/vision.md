@@ -60,7 +60,7 @@ What it needs from an identity provider, and the generic feature that meets each
 | Fixed user ids for development data | Create a user with a given id, through the admin API or a seed file ([ADR-0009](adr/0009-container-image-and-seeding.md)) | Done |
 | The invitation and the pages in French, Haitian Creole and English, in the user's language | Localization of pages and emails, with those three shipped | 4 |
 | **SaaS:** each tenant's invitation and sign-in pages in its own branding (Keycloak's shared realm can't do this) | Per-tenant branding | 4 |
-| MFA, brute-force protection, password policy | MFA step (authenticator apps and a tenant's requirement done, [ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)), lockout and rate limits (done, [ADR-0023](adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)), per-tenant password policy | 5 |
+| MFA, brute-force protection, password policy | MFA step (authenticator apps and a tenant's requirement done, [ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)), lockout and rate limits (done, [ADR-0023](adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)), password policy with a length per tenant (done, [ADR-0024](adr/0024-password-policy.md)) | 5 |
 | Per-customer SSO (Entra ID, Google Workspace), then SAML and LDAP/AD | Upstream identity providers per tenant | 6–9 |
 | SCIM provisioning, and directory groups the app maps to its own roles | SCIM, with groups as identity data | 7 |
 | Machine access for its public API | Client credentials, per tenant | 3 |
@@ -88,9 +88,9 @@ What it needs from an identity provider, and the generic feature that meets each
 
 | Entity | Holds | Stored in | Step |
 | --- | --- | --- | --- |
-| Tenant | slug, display name, status (active, suspended), languages (default, enabled), branding (accent color, email sender name; the logo in `tenant_logos`, tenant-owned), sign-in settings (sign-up mode, password policy, MFA policy, session and token lifetimes) | own table, global | 2; languages and branding in 4 ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)); the MFA policy (`mfa`) in 5 ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)) |
+| Tenant | slug, display name, status (active, suspended), languages (default, enabled), branding (accent color, email sender name; the logo in `tenant_logos`, tenant-owned), sign-in settings (sign-up mode, password policy, MFA policy, session and token lifetimes) | own table, global | 2; languages and branding in 4 ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)); the MFA policy (`mfa`) in 5 ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)), and the password policy (`password_min_length`) in 5 ([ADR-0024](adr/0024-password-policy.md)) |
 | Signing key | the tenant's token signing keys (RSA, RS256), current and previous | own table, with `tenant_id`; the private key encrypted with Data Protection ([ADR-0001](adr/0001-tenancy-model.md)) | 2 |
-| User | email (unique in its tenant), email verified, names, language, status (invited, active, disabled; derived from the password and `disabled_at`), password hash, security stamp, lockout, created and last sign-in times, administrator flag | Identity's `users`, with `tenant_id` | 1 → 2; language and status in 3 ([ADR-0004](adr/0004-admin-api-and-service-clients.md)) |
+| User | email (unique in its tenant), email verified, names, language, status (invited, active, disabled; derived from the password and `disabled_at`), password hash, wrong passwords in a row, security stamp, lockout, created and last sign-in times, administrator flag | Identity's `users`, with `tenant_id` | 1 → 2; language and status in 3 ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); `failed_passwords` in 5 ([ADR-0024](adr/0024-password-policy.md)) |
 | Credential | TOTP key and recovery codes; passkeys | Identity's `user_tokens`, the key encrypted with Data Protection and the codes hashed ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)); Identity 10's passkey table (to verify with passkeys) | 5 (TOTP done) |
 | External login | provider connection, upstream subject | Identity's `user_logins` | 6 |
 | Session | user, created, last seen, expiry, how they authenticated (`amr`), `auth_time`; its id is the `sid` claim | own table, with `tenant_id` ([ADR-0002](adr/0002-server-side-sessions.md)) | 3 (done) |
@@ -165,7 +165,7 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Accounts | Resending the confirmation email, for an expired link | Done: the sign-in page sends a new link once the password is right ([ADR-0014](adr/0014-self-service-account-pages.md)) |
 | Accounts | MFA: TOTP with recovery codes, passkeys; required per tenant or per user | TOTP with recovery codes, required per tenant: done ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)). Passkeys and a requirement per user: step 5 |
 | Tenants | Tenants as rows, a system tenant, isolation in the database (query filters and row-level security) | Done |
-| Tenants | Per-tenant settings: languages, password and MFA policy, session and token lifetimes | Steps 3–5 (languages done, [ADR-0016](adr/0016-localization-branding-and-email-templates.md); MFA policy done, [ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)) |
+| Tenants | Per-tenant settings: languages, password and MFA policy, session and token lifetimes | Steps 3–5 (languages done, [ADR-0016](adr/0016-localization-branding-and-email-templates.md); MFA policy done, [ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md); password length done, [ADR-0024](adr/0024-password-policy.md)) |
 | Branding | Per tenant: logo, accent color, email sender name, on pages and in emails. The name stays the operators' setting | Done ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)); more colors if tenants ask |
 | Email | One SMTP relay for the whole server. Each tenant may write its own template for each email and language, in plain text with placeholders; the server's defaults apply otherwise | Done ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)) |
 | Branding | Deeper changes: an embedding app overrides any page (a Razor Class Library rule) | Done, to document |
@@ -179,6 +179,7 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Provisioning | SCIM 2.0 server, per tenant | Step 7 |
 | Security | Audit events for sign-ins, failures, account and admin changes, read in the console and the admin API | Done ([ADR-0006](adr/0006-audit-events.md)); retention with step 5 |
 | Security | Rate limits per IP address, typed email address and service client: sign-in, forgot password, registration, client credentials and the admin API. One answer for every refused sign-in | Done ([ADR-0023](adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)). Users' token requests, introspection and revocation have none, on purpose |
+| Security | Rules for new passwords: a length per tenant, no common password, none of the user's own words. At most 100 wrong passwords in a row, then only a new one works | Done ([ADR-0024](adr/0024-password-policy.md)) |
 | Security | Signing keys per tenant | Done |
 | Security | Automatic key rotation | Later |
 | Operations | Data Protection keys in PostgreSQL (standalone server) | Done |
@@ -233,7 +234,7 @@ The order, agreed on 2026-12-12: skeleton, tenancy, admin API, localization and 
 | 2 | **Tenancy:** a spike on M1–M3, then an ADR, then tenants, the system tenant, the issuer and signing keys per tenant, `tenant_id` and row-level security on every table, uniqueness per tenant, sign-up setting. The Initial migration is rebuilt (no production data yet) | Done ([ADR-0001](adr/0001-tenancy-model.md), accepted 2026-12-12): 114 tests pass, including two tenants' users, clients, codes, refresh tokens and sessions refused across the boundary, and row-level security checked in SQL |
 | 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators. In progress: server-side sessions and stored action tokens are done ([ADR-0002](adr/0002-server-side-sessions.md), [ADR-0003](adr/0003-stored-action-tokens.md)); service clients, client credentials, the admin API's users endpoints and invitations are built ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); revocation and introspection, with API clients, are built ([ADR-0005](adr/0005-token-revocation-and-introspection.md)); audit events are built ([ADR-0006](adr/0006-audit-events.md)); the rest of the admin API, users, clients, API scopes and tenants, is built, with the console's matching pages ([ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)); the contract suite is built ([ADR-0008](adr/0008-contract-suite.md)); a container image, health endpoints and startup seeding are built, and CI runs the contract suite against the seeded image ([ADR-0009](adr/0009-container-image-and-seeding.md), [ADR-0010](adr/0010-seeding-and-tenants-changes.md)); safeguards against an administrator taking over another's account are built ([ADR-0011](adr/0011-administrator-takeover-safeguards.md), [ADR-0012](adr/0012-password-to-invite-an-administrator.md)); users' own account pages, forgot password, a new confirmation link and changing one's password and email address, are built ([ADR-0014](adr/0014-self-service-account-pages.md)) | SGC's port contract passes against AuthServer |
 | 4 | **Localization and branding:** resources for pages and emails in fr, ht, en; tenant languages; per-tenant branding; tenants' own email templates (an ADR first: the template engine must be sandboxed, since tenants write the text). Built ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)): no template engine, plain text with placeholders that AuthServer renders; a user's names only in an administrator's password link, to a confirmed address ([ADR-0017](adr/0017-names-only-to-proven-addresses.md), [ADR-0018](adr/0018-names-only-in-administrators-password-links.md)) | An invitation in Creole, in the tenant's look. Passes (`EmailLanguageTests`); the French and Creole texts await a native speaker's review before a release |
-| 5 | **MFA and hardening:** TOTP, recovery codes, passkeys, MFA policy, password policy, rate limiting. In progress: authenticator apps (TOTP), recovery codes and a tenant's requirement are built ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)); rate limits and one answer for every refused sign-in are built ([ADR-0023](adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)); passkeys and the password policy are next | A tenant that requires MFA can't be entered without it. Passes for authenticator apps (`MfaRequirementTests`) |
+| 5 | **MFA and hardening:** TOTP, recovery codes, passkeys, MFA policy, password policy, rate limiting. In progress: authenticator apps (TOTP), recovery codes and a tenant's requirement are built ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)); rate limits and one answer for every refused sign-in are built ([ADR-0023](adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)); the password policy is built ([ADR-0024](adr/0024-password-policy.md)); passkeys are next | A tenant that requires MFA can't be entered without it. Passes for authenticator apps (`MfaRequirementTests`) |
 | 6 | **Upstream OpenID Connect** per tenant: Entra ID, Google, generic; routing by email domain; linking rules | A tenant's users sign in with their Entra ID accounts |
 | 7 | **SCIM 2.0** (before SAML: enterprise buyers ask for SSO with SCIM) | Entra ID provisions and deprovisions users |
 | 8 | **SAML 2.0** to customers' identity providers | Sign-in through a SAML identity provider |
@@ -357,11 +358,33 @@ Still open:
   password through a link while locked out is told to wait, since the sign-in page no longer says so.
 - ADR-0023's follow-ups: registration, in tenants with open sign-up, still says when an address is taken (hiding it changes ADR-0019,
   so it needs its own ADR); forgot password answers a few milliseconds later for a known address, which looking the account up in
-  the background would end; a password isn't disabled after 100 failures in a row, as NIST SP 800-63B-4 asks, only slowed by
-  lockout (with the password policy's ADR); a limit on password hashes for the whole server, against floods from many IP
+  the background would end; a limit on password hashes for the whole server, against floods from many IP
   addresses; remembering browsers that signed in before, so others behind the same IP address can't stop them; metrics on refusals.
   Also, from its security review: after a change of the password hasher's settings, a wrong password on an account that hasn't
   signed in since takes a different time from an unknown address.
+- ADR-0024's follow-ups: an operator's option to check new passwords against Pwned Passwords, which would catch leaked passwords
+  that aren't common; an administrator's way to block a password at once; asking for a new password after a right one that no longer
+  meets the rules; an email to the owner when their password is blocked, with the other security notices (ADR-0021); more iterations
+  for Identity's hash, which doubles the cost of each check that ADR-0023 limits; a button that shows the password while typing, which
+  needs a script; `passwordMinLength` in the seed file, with `mfa`. Found while building it (2026-12-26): a common word of fewer than
+  8 letters with digits around it (`dragon` and nine digits) passes unless the whole text is on the list, since the list starts at 8
+  characters. The 10,000 most used words of 4 to 7 letters from each source would close it: 13,821 words, 94 KB before compression.
+  It changes the ADR's list, so it needs an ADR.
+- Found while building ADR-0024 (2026-12-26) and fixed, with a test: when the console refused a logo, the settings form came back with
+  two-step sign-in shown as optional, whatever was stored, and saving it would have ended the tenant's requirement (in ADR-0021's code).
+- Found in ADR-0024's security review (2026-12-26) and fixed, each with a test. Normalizing a password to NFC takes the square of the
+  number of marks on one letter: one sign-in, from anyone, could keep a processor busy for hours. More than 30 marks in a row is now
+  text that has no NFC: refused in a new password, checked as typed at sign-in. So a very long password costs no more to check, as the
+  ADR says. Startup checked the seed file's password for users who exist too, so a tenant that asked for longer passwords, or an
+  upgrade, would have stopped the next start: it now looks them up first. A password hashed before the ADR from accents sent as
+  characters of their own no longer matched: text that NFC changes is now checked as typed too. That's two hashes, whatever the
+  account and the answer. A name with digits of its own (`Acme 360`) passed once more digits followed it. An invited user, who has
+  no password, could be shown as blocked.
+  ADR-0024's text still says that the hasher only normalizes and that a sign-in costs one hash: an amending ADR should say the rest.
+- Also from that review, older than ADR-0024: an email address with U+FFFE or tens of thousands of marks in it makes the sign-in page
+  answer 500 (it can't be normalized; nothing is slow, and the error doesn't hold the address). A length limit, as "forgot password"
+  has, stops the marks but not U+FFFE, which may reach "forgot password" and the admin API's lookup too: each should answer as it
+  does for an unknown address.
 - Found in ADR-0023's security review (2026-12-26) and fixed, each with a test. A sign-in with an unknown address waited for a second
   place when the account was created meanwhile: four of those, sent on purpose, stopped every sign-in from their IP address
   (`SignInLimitTests`). Failures that kept coming four at a time got four times the budget, since only the first was counted: they are
@@ -388,5 +411,5 @@ Still open:
   and optionally a separate migrations role.
 - Sweeps for expired sessions, spent action tokens (with their pending addresses, ADR-0014), and OpenIddict's old and revoked
   tokens and authorizations. Under row-level security each runs tenant by tenant (ADR-0002, ADR-0003).
-- Embedding: `AddIdentityCore` configures the app-wide `IdentityOptions` (password rules, lockout, confirmed email). A host app that
-  uses Identity itself shares them. The security stamp validators and their options are no longer shared (ADR-0002).
+- Embedding: `AddIdentityCore` configures the app-wide `IdentityOptions` (lockout, confirmed email, unique email). A host app that
+  uses Identity itself shares them, and `PasswordHasherOptions` (iterations). Password rules are no longer shared (ADR-0024). The security stamp validators and their options are no longer shared (ADR-0002).

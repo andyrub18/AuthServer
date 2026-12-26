@@ -30,7 +30,7 @@ namespace AuthServer.IntegrationTests.Infrastructure;
 public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     public const string AdminEmail = "admin@authserver.test";
-    public const string AdminPassword = "Admin-Passw0rd";
+    public const string AdminPassword = "operators like long phrases";
 
     /// <summary>The server's configured public address: emailed links start with it, whatever host a request named.</summary>
     public const string PublicOrigin = "https://localhost";

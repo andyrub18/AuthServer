@@ -26,6 +26,25 @@ public sealed class TenantSettingsContractTests(ContractServer server)
         Assert.Contains(settings.GetProperty("emailSenderName").ValueKind, new[] { JsonValueKind.String, JsonValueKind.Null });
         Assert.Contains(settings.GetProperty("hasLogo").ValueKind, new[] { JsonValueKind.True, JsonValueKind.False });
         Assert.Contains(settings.GetProperty("mfa").GetString(), new[] { "optional", "required" });
+        Assert.InRange(settings.GetProperty("passwordMinLength").GetInt32(), 8, 64);
+    }
+
+    [Fact]
+    public async Task The_shortest_password_changes_by_merge_patch()
+    {
+        var before = (await SettingsAsync()).GetProperty("passwordMinLength").GetInt32();
+        var another = before == 64 ? 63 : before + 1;
+        try
+        {
+            using var changed = await PatchAsync(JsonSerializer.Serialize(new { passwordMinLength = another }));
+
+            Assert.Equal(another, (await Consumer.JsonAsync(changed, HttpStatusCode.OK)).GetProperty("passwordMinLength").GetInt32());
+        }
+        finally
+        {
+            using var restored = await PatchAsync(JsonSerializer.Serialize(new { passwordMinLength = before }));
+            await Consumer.JsonAsync(restored, HttpStatusCode.OK);
+        }
     }
 
     [Fact]
@@ -75,6 +94,9 @@ public sealed class TenantSettingsContractTests(ContractServer server)
     [InlineData("{\"emailSenderName\":\"Contract\\nBcc: someone@example.test\"}")]
     [InlineData("{\"mfa\":null}")]
     [InlineData("{\"mfa\":\"sometimes\"}")]
+    [InlineData("{\"passwordMinLength\":7}")]
+    [InlineData("{\"passwordMinLength\":65}")]
+    [InlineData("{\"passwordMinLength\":null}")]
     public async Task A_refused_setting_answers_400_validation_failed(string patch)
     {
         using var response = await PatchAsync(patch);

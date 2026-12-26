@@ -32,21 +32,17 @@ internal static class Texts
     }
 
     /// <summary>
-    /// What Identity's password rules say, by <see cref="IdentityError.Code"/>, with the numbers from its options. Identity's own
-    /// describer stays as it is: a host app shares it.
+    /// What the password rules (ADR-0024) and Identity's checks of a new user say, by <see cref="IdentityError.Code"/>, with the
+    /// tenant's shortest password. Identity's own describer stays as it is: a host app shares it.
     /// </summary>
-    public static string Describe(IdentityError error, PasswordOptions options)
+    public static string Describe(IdentityError error, int passwordMinLength)
     {
         ArgumentNullException.ThrowIfNull(error);
-        ArgumentNullException.ThrowIfNull(options);
         return error.Code switch
         {
-            nameof(IdentityErrorDescriber.PasswordTooShort) => Format(Resources.PageTexts.Password_TooShort, options.RequiredLength),
-            nameof(IdentityErrorDescriber.PasswordRequiresDigit) => Resources.PageTexts.Password_RequiresDigit,
-            nameof(IdentityErrorDescriber.PasswordRequiresLower) => Resources.PageTexts.Password_RequiresLower,
-            nameof(IdentityErrorDescriber.PasswordRequiresUpper) => Resources.PageTexts.Password_RequiresUpper,
-            nameof(IdentityErrorDescriber.PasswordRequiresNonAlphanumeric) => Resources.PageTexts.Password_RequiresNonAlphanumeric,
-            nameof(IdentityErrorDescriber.PasswordRequiresUniqueChars) => Format(Resources.PageTexts.Password_RequiresUniqueChars, options.RequiredUniqueChars),
+            PasswordRules.TooShort => Format(Resources.PageTexts.Password_TooShort, passwordMinLength),
+            PasswordRules.TooCommon => Resources.PageTexts.Password_TooCommon,
+            PasswordRules.OwnWords => Resources.PageTexts.Password_OwnWords,
             nameof(IdentityErrorDescriber.PasswordMismatch) => Resources.PageTexts.Common_WrongCurrentPassword,
             nameof(IdentityErrorDescriber.DuplicateEmail) or nameof(IdentityErrorDescriber.DuplicateUserName) => Resources.PageTexts.Register_EmailTaken,
             nameof(IdentityErrorDescriber.InvalidEmail) or nameof(IdentityErrorDescriber.InvalidUserName) => Resources.PageTexts.Register_EmailInvalid,
@@ -55,10 +51,11 @@ internal static class Texts
     }
 
     /// <summary>
-    /// The page's messages for a password Identity's rules refuse, checked before a Core service is called with it, since Core's
-    /// messages are English. None when the password passes.
+    /// The page's messages for a password the rules refuse, checked before a Core service is called with it, since Core's messages
+    /// are English. None when the password passes.
     /// </summary>
-    public static async Task<IReadOnlyList<string>> CheckPasswordAsync(UserManager<User> userManager, User user, string? password)
+    public static async Task<IReadOnlyList<string>> CheckPasswordAsync(
+        UserManager<User> userManager, User user, string? password, int passwordMinLength)
     {
         ArgumentNullException.ThrowIfNull(userManager);
         if (string.IsNullOrEmpty(password))
@@ -68,7 +65,7 @@ internal static class Texts
         foreach (var validator in userManager.PasswordValidators)
         {
             var result = await validator.ValidateAsync(userManager, user, password);
-            messages.AddRange(result.Errors.Select(error => Describe(error, userManager.Options.Password)));
+            messages.AddRange(result.Errors.Select(error => Describe(error, passwordMinLength)));
         }
 
         return [.. messages.Distinct(StringComparer.Ordinal)];
