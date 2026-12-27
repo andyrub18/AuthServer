@@ -66,6 +66,53 @@ public sealed class ConsoleTenantTests(AuthServerFactory factory)
     }
 
     [Fact]
+    public async Task An_administrator_sets_how_long_sessions_and_tokens_last_and_empties_one_for_the_server_s()
+    {
+        var (tenant, browser) = await AdministratorAsync();
+        using var _ = browser;
+        var page = tenant.Url("Auth/Admin/Settings");
+        (string, string)[] others = [("Input.Languages", "en"), ("Input.DefaultLanguage", "en")];
+
+        await browser.SubmitFormAsync(page,
+            [.. others, ("Input.SessionIdle.Count", "90"), ("Input.SessionIdle.Unit", "Minutes"), ("Input.SessionMax.Count", "2"), ("Input.SessionMax.Unit", "Days"),
+                ("Input.AccessToken.Count", "12"), ("Input.AccessToken.Unit", "Hours")]);
+        var set = await SettingsAsync(tenant);
+        var shown = await ReadAsync(await browser.GetAsync(page));
+        await browser.SubmitFormAsync(page, [.. others, ("Input.SessionIdle.Count", ""), ("Input.SessionIdle.Unit", "Minutes")]);
+
+        Assert.Equal(
+            new TenantLifetimes { SessionIdle = TimeSpan.FromMinutes(90), SessionMax = TimeSpan.FromDays(2), AccessToken = TimeSpan.FromHours(12) }, set.Lifetimes);
+        Assert.Matches("name=\"Input.SessionIdle.Count\" value=\"90\"", shown);
+        Assert.Matches("name=\"Input.SessionMax.Count\" value=\"2\"", shown);
+        Assert.Matches("name=\"Input.RefreshTokenIdle.Count\" value=\"\"", shown);
+        Assert.Contains("At most 90 days. The server's: 14 days.", shown);
+        // An empty field has the unit of the server's value it shows: 14 days, then 30 typed over it, isn't 30 hours.
+        Assert.Matches("name=\"Input.RefreshTokenIdle.Unit\">(<option value=\"[01]\">\\w+</option>\\s*)+<option selected=\"selected\" value=\"2\">Days", shown);
+        // The form didn't send the others: they stay.
+        Assert.Equal(new TenantLifetimes { SessionMax = TimeSpan.FromDays(2), AccessToken = TimeSpan.FromHours(12) }, (await SettingsAsync(tenant)).Lifetimes);
+    }
+
+    [Theory]
+    [InlineData("2", "Days", "A session&#x27;s unused limit (2 days) can&#x27;t be longer than a session&#x27;s maximum (1 day).")]
+    [InlineData("2147483647", "Days", "A session&#x27;s unused limit must be from 5 minutes to 30 days, in whole minutes.")]
+    [InlineData("0", "Hours", "A session&#x27;s unused limit must be from 5 minutes to 30 days, in whole minutes.")]
+    [InlineData("long", "Hours", "&#x27;long&#x27;")]
+    public async Task A_refused_lifetime_is_shown_and_nothing_else_is_saved(string count, string unit, string message)
+    {
+        var (tenant, browser) = await AdministratorAsync();
+        using var _ = browser;
+
+        var page = await ReadAsync(await browser.SubmitFormAsync(tenant.Url("Auth/Admin/Settings"),
+            ("Input.Languages", "en"), ("Input.DefaultLanguage", "en"), ("Input.EmailSenderName", "Acme"),
+            ("Input.SessionIdle.Count", count), ("Input.SessionIdle.Unit", unit)));
+
+        Assert.Contains(message, page);
+        Assert.Matches($"name=\"Input.SessionIdle.Count\" value=\"{count}\"", page);
+        var settings = await SettingsAsync(tenant);
+        Assert.Equal((new TenantLifetimes(), null), (settings.Lifetimes, settings.EmailSenderName));
+    }
+
+    [Fact]
     public async Task A_refused_logo_leaves_every_setting_in_the_form_as_it_is_stored()
     {
         // The form is drawn from the stored settings then: one left out would be saved as its default at the next "Save". Two-step
@@ -73,7 +120,8 @@ public sealed class ConsoleTenantTests(AuthServerFactory factory)
         var tenant = await factory.CreateTenantAsync();
         var administrator = await factory.CreateUserAsync(tenant, isAdministrator: true);
         var authenticator = await factory.SetUpAuthenticatorAsync(tenant, administrator.Id);
-        await factory.ConfigureTenantAsync(tenant, new TenantSettingsChange(EmailSenderName: "Acme", Mfa: MfaPolicy.Required, PasswordMinLength: 20));
+        await factory.ConfigureTenantAsync(tenant, new TenantSettingsChange(EmailSenderName: "Acme", Mfa: MfaPolicy.Required, PasswordMinLength: 20,
+            Lifetimes: _ => new() { RefreshTokenMax = TimeSpan.FromDays(200) }));
         using var browser = factory.CreateBrowser();
         await browser.SignInWithCodeAsync(tenant, administrator.Email!, Totp.Code(authenticator.Key, 1));
         var page = tenant.Url("Auth/Admin/Settings");
@@ -82,6 +130,7 @@ public sealed class ConsoleTenantTests(AuthServerFactory factory)
 
         Assert.Contains("value=\"Acme\"", refused);
         Assert.Contains("value=\"20\"", refused);
+        Assert.Matches("name=\"Input.RefreshTokenMax.Count\" value=\"200\"", refused);
         Assert.Contains("value=\"Required\" selected=\"selected\"", refused);
         Assert.DoesNotContain("value=\"Optional\" selected", refused);
     }

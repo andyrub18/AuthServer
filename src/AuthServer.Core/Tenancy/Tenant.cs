@@ -44,6 +44,12 @@ public sealed class Tenant
     /// </summary>
     public int PasswordMinLength { get; set; } = PasswordRules.DefaultMinLength;
 
+    /// <summary>
+    /// How long its sessions and tokens last, where it says so (ADR-0029). What counts, the server's settings included, is
+    /// <see cref="Tenancy.Lifetimes.InEffect"/>'s to say.
+    /// </summary>
+    public TenantLifetimes Lifetimes { get; set; } = new();
+
     public bool IsSystem => Slug == SystemSlug;
 }
 

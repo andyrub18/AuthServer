@@ -52,6 +52,60 @@ public sealed class AdminApiTenantTests(AuthServerFactory factory)
         Assert.All(events, e => Assert.Equal((AuditSubjectTypes.Tenant, tenant.Id.ToString()), (e.SubjectType, e.SubjectId)));
     }
 
+    [Fact]
+    public async Task The_lifetimes_are_set_one_by_one_in_seconds_and_null_goes_back_to_the_server_s()
+    {
+        var (tenant, token) = await TenantAsync();
+        using var browser = factory.CreateBrowser();
+        string[] members = ["sessionIdleSeconds", "sessionMaxSeconds", "accessTokenSeconds", "refreshTokenIdleSeconds", "refreshTokenMaxSeconds"];
+
+        var initial = await AdminApi.ReadJsonAsync(await SendAsync(browser, tenant, token, HttpMethod.Get, "tenant"));
+        var changed = await AdminApi.ReadJsonAsync(await SendAsync(browser, tenant, token, HttpMethod.Patch, "tenant", new
+        {
+            sessionIdleSeconds = 1800,
+            sessionMaxSeconds = 36000,
+            accessTokenSeconds = 300,
+            refreshTokenIdleSeconds = 86400,
+            refreshTokenMaxSeconds = 2592000,
+        }));
+        var one = await AdminApi.ReadJsonAsync(await SendAsync(browser, tenant, token, HttpMethod.Patch, "tenant", Json("{\"sessionIdleSeconds\":null}")));
+
+        Assert.All(members, member => Assert.Equal(JsonValueKind.Null, initial.GetProperty(member).ValueKind));
+        Assert.Equal([1800, 36000, 300, 86400, 2592000], members.Select(member => changed.GetProperty(member).GetInt32()));
+        Assert.Equal(JsonValueKind.Null, one.GetProperty("sessionIdleSeconds").ValueKind);
+        Assert.Equal([36000, 300, 86400, 2592000], members.Skip(1).Select(member => one.GetProperty(member).GetInt32()));
+
+        var events = await factory.AuditEventsAsync(tenant, e => e.Action == AuditActions.TenantSettingsChanged);
+        Assert.Equal(
+            ["session_idle", "session_idle session_max access_token refresh_token_idle refresh_token_max"],
+            events.Select(e => AuditService.DataOf(e)["fields"]).Order());
+        Assert.Equal(["1800", "default"], events.Select(e => AuditService.DataOf(e)["session_idle"]).Order());
+    }
+
+    [Fact]
+    public async Task A_session_s_expiry_follows_the_tenant_s_limits_of_now()
+    {
+        var tenant = await factory.CreateTenantAsync();
+        var service = await factory.CreateServiceClientAsync(tenant, AdminScopes.UsersRead, AdminScopes.TenantManage);
+        var user = await factory.CreateUserAsync(tenant);
+        using var browser = factory.CreateBrowser();
+        await browser.SignInAsync(tenant, user.Email!, TestData.Password);
+        var token = await Oidc.ClientCredentialsAsync(browser.Http, service, $"{AdminScopes.UsersRead} {AdminScopes.TenantManage}");
+
+        var before = await LeftAsync("lastSeenAt");
+        await SendAsync(browser, tenant, token, HttpMethod.Patch, "tenant", new { sessionIdleSeconds = 3600, sessionMaxSeconds = 3600 });
+
+        Assert.Equal(TimeSpan.FromHours(8), before);
+        Assert.Equal(TimeSpan.FromHours(1), await LeftAsync("createdAt"));
+
+        async Task<TimeSpan> LeftAsync(string since)
+        {
+            var sessions = await AdminApi.ReadJsonAsync(await SendAsync(browser, tenant, token, HttpMethod.Get, $"users/{user.Id}/sessions"));
+            var session = Assert.Single(sessions.GetProperty("items").EnumerateArray());
+            return session.GetProperty("expiresAt").GetDateTimeOffset() - session.GetProperty(since).GetDateTimeOffset();
+        }
+    }
+
     [Theory]
     [InlineData("{\"accentColor\":\"red\"}")]
     [InlineData("{\"accentColor\":\"#123456;}body{display:none\"}")]
@@ -64,6 +118,14 @@ public sealed class AdminApiTenantTests(AuthServerFactory factory)
     [InlineData("{\"passwordMinLength\":65}")]
     [InlineData("{\"passwordMinLength\":null}")]
     [InlineData("{\"passwordMinLength\":15.5}")]
+    [InlineData("{\"sessionIdleSeconds\":0}")]
+    [InlineData("{\"sessionIdleSeconds\":330}")]
+    [InlineData("{\"sessionMaxSeconds\":2592060}")]
+    [InlineData("{\"sessionMaxSeconds\":3600}")]
+    [InlineData("{\"accessTokenSeconds\":-3600}")]
+    [InlineData("{\"accessTokenSeconds\":86460}")]
+    [InlineData("{\"refreshTokenIdleSeconds\":99999999999999}")]
+    [InlineData("{\"refreshTokenMaxSeconds\":2147483647}")]
     [InlineData("{\"emailSenderName\":\"Acme\\r\\nBcc: someone@example.test\"}")]
     [InlineData("{\"emailSenderName\":\"0123456789012345678901234567890123456789012345678901234567890123456789\"}")]
     public async Task A_refused_setting_answers_validation_failed_and_changes_nothing(string patch)

@@ -87,6 +87,9 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
   `UsePasskeyAfterPasswordAsync` as the second step; `AskedForPasskeyAsync(url)` and `PostPasskeyAsync` take the two halves apart. A
   challenge that expires needs a second server with a `MovedClock` as its `TimeProvider`, never the shared one. The test host serves
   no static file's content, so nothing here runs `js/passkeys.js`.
+- Lifetimes (ADR-0029): `ConfigureTenantAsync(tenant, new TenantSettingsChange(Lifetimes: own => own with { … }))`, on a tenant of the
+  test's own. A session is aged by moving its row's `created_at` and `last_seen_at` back (`TenantLifetimesTests.AgeAsync`). A token holds
+  its own dates, and a cookie too: those need a second server with a `MovedClock`. OpenIddict rounds `expires_in` down, so check a range.
 - Passwords (ADR-0024): `TestData.Password` meets the default rules; a password a test sets is a phrase of 15 characters or more, never
   one word with digits around it (ADR-0025), nor `Ada`, `Lovelace`, the address or the tenant's name alone. The rules themselves are
   unit tests (`PasswordRulesTests`). A test about the 100 wrong passwords in a row starts from a count near it, set in the database

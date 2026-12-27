@@ -1,10 +1,11 @@
 using AuthServer.Core.Audit;
 using AuthServer.Core.Tenancy;
+using Microsoft.Extensions.Options;
 
 namespace AuthServer.Tests;
 
 /// <summary>ADR-0016: a tenant's languages and branding, as its administrators change them; ADR-0021: its requirement of a second factor;
-/// ADR-0024: the length of its users' new passwords.</summary>
+/// ADR-0024: the length of its users' new passwords; ADR-0029: how long its sessions and tokens last.</summary>
 public sealed class TenantSettingsTests
 {
     private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
@@ -137,6 +138,74 @@ public sealed class TenantSettingsTests
     }
 
     [Fact]
+    public async Task A_lifetime_follows_the_server_s_until_the_tenant_sets_it_and_each_change_is_recorded_with_its_value()
+    {
+        var (service, tenants, _, audit) = Service();
+        Assert.Equal(new TenantLifetimes(), (await service.GetAsync(Cancellation)).Lifetimes);
+
+        await service.UpdateAsync(new TenantSettingsChange(
+            Lifetimes: own => own with { SessionIdle = TimeSpan.FromMinutes(30), RefreshTokenMax = TimeSpan.FromDays(30) }), Cancellation);
+        await service.UpdateAsync(new TenantSettingsChange(Lifetimes: own => own with { SessionIdle = null }), Cancellation);
+        var unchanged = await service.UpdateAsync(new TenantSettingsChange(Lifetimes: own => own with { }), Cancellation);
+
+        Assert.True(unchanged.Succeeded);
+        Assert.Equal(new TenantLifetimes { RefreshTokenMax = TimeSpan.FromDays(30) }, tenants.Tenant.Lifetimes);
+        Assert.Equal(2, audit.Events.Count);
+        Assert.Equal(
+            new Dictionary<string, string> { ["fields"] = "session_idle refresh_token_max", ["session_idle"] = "1800", ["refresh_token_max"] = "2592000" },
+            AuditService.DataOf(audit.Events[0]));
+        Assert.Equal(
+            new Dictionary<string, string> { ["fields"] = "session_idle", ["session_idle"] = "default" }, AuditService.DataOf(audit.Events[1]));
+    }
+
+    // Each lifetime in turn, in minutes; the others stay the server's.
+    public static TheoryData<TenantLifetimes, string> RefusedLifetimes => new()
+    {
+        { new() { SessionIdle = Minutes(4) }, "A session's unused limit must be from 5 minutes to 30 days, in whole minutes." },
+        { new() { SessionIdle = TimeSpan.FromSeconds(301) }, "A session's unused limit must be from 5 minutes to 30 days, in whole minutes." },
+        { new() { SessionMax = Minutes((30 * 24 * 60) + 1) }, "A session's maximum must be from 5 minutes to 30 days, in whole minutes." },
+        { new() { AccessToken = Minutes((24 * 60) + 1) }, "An access token's lifetime must be from 5 minutes to 1 day, in whole minutes." },
+        { new() { RefreshTokenIdle = TimeSpan.Zero }, "A refresh token's unused limit must be from 5 minutes to 90 days, in whole minutes." },
+        { new() { RefreshTokenMax = Minutes(-10) }, "A refresh token's maximum must be from 5 minutes to 365 days, in whole minutes." },
+        { new() { SessionIdle = TimeSpan.FromDays(2) }, "A session's unused limit (2 days) can't be longer than a session's maximum (1 day)." },
+        { new() { SessionMax = Minutes(60) }, "A session's unused limit (8 hours) can't be longer than a session's maximum (1 hour)." },
+        { new() { RefreshTokenIdle = Minutes(30) }, "An access token's lifetime (1 hour) can't be longer than a refresh token's unused limit (30 minutes)." },
+        { new() { RefreshTokenMax = TimeSpan.FromDays(7) }, "A refresh token's unused limit (14 days) can't be longer than a refresh token's maximum (7 days)." },
+        {
+            new() { SessionMax = TimeSpan.FromDays(3), RefreshTokenIdle = TimeSpan.FromDays(2), RefreshTokenMax = TimeSpan.FromDays(2) },
+            "A session's maximum (3 days) can't be longer than a refresh token's maximum (2 days)."
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(RefusedLifetimes), DisableDiscoveryEnumeration = true)]
+    public async Task A_lifetime_out_of_its_bounds_or_that_doesn_t_fit_the_others_changes_nothing(TenantLifetimes refused, string error)
+    {
+        var (service, tenants, _, audit) = Service();
+
+        var result = await service.UpdateAsync(new TenantSettingsChange(EmailSenderName: "Acme", Lifetimes: _ => refused), Cancellation);
+
+        Assert.Equal([error], result.Errors);
+        Assert.Equal(new TenantLifetimes(), tenants.Tenant.Lifetimes);
+        Assert.Equal(0, tenants.Updates);
+        Assert.Empty(audit.Events);
+    }
+
+    [Fact]
+    public async Task Lifetimes_the_server_s_settings_no_longer_fit_don_t_stop_another_setting_from_being_saved()
+    {
+        var (service, tenants, _, _) = Service();
+        tenants.Tenant.Lifetimes = new() { SessionIdle = TimeSpan.FromDays(3) };
+
+        var another = await service.UpdateAsync(new TenantSettingsChange(EmailSenderName: "Acme", Lifetimes: own => own with { }), Cancellation);
+        var lifetime = await service.UpdateAsync(new TenantSettingsChange(Lifetimes: own => own with { AccessToken = Minutes(10) }), Cancellation);
+
+        Assert.True(another.Succeeded);
+        Assert.False(lifetime.Succeeded);
+        Assert.Equal(("Acme", null), (tenants.Tenant.EmailSenderName, tenants.Tenant.Lifetimes.AccessToken));
+    }
+
+    [Fact]
     public async Task Dropping_the_default_language_is_refused()
     {
         var (service, _, _, _) = Service();
@@ -195,8 +264,10 @@ public sealed class TenantSettingsTests
         var tenants = new FakeTenantStore(tenant);
         var logos = new FakeLogoStore();
         var audit = new FakeAudit();
-        return (new TenantSettingsService(tenants, logos, context, audit.Service, TimeProvider.System), tenants, logos, audit);
+        return (new TenantSettingsService(tenants, logos, context, audit.Service, TimeProvider.System, Options.Create(new LifetimeSettings())), tenants, logos, audit);
     }
+
+    private static TimeSpan Minutes(int count) => TimeSpan.FromMinutes(count);
 
     private sealed class FakeTenantStore(Tenant tenant) : ITenantStore
     {
@@ -217,15 +288,22 @@ public sealed class TenantSettingsTests
                 EmailSenderName = Tenant.EmailSenderName,
                 Mfa = Tenant.Mfa,
                 PasswordMinLength = Tenant.PasswordMinLength,
+                Lifetimes = Tenant.Lifetimes,
             }
             : null);
 
-        public Task UpdateSettingsAsync(Tenant changed, CancellationToken cancellationToken = default)
+        public async Task ChangeSettingsAsync(Guid id, Func<Tenant, bool> change, CancellationToken cancellationToken = default)
         {
+            // Called twice, as when the database asks for another try: the first one's work must count for nothing.
+            change((await FindAsync(id, cancellationToken))!);
+            var changed = (await FindAsync(id, cancellationToken))!;
+            if (!change(changed))
+                return;
+
             Updates++;
             (Tenant.Languages, Tenant.DefaultLanguage, Tenant.AccentColor, Tenant.EmailSenderName, Tenant.Mfa, Tenant.PasswordMinLength) =
                 ([.. changed.Languages], changed.DefaultLanguage, changed.AccentColor, changed.EmailSenderName, changed.Mfa, changed.PasswordMinLength);
-            return Task.CompletedTask;
+            Tenant.Lifetimes = changed.Lifetimes;
         }
 
         public Task<Tenant?> FindBySlugAsync(string slug, CancellationToken cancellationToken = default) => throw new NotSupportedException();

@@ -281,10 +281,6 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
-                    b.Property<DateTimeOffset>("ExpiresAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("expires_at");
-
                     b.Property<DateTimeOffset>("LastSeenAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_seen_at");
@@ -375,6 +371,31 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("status");
+
+                    b.ComplexProperty(typeof(Dictionary<string, object>), "Lifetimes", "AuthServer.Core.Tenancy.Tenant.Lifetimes#TenantLifetimes", b1 =>
+                        {
+                            b1.IsRequired();
+
+                            b1.Property<TimeSpan?>("AccessToken")
+                                .HasColumnType("interval")
+                                .HasColumnName("access_token_lifetime");
+
+                            b1.Property<TimeSpan?>("RefreshTokenIdle")
+                                .HasColumnType("interval")
+                                .HasColumnName("refresh_token_idle");
+
+                            b1.Property<TimeSpan?>("RefreshTokenMax")
+                                .HasColumnType("interval")
+                                .HasColumnName("refresh_token_max");
+
+                            b1.Property<TimeSpan?>("SessionIdle")
+                                .HasColumnType("interval")
+                                .HasColumnName("session_idle");
+
+                            b1.Property<TimeSpan?>("SessionMax")
+                                .HasColumnType("interval")
+                                .HasColumnName("session_max");
+                        });
 
                     b.HasKey("Id")
                         .HasName("pk_tenants");

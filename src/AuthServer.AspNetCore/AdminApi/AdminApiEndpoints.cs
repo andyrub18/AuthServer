@@ -228,7 +228,7 @@ internal static partial class AdminApiEndpoints
             return UserNotFound();
 
         var active = await sessions.ListActiveAsync(user.Id, cancellationToken);
-        return AdminApiResults.Ok(new ItemsResponse<SessionResponse>([.. active.Select(SessionResponse.From)]));
+        return AdminApiResults.Ok(new ItemsResponse<SessionResponse>([.. active.Select(session => SessionResponse.From(session, sessions.EndOf(session)))]));
     }
 
     private static async Task<IResult> EndSessionsAsync(

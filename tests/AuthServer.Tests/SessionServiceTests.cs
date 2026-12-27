@@ -1,37 +1,46 @@
 using AuthServer.Core.Sessions;
+using AuthServer.Core.Tenancy;
 
 namespace AuthServer.Tests;
 
 public sealed class SessionServiceTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 14, 10, 0, 0, TimeSpan.Zero);
-    private static readonly Guid UserId = Guid.CreateVersion7();
 
-    [Fact]
-    public void A_session_is_live_for_its_user_until_it_expires()
+    // Unused for an hour, and 10 hours at most.
+    private static readonly Lifetimes Limits = Lifetimes.InEffect(tenant: null, new LifetimeSettings
     {
-        var session = SessionOf(UserId, lastSeen: Now.AddMinutes(-5), expires: Now.AddSeconds(1));
+        SessionIdle = TimeSpan.FromHours(1),
+        SessionMax = TimeSpan.FromHours(10),
+    });
 
-        Assert.True(SessionService.IsLive(session, UserId, Now));
-        Assert.False(SessionService.IsLive(session, UserId, Now.AddSeconds(1)));
+    [Theory]
+    [InlineData(30, 5, 55)] // Used 5 minutes ago: its last use counts.
+    [InlineData(595, 0, 5)] // In use, but opened almost 10 hours ago: its sign-in counts.
+    [InlineData(599, 59, 1)] // Both at once.
+    public void A_session_ends_at_the_earlier_of_its_unused_limit_and_its_maximum(int openedMinutesAgo, int usedMinutesAgo, int minutesLeft)
+    {
+        var session = SessionOf(opened: Now.AddMinutes(-openedMinutesAgo), lastSeen: Now.AddMinutes(-usedMinutesAgo));
+        var end = Now.AddMinutes(minutesLeft);
+
+        Assert.Equal(end, SessionService.EndOf(session, Limits));
+        Assert.True(IsLive(session, end.AddTicks(-10)));
+        Assert.False(IsLive(session, end));
     }
-
-    [Fact]
-    public void Another_user_s_session_is_never_live() =>
-        Assert.False(SessionService.IsLive(SessionOf(Guid.CreateVersion7(), Now, Now.AddHours(1)), UserId, Now));
 
     [Theory]
     [InlineData(59, false)]
     [InlineData(60, true)]
     [InlineData(3600, true)]
     public void A_session_is_touched_at_most_once_a_minute(int secondsSinceLastSeen, bool expected) =>
-        Assert.Equal(expected, SessionService.NeedsTouch(SessionOf(UserId, Now.AddSeconds(-secondsSinceLastSeen), Now.AddHours(1)), Now));
+        Assert.Equal(expected, SessionService.NeedsTouch(SessionOf(Now.AddHours(-2), Now.AddSeconds(-secondsSinceLastSeen)), Now));
 
-    private static Session SessionOf(Guid userId, DateTimeOffset lastSeen, DateTimeOffset expires) => new()
+    private static bool IsLive(Session session, DateTimeOffset now) => SessionService.IsLive(session, SessionService.CutoffsAt(now, Limits));
+
+    private static Session SessionOf(DateTimeOffset opened, DateTimeOffset lastSeen) => new()
     {
-        UserId = userId,
-        CreatedAt = lastSeen,
+        UserId = Guid.CreateVersion7(),
+        CreatedAt = opened,
         LastSeenAt = lastSeen,
-        ExpiresAt = expires,
     };
 }

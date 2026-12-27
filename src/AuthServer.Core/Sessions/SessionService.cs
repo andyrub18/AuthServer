@@ -1,5 +1,6 @@
 using System.Globalization;
 using AuthServer.Core.Audit;
+using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
@@ -7,12 +8,6 @@ using OpenIddict.Abstractions;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace AuthServer.Core.Sessions;
-
-public sealed class SessionSettings
-{
-    /// <summary>How long a session lasts without being used.</summary>
-    public TimeSpan Lifetime { get; set; } = TimeSpan.FromHours(8);
-}
 
 /// <summary>Why all of a user's sessions ended, as the <c>user.sessions_ended</c> audit event records it (ADR-0006).</summary>
 public static class SessionEndCauses
@@ -60,7 +55,10 @@ public static class SessionEndCauses
     public const string MfaRequired = "mfa_required";
 }
 
-/// <summary>Opens, checks and ends server-side sessions (ADR-0002).</summary>
+/// <summary>
+/// Opens, checks and ends server-side sessions (ADR-0002). How long one lasts, unused and at most, is the tenant's to say (ADR-0029), and
+/// is read from its settings each time: a change counts at once for the sessions already open.
+/// </summary>
 public sealed class SessionService(
     ISessionStore sessions,
     UserManager<User> userManager,
@@ -69,25 +67,25 @@ public sealed class SessionService(
     IOpenIddictTokenManager tokens,
     AuditService audit,
     TimeProvider timeProvider,
-    IOptions<SessionSettings> settings)
+    ITenantContext tenantContext,
+    IOptions<LifetimeSettings> serverLifetimes)
 {
-    /// <summary>A live session's last-seen time and expiry are written at most this often.</summary>
+    /// <summary>A live session's last-seen time is written at most this often.</summary>
     public static readonly TimeSpan TouchInterval = TimeSpan.FromMinutes(1);
 
-    private TimeSpan Lifetime => settings.Value.Lifetime;
+    private Lifetimes InEffect => Lifetimes.InEffect(tenantContext.Current, serverLifetimes.Value);
 
     /// <summary>Opens a session for a user who just signed in, and clears their expired ones.</summary>
     public async Task<Session> StartAsync(User user, IEnumerable<string> authenticationMethods, CancellationToken cancellationToken = default)
     {
         var now = timeProvider.GetUtcNow();
-        await sessions.DeleteExpiredForUserAsync(user.Id, now, cancellationToken);
+        await sessions.DeleteExpiredForUserAsync(user.Id, CutoffsAt(now, InEffect), cancellationToken);
 
         var session = new Session
         {
             UserId = user.Id,
             CreatedAt = now,
             LastSeenAt = now,
-            ExpiresAt = now + Lifetime,
             AuthenticationMethods = [.. authenticationMethods.Distinct(StringComparer.Ordinal)],
         };
         await sessions.AddAsync(session, cancellationToken);
@@ -95,9 +93,10 @@ public sealed class SessionService(
     }
 
     /// <summary>
-    /// The session named by a cookie, if it's still the user's, hasn't expired, and the cookie carries the user's current security
-    /// stamp; null otherwise. A live session slides forward. It comes with the user's own requirement of a second factor (ADR-0028),
-    /// read with it: the caller, who knows how the session was opened, refuses one that lacks it (<see cref="EndRefusedAsync"/>).
+    /// The session named by a cookie, if it's still the user's, is within its limits, and the cookie carries the user's current security
+    /// stamp; null otherwise. Using a live session moves its unused limit forward, never its maximum. It comes with the user's own
+    /// requirement of a second factor (ADR-0028), read with it: the caller, who knows how the session was opened, refuses one that
+    /// lacks it (<see cref="EndRefusedAsync"/>).
     /// </summary>
     /// <remarks>
     /// The stamp is compared on every request, not only at the stamp check's interval: a password change keeps the browser's
@@ -109,10 +108,11 @@ public sealed class SessionService(
     {
         var found = await sessions.FindWithUserAsync(sessionId, cancellationToken);
         var now = timeProvider.GetUtcNow();
-        if (found is not { Session: var session } || !IsLive(session, userId, now))
+        if (found is not { Session: var session } || session.UserId != userId)
             return null;
 
-        if (!string.Equals(cookieStamp, found.UserStamp, StringComparison.Ordinal))
+        // Past its limits, it's gone for good: a limit made longer later doesn't bring it back (ADR-0029).
+        if (!IsLive(session, CutoffsAt(now, InEffect)) || !string.Equals(cookieStamp, found.UserStamp, StringComparison.Ordinal))
         {
             await sessions.DeleteAsync(session.Id, cancellationToken);
             return null;
@@ -121,18 +121,20 @@ public sealed class SessionService(
         if (NeedsTouch(session, now))
         {
             session.LastSeenAt = now;
-            session.ExpiresAt = now + Lifetime;
-            await sessions.TouchAsync(session.Id, session.LastSeenAt, session.ExpiresAt, cancellationToken);
+            await sessions.TouchAsync(session.Id, session.LastSeenAt, cancellationToken);
         }
 
         return found;
     }
 
     public Task<IReadOnlyList<Session>> ListActiveAsync(Guid userId, CancellationToken cancellationToken = default) =>
-        sessions.ListActiveAsync(userId, timeProvider.GetUtcNow(), cancellationToken);
+        sessions.ListActiveAsync(userId, CutoffsAt(timeProvider.GetUtcNow(), InEffect), cancellationToken);
 
     public Task<IReadOnlyDictionary<Guid, int>> CountActiveAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default) =>
-        sessions.CountActiveAsync(userIds, timeProvider.GetUtcNow(), cancellationToken);
+        sessions.CountActiveAsync(userIds, CutoffsAt(timeProvider.GetUtcNow(), InEffect), cancellationToken);
+
+    /// <summary>When the session ends unless it's used before, by the tenant's settings of now.</summary>
+    public DateTimeOffset EndOf(Session session) => EndOf(session, InEffect);
 
     /// <summary>Ends one session: signing out in one browser. The user's refresh tokens are offline and stay valid.</summary>
     public Task EndAsync(Guid sessionId, CancellationToken cancellationToken = default) => sessions.DeleteAsync(sessionId, cancellationToken);
@@ -214,7 +216,19 @@ public sealed class SessionService(
             Data: new Dictionary<string, string> { ["count"] = ended.ToString(CultureInfo.InvariantCulture), ["cause"] = cause }));
     }
 
-    internal static bool IsLive(Session session, Guid userId, DateTimeOffset now) => session.UserId == userId && session.ExpiresAt > now;
+    /// <summary>The earlier of its last use plus the unused limit, and its sign-in plus the maximum.</summary>
+    internal static DateTimeOffset EndOf(Session session, Lifetimes lifetimes)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        var (unused, atMost) = (session.LastSeenAt + lifetimes.SessionIdle, session.CreatedAt + lifetimes.SessionMax);
+        return unused < atMost ? unused : atMost;
+    }
+
+    /// <summary><see cref="EndOf(Session, Lifetimes)"/> turned around, for a query: the sessions that end after <paramref name="now"/>.</summary>
+    internal static SessionCutoffs CutoffsAt(DateTimeOffset now, Lifetimes lifetimes) => new(now - lifetimes.SessionIdle, now - lifetimes.SessionMax);
+
+    internal static bool IsLive(Session session, SessionCutoffs cutoffs) =>
+        session.LastSeenAt > cutoffs.UsedAfter && session.CreatedAt > cutoffs.OpenedAfter;
 
     internal static bool NeedsTouch(Session session, DateTimeOffset now) => now - session.LastSeenAt >= TouchInterval;
 }

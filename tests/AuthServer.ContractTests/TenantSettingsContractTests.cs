@@ -7,8 +7,9 @@ namespace AuthServer.ContractTests;
 
 /// <summary>
 /// The tenant's own settings (ADR-0016), as a product's back end changes them: languages, accent color, sender name, logo and email
-/// templates, and whether users need a second factor (ADR-0021), under <c>admin.tenant.manage</c>. The suite's tenant is shared: each test puts back what it changed, and the tests of
-/// this class run one after another.
+/// templates, whether users need a second factor (ADR-0021), and how long sessions and tokens last (ADR-0029), under
+/// <c>admin.tenant.manage</c>. The suite's tenant is shared: each test puts back what it changed, and the tests of this class run one
+/// after another.
 /// </summary>
 public sealed class TenantSettingsContractTests(ContractServer server)
 {
@@ -27,6 +28,32 @@ public sealed class TenantSettingsContractTests(ContractServer server)
         Assert.Contains(settings.GetProperty("hasLogo").ValueKind, new[] { JsonValueKind.True, JsonValueKind.False });
         Assert.Contains(settings.GetProperty("mfa").GetString(), new[] { "optional", "required" });
         Assert.InRange(settings.GetProperty("passwordMinLength").GetInt32(), 8, 64);
+        foreach (var lifetime in new[] { "sessionIdleSeconds", "sessionMaxSeconds", "accessTokenSeconds", "refreshTokenIdleSeconds", "refreshTokenMaxSeconds" })
+            Assert.Contains(settings.GetProperty(lifetime).ValueKind, new[] { JsonValueKind.Number, JsonValueKind.Null });
+    }
+
+    [Fact]
+    public async Task An_access_token_lasts_as_long_as_the_tenant_says_and_null_goes_back_to_the_server_s()
+    {
+        // The one lifetime that ends nothing of the tests running alongside: their tokens still last longer than they do.
+        var before = (await SettingsAsync()).GetProperty("accessTokenSeconds");
+        try
+        {
+            using var changed = await PatchAsync("{\"accessTokenSeconds\":1200}");
+            var seconds = (await Consumer.JsonAsync(changed, HttpStatusCode.OK)).GetProperty("accessTokenSeconds").GetInt32();
+            var expiresIn = await ExpiresInAsync();
+            using var cleared = await PatchAsync("{\"accessTokenSeconds\":null}");
+            var afterClearing = await Consumer.JsonAsync(cleared, HttpStatusCode.OK);
+
+            Assert.Equal(1200, seconds);
+            Assert.InRange(expiresIn, 1190, 1200);
+            Assert.Equal(JsonValueKind.Null, afterClearing.GetProperty("accessTokenSeconds").ValueKind);
+        }
+        finally
+        {
+            using var restored = await PatchAsync($"{{\"accessTokenSeconds\":{before.GetRawText()}}}");
+            await Consumer.JsonAsync(restored, HttpStatusCode.OK);
+        }
     }
 
     [Fact]
@@ -97,6 +124,11 @@ public sealed class TenantSettingsContractTests(ContractServer server)
     [InlineData("{\"passwordMinLength\":7}")]
     [InlineData("{\"passwordMinLength\":65}")]
     [InlineData("{\"passwordMinLength\":null}")]
+    [InlineData("{\"sessionIdleSeconds\":60}")]
+    [InlineData("{\"sessionMaxSeconds\":2592060}")]
+    [InlineData("{\"accessTokenSeconds\":90000}")]
+    [InlineData("{\"refreshTokenIdleSeconds\":3601}")]
+    [InlineData("{\"refreshTokenMaxSeconds\":0}")]
     public async Task A_refused_setting_answers_400_validation_failed(string patch)
     {
         using var response = await PatchAsync(patch);
@@ -206,6 +238,13 @@ public sealed class TenantSettingsContractTests(ContractServer server)
     }
 
     private Task<string> TokenAsync() => _consumer.AdminTokenAsync(Consumer.TenantManage);
+
+    // A new token's, never a cached one's.
+    private async Task<int> ExpiresInAsync()
+    {
+        using var response = await _consumer.ClientCredentialsAsync(server.Client, Consumer.TenantManage);
+        return (await Consumer.JsonAsync(response, HttpStatusCode.OK)).GetProperty("expires_in").GetInt32();
+    }
 
     private async Task<JsonElement> SettingsAsync()
     {

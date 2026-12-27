@@ -20,24 +20,23 @@ internal sealed class SessionStore(AuthServerDbContext db) : ISessionStore
                 (session, user) => new SessionWithUser(session, user.SecurityStamp, user.MfaRequired))
             .SingleOrDefaultAsync(cancellationToken);
 
-    public async Task<IReadOnlyList<Session>> ListActiveAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
+    public async Task<IReadOnlyList<Session>> ListActiveAsync(Guid userId, SessionCutoffs cutoffs, CancellationToken cancellationToken = default) =>
         await db.Sessions.AsNoTracking()
-            .Where(session => session.UserId == userId && session.ExpiresAt > now)
+            .Where(session => session.UserId == userId && session.LastSeenAt > cutoffs.UsedAfter && session.CreatedAt > cutoffs.OpenedAfter)
             .OrderByDescending(session => session.CreatedAt)
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyDictionary<Guid, int>> CountActiveAsync(
-        IReadOnlyCollection<Guid> userIds, DateTimeOffset now, CancellationToken cancellationToken = default) =>
+        IReadOnlyCollection<Guid> userIds, SessionCutoffs cutoffs, CancellationToken cancellationToken = default) =>
         await db.Sessions
-            .Where(session => userIds.Contains(session.UserId) && session.ExpiresAt > now)
+            .Where(session => userIds.Contains(session.UserId) && session.LastSeenAt > cutoffs.UsedAfter && session.CreatedAt > cutoffs.OpenedAfter)
             .GroupBy(session => session.UserId)
             .Select(group => new { UserId = group.Key, Count = group.Count() })
             .ToDictionaryAsync(row => row.UserId, row => row.Count, cancellationToken);
 
-    public Task TouchAsync(Guid id, DateTimeOffset lastSeenAt, DateTimeOffset expiresAt, CancellationToken cancellationToken = default) =>
-        db.Sessions.Where(session => session.Id == id).ExecuteUpdateAsync(
-            set => set.SetProperty(session => session.LastSeenAt, lastSeenAt).SetProperty(session => session.ExpiresAt, expiresAt),
-            cancellationToken);
+    public Task TouchAsync(Guid id, DateTimeOffset lastSeenAt, CancellationToken cancellationToken = default) =>
+        db.Sessions.Where(session => session.Id == id)
+            .ExecuteUpdateAsync(set => set.SetProperty(session => session.LastSeenAt, lastSeenAt), cancellationToken);
 
     public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
         db.Sessions.Where(session => session.Id == id).ExecuteDeleteAsync(cancellationToken);
@@ -48,8 +47,10 @@ internal sealed class SessionStore(AuthServerDbContext db) : ISessionStore
     public Task<int> DeleteForUserExceptAsync(Guid userId, Guid keptId, CancellationToken cancellationToken = default) =>
         db.Sessions.Where(session => session.UserId == userId && session.Id != keptId).ExecuteDeleteAsync(cancellationToken);
 
-    public Task DeleteExpiredForUserAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
-        db.Sessions.Where(session => session.UserId == userId && session.ExpiresAt <= now).ExecuteDeleteAsync(cancellationToken);
+    public Task DeleteExpiredForUserAsync(Guid userId, SessionCutoffs cutoffs, CancellationToken cancellationToken = default) =>
+        db.Sessions
+            .Where(session => session.UserId == userId && (session.LastSeenAt <= cutoffs.UsedAfter || session.CreatedAt <= cutoffs.OpenedAfter))
+            .ExecuteDeleteAsync(cancellationToken);
 }
 
 internal sealed class ActionTokenStore(AuthServerDbContext db) : IActionTokenStore

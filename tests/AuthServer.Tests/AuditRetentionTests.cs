@@ -151,6 +151,6 @@ public sealed class AuditRetentionTests
 
         public Task UpdateAsync(Tenant tenant, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task UpdateSettingsAsync(Tenant tenant, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task ChangeSettingsAsync(Guid id, Func<Tenant, bool> change, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }

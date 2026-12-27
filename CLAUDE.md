@@ -20,8 +20,9 @@ apps with recovery codes, sign-in's second step and a tenant's requirement (ADR-
 at once each counting toward lockout (ADR-0022), rate limits per IP address, typed email address and service client, with
 one answer for every refused sign-in (ADR-0023), the password policy: a length per tenant, a built-in list of common
 passwords, and a password blocked after 100 wrong ones in a row (ADR-0024, amended by ADR-0025), passkeys, as a
-whole sign-in or after a password (ADR-0026, amended by ADR-0027), a second factor required of one user (ADR-0028), and audit
-events kept for a year by default (ADR-0006). See `docs/vision.md`, section 8.
+whole sign-in or after a password (ADR-0026, amended by ADR-0027), a second factor required of one user (ADR-0028), audit
+events kept for a year by default (ADR-0006), and each tenant's session and token lifetimes, with a maximum from the sign-in for
+both (ADR-0029). See `docs/vision.md`, section 8.
 
 ## Read before working
 

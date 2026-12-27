@@ -138,7 +138,7 @@ public sealed partial class SessionTests(AuthServerFactory factory)
 
         await factory.UseAsync<AuthServerDbContext, int>(factory.Tenant, db => db.Sessions
             .Where(session => session.UserId == user.Id)
-            .ExecuteUpdateAsync(set => set.SetProperty(session => session.ExpiresAt, DateTimeOffset.UtcNow.AddSeconds(-1)), Cancellation));
+            .ExecuteUpdateAsync(set => set.SetProperty(session => session.LastSeenAt, DateTimeOffset.UtcNow.AddHours(-8).AddSeconds(-1)), Cancellation));
 
         await AssertSentToLoginAsync(browser);
     }

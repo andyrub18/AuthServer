@@ -38,14 +38,35 @@ internal sealed class TenantStore(AuthServerDbContext db) : ITenantStore
             .SetProperty(row => row.SignUp, tenant.SignUp)
             .SetProperty(row => row.Status, tenant.Status), cancellationToken);
 
-    public Task UpdateSettingsAsync(Tenant tenant, CancellationToken cancellationToken = default) =>
-        db.Tenants.Where(row => row.Id == tenant.Id).ExecuteUpdateAsync(set => set
-            .SetProperty(row => row.Languages, tenant.Languages)
-            .SetProperty(row => row.DefaultLanguage, tenant.DefaultLanguage)
-            .SetProperty(row => row.AccentColor, tenant.AccentColor)
-            .SetProperty(row => row.EmailSenderName, tenant.EmailSenderName)
-            .SetProperty(row => row.Mfa, tenant.Mfa)
-            .SetProperty(row => row.PasswordMinLength, tenant.PasswordMinLength), cancellationToken);
+    public Task ChangeSettingsAsync(Guid id, Func<Tenant, bool> change, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+
+        // Tried again whole when PostgreSQL refuses it for a conflict (ConflictRetryStrategy): each attempt reads the tenant again.
+        return db.Database.CreateExecutionStrategy().ExecuteAsync(async cancellation =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellation);
+
+            // Changes to the same tenant queue here, and each reads the tenant once it holds the row. The lock is the one an UPDATE
+            // takes: sign-ins, whose new rows only refer to the tenant, don't wait for it.
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM auth.tenants WHERE id = {id} FOR NO KEY UPDATE", cancellation);
+            var tenant = await FindAsync(id, cancellation) ?? throw new InvalidOperationException($"Tenant {id} no longer exists.");
+
+            if (change(tenant))
+            {
+                await db.Tenants.Where(row => row.Id == id).ExecuteUpdateAsync(set => set
+                    .SetProperty(row => row.Languages, tenant.Languages)
+                    .SetProperty(row => row.DefaultLanguage, tenant.DefaultLanguage)
+                    .SetProperty(row => row.AccentColor, tenant.AccentColor)
+                    .SetProperty(row => row.EmailSenderName, tenant.EmailSenderName)
+                    .SetProperty(row => row.Mfa, tenant.Mfa)
+                    .SetProperty(row => row.PasswordMinLength, tenant.PasswordMinLength)
+                    .SetProperty(row => row.Lifetimes, tenant.Lifetimes), cancellation);
+            }
+
+            await transaction.CommitAsync(cancellation);
+        }, cancellationToken);
+    }
 }
 
 internal sealed class TenantLogoStore(AuthServerDbContext db) : ITenantLogoStore

@@ -19,6 +19,10 @@ internal static class UserQueue
     public static Task QueueOnUserAsync(this AuthServerFactory factory, Guid userId, params Func<Task>[] steps) =>
         QueueAsync(factory, "SELECT 1 FROM auth.users WHERE id = @id FOR UPDATE", userId, steps, _ => Task.CompletedTask);
 
+    /// <summary>As <see cref="QueueOnUserAsync"/>, for changes to a tenant's settings: they wait for the tenant's row.</summary>
+    public static Task QueueOnTenantAsync(this AuthServerFactory factory, Guid tenantId, params Func<Task>[] steps) =>
+        QueueAsync(factory, "SELECT 1 FROM auth.tenants WHERE id = @id FOR NO KEY UPDATE", tenantId, steps, _ => Task.CompletedTask);
+
     /// <summary>
     /// Holds the user's sessions, starts <paramref name="step"/>, which ends them, and runs <paramref name="hangUp"/> once it waits
     /// for them: its caller goes away with the user already changed. The step must go on, and is waited for.
@@ -32,7 +36,7 @@ internal static class UserQueue
         });
 
     private static async Task QueueAsync(
-        AuthServerFactory factory, string holding, Guid userId, Func<Task>[] steps, Func<IReadOnlyList<Task>, Task> onceWaiting)
+        AuthServerFactory factory, string holding, Guid id, Func<Task>[] steps, Func<IReadOnlyList<Task>, Task> onceWaiting)
     {
         // A connection of the test's own: held through EF Core, the steps would run inside its execution strategy and never retry.
         await using var connection = new NpgsqlConnection(factory.SuperuserConnectionString);
@@ -40,7 +44,7 @@ internal static class UserQueue
         await using var transaction = await connection.BeginTransactionAsync(Cancellation);
         await using (var hold = new NpgsqlCommand(holding, connection, transaction))
         {
-            hold.Parameters.AddWithValue("id", userId);
+            hold.Parameters.AddWithValue("id", id);
             Assert.NotNull(await hold.ExecuteScalarAsync(Cancellation));
         }
 

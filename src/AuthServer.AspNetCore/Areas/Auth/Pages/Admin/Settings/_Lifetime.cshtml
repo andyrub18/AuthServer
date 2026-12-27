@@ -1,0 +1,10 @@
+@model AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Settings.IndexModel.LifetimeInput
+@using AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Settings
+@* A lifetime of the Tenant page (ADR-0029): a number and its unit, empty for the server's setting. *@
+<label asp-for="Count">@ViewData["Label"]</label>
+<div class="duration">
+    <input asp-for="Count" type="number" min="1" placeholder="@ViewData["Server"]" />
+    <select asp-for="Unit" asp-items="Html.GetEnumSelectList<IndexModel.LifetimeUnit>()" aria-label="@ViewData["Label"], unit"></select>
+</div>
+<span class="hint">At most @ViewData["Highest"]. The server's: @ViewData["Server"].</span>
+<span asp-validation-for="Count" class="field-error"></span>

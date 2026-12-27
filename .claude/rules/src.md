@@ -141,6 +141,17 @@ AuthServer can share a process, a DI container and a database with an app that h
   `SessionService.EndOthersAsync` ends every session but one, without rotating the stamp, for that case (ADR-0014). So every
   request also compares the cookie's stamp with the user's (`SessionService.ValidateAsync`, one read with the row): a copy of
   the kept session's cookie from before the change must not wait for the stamp check's interval. A mismatch ends the session.
+- **Lifetimes** ([ADR-0029](../../docs/adr/0029-session-and-token-lifetimes-per-tenant.md)): how long a session, an access token or a
+  refresh token lasts is `Lifetimes.InEffect(tenant, server)`'s to say, the tenant's own values and the server's (`LifetimeSettings`)
+  together. Never read `CurrentTenant.Lifetimes`, `LifetimeSettings` or `AuthServerOptions` alone, but to show or check them. A session's
+  end is computed, never stored: compare `last_seen_at` and `created_at` with `SessionService.CutoffsAt`, in queries too, so that a
+  change counts at once. The cookie's own expiry only outlasts the row (30 days, not sliding): never make it decide. The token endpoint
+  alone sets tokens' lifetimes, on the principal, through `TokenLifetimes.For`, which refuses a sign-in or a refresh token past the
+  limits of now: a new grant type goes through it, or for tokens without a user sets `lifetimes.AccessToken`. Both maximums count from
+  `auth_time`, so nothing but a sign-in may move it. A new lifetime needs bounds and a place in `Lifetimes.Validate`.
+- **A tenant's settings** are saved through `ITenantStore.ChangeSettingsAsync` alone, which holds the tenant's row while
+  `TenantSettingsService` checks the change against what is saved now. Read and saved apart, one of two changes at once would put back
+  what the other just changed, a limit made shorter among them, with no event to show it.
 - Emailed links work only while the user's security stamp is the one they were sent under, so a password or email change must go
   through a `UserManager` call that changes the stamp.
 - **Emailed links** ([ADR-0003](../../docs/adr/0003-stored-action-tokens.md)) are stored action tokens, issued by `ActionTokenService` and
