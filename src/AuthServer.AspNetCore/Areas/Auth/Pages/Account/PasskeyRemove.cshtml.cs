@@ -8,7 +8,8 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Account;
 
 /// <summary>
 /// Removing one of one's own passkeys (ADR-0026), once the password was asked again, with a code when the user has an authenticator
-/// app. Every other session ends, since the lost device may have one, and this browser stays signed in.
+/// app. Every other session ends, since the lost device may have one, and this browser stays signed in. Where the tenant requires a
+/// second factor, the only one a user has stays: the page says what to do first (ADR-0027).
 /// </summary>
 public sealed class PasskeyRemoveModel(
     AuthServerSignInManager signInManager,
@@ -33,6 +34,9 @@ public sealed class PasskeyRemoveModel(
     /// <summary>Whether the user has an authenticator app, so the page asks a code with the password (ADR-0021).</summary>
     public bool AsksCode { get; private set; }
 
+    /// <summary>The passkey can't be removed yet: the user has no other second factor, and the tenant requires one.</summary>
+    public bool IsOnlySecondFactor { get; private set; }
+
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken cancellationToken) =>
         await LoadAsync(id, cancellationToken) is { Result: { } refusal } ? refusal : Page();
 
@@ -44,6 +48,8 @@ public sealed class PasskeyRemoveModel(
             return refusal;
         if (ServerSessions.SessionId(User) is not { } sessionId)
             return Challenge(AuthServerDefaults.AuthenticationScheme);
+        if (IsOnlySecondFactor)
+            return Page();
 
         if (string.IsNullOrEmpty(Password))
             return AskPassword(Resources.PageTexts.Common_PasswordMissing);
@@ -54,9 +60,17 @@ public sealed class PasskeyRemoveModel(
         if (!check.Succeeded)
             return AskPassword(check.Message);
 
-        // Removed elsewhere, or the user changed, since the password was checked: this session has ended.
-        if (!await passkeys.RemoveAsync(user!, id, sessionId))
-            return Challenge(AuthServerDefaults.AuthenticationScheme);
+        switch (await passkeys.RemoveAsync(user!, id, sessionId))
+        {
+            case PasskeyRemoval.Removed:
+                break;
+            case PasskeyRemoval.OnlySecondFactor:
+                IsOnlySecondFactor = true;
+                return Page();
+            // Removed elsewhere, or the user changed, since the password was checked: this session has ended.
+            default:
+                return Challenge(AuthServerDefaults.AuthenticationScheme);
+        }
 
         // The stamp changed: this browser's cookie is issued again with it, in the same session.
         await signInManager.RefreshSignInAsync(user!);
@@ -78,6 +92,7 @@ public sealed class PasskeyRemoveModel(
         Name = found.Name;
         Email = user.Email;
         AsksCode = user.TwoFactorEnabled;
+        IsOnlySecondFactor = await passkeys.IsOnlySecondFactorAsync(user, cancellationToken);
         return (user, null);
     }
 

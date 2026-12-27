@@ -555,6 +555,9 @@
   <data name="PasskeyRemove_Hint" xml:space="preserve">
     <value>Tous les autres navigateurs, et les applications qui restent connectées pour vous, seront déconnectés. Celui-ci reste connecté. Votre appareil ou votre gestionnaire de mots de passe garde encore la clé d'accès : supprimez-la aussi à cet endroit.</value>
   </data>
+  <data name="PasskeyRemove_OnlySecondFactor" xml:space="preserve">
+    <value>La connexion en deux étapes est obligatoire ici, et cette clé d'accès est votre seule deuxième étape. Ajoutez d'abord une autre clé d'accès ou configurez une application d'authentification, puis retirez celle-ci.</value>
+  </data>
   <data name="PasskeyRemove_Submit" xml:space="preserve">
     <value>Retirer la clé d'accès</value>
   </data>

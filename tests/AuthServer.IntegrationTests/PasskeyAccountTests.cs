@@ -372,6 +372,99 @@ public sealed class PasskeyAccountTests(AuthServerFactory factory)
     }
 
     [Fact]
+    public async Task Where_a_second_factor_is_required_the_only_one_a_user_has_stays()
+    {
+        var tenant = await factory.CreateTenantAsync();
+        var user = await factory.CreateUserAsync(tenant);
+        var passkey = await factory.AddPasskeyAsync(tenant, user.Id);
+        var only = Assert.Single(await factory.PasskeysOfAsync(tenant, user.Id));
+        await factory.RequireMfaAsync(tenant, required: true);
+        using var browser = factory.CreateBrowser();
+        await browser.UsePasskeyAsync(tenant, passkey);
+        var remove = tenant.Url($"Auth/Account/PasskeyRemove/{only.Id}");
+
+        // The page says why and what to do, and asks for no password. The form posted by hand gets the same answer.
+        var opened = await browser.Http.GetStringAsync(remove, Cancellation);
+        var posted = await ReadAsync(await browser.PostWithTokenFromAsync(
+            tenant.Url("Auth/Account/PasskeyAdd"), remove, ("Password", TestData.Password)));
+
+        Assert.All(new[] { opened, posted }, page =>
+        {
+            Assert.Contains("this passkey is your only second step", page);
+            Assert.Contains($"href=\"{tenant.Url("Auth/Account/PasskeyAdd")}\"", page);
+            Assert.Contains($"href=\"{tenant.Url("Auth/Account/TwoStepSetup")}\"", page);
+            Assert.DoesNotContain("name=\"Password\"", page);
+        });
+        Assert.Single(await factory.PasskeysOfAsync(tenant, user.Id));
+        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync(tenant.Url("Auth"))).StatusCode);
+        // Whoever knows the password alone is still asked for the passkey.
+        using var thief = factory.CreateBrowser();
+        await thief.TypePasswordAsync(tenant, user.Email!);
+        Assert.Equal(tenant.Url("Auth/Account/LoginCode"),
+            Oidc.PathOf((await thief.GetAsync(tenant.Url("Auth/Account/LoginSetup"))).Headers.Location!));
+    }
+
+    /// <summary>What lets a user remove a passkey after all.</summary>
+    public enum WayOut
+    {
+        AnotherPasskey,
+        AnApp,
+        NoRequirement,
+    }
+
+    [Theory]
+    [InlineData(WayOut.AnotherPasskey)]
+    [InlineData(WayOut.AnApp)]
+    [InlineData(WayOut.NoRequirement)]
+    public async Task A_passkey_goes_once_it_isn_t_the_only_second_factor_required(WayOut way)
+    {
+        var tenant = await factory.CreateTenantAsync();
+        var user = await factory.CreateUserAsync(tenant);
+        var passkey = await factory.AddPasskeyAsync(tenant, user.Id, "Old phone");
+        var old = Assert.Single(await factory.PasskeysOfAsync(tenant, user.Id));
+        (string, string)[] typed = [("Password", TestData.Password)];
+        switch (way)
+        {
+            case WayOut.AnotherPasskey:
+                passkey = await factory.AddPasskeyAsync(tenant, user.Id, "New phone");
+                break;
+            case WayOut.AnApp:
+                typed = [.. typed, ("Code", (await factory.SetUpAuthenticatorAsync(tenant, user.Id)).RecoveryCodes[0])];
+                break;
+        }
+
+        if (way is not WayOut.NoRequirement)
+            await factory.RequireMfaAsync(tenant, required: true);
+        using var browser = factory.CreateBrowser();
+        await browser.UsePasskeyAsync(tenant, passkey);
+
+        var response = await browser.SubmitFormAsync(tenant.Url($"Auth/Account/PasskeyRemove/{old.Id}"), typed);
+
+        Assert.Equal($"{tenant.Url("Auth/Account/Passkeys")}?done=removed", Oidc.PathOf(response.Headers.Location!));
+        Assert.DoesNotContain(await factory.PasskeysOfAsync(tenant, user.Id), one => one.Id == old.Id);
+    }
+
+    [Fact]
+    public async Task Of_two_passkeys_removed_at_once_one_stays_where_a_second_factor_is_required()
+    {
+        var tenant = await factory.CreateTenantRequiringMfaAsync();
+        var user = await factory.CreateUserAsync(tenant);
+        await factory.AddPasskeyAsync(tenant, user.Id);
+        await factory.AddPasskeyAsync(tenant, user.Id);
+
+        Task<PasskeyRemoval> RemoveAsync(Guid id) => factory.UseAsync<IServiceProvider, PasskeyRemoval>(tenant, async services =>
+            await services.GetRequiredService<PasskeyService>().RemoveAsync(
+                (await services.GetRequiredService<UserManager<User>>().FindByIdAsync(user.Id.ToString()))!, id, keptSessionId: Guid.NewGuid()));
+        var removals = await Task.WhenAll((await factory.PasskeysOfAsync(tenant, user.Id)).Select(one => RemoveAsync(one.Id)));
+
+        Assert.Single(removals, PasskeyRemoval.Removed);
+        // The service refuses the last one itself, whatever a page checked before.
+        var last = Assert.Single(await factory.PasskeysOfAsync(tenant, user.Id));
+        Assert.Equal(PasskeyRemoval.OnlySecondFactor, await RemoveAsync(last.Id));
+        Assert.Single(await factory.PasskeysOfAsync(tenant, user.Id));
+    }
+
+    [Fact]
     public async Task Another_user_s_passkey_can_t_be_seen_or_removed()
     {
         var owner = await factory.CreateUserAsync(factory.Tenant);
