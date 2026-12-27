@@ -72,6 +72,9 @@ AuthServer can share a process, a DI container and a database with an app that h
 ## Accounts and pages
 
 - Razor Pages in `Areas/Auth/Pages`, with the shared layout and `wwwroot/css/authserver.css`. No JavaScript framework, no inline script.
+  The one script is the static `wwwroot/js/passkeys.js` (ADR-0026), on the pages that ask for a passkey: it reads `data-` attributes, its
+  texts included, makes no request of its own, and posts through a form with the antiforgery token. A page works without it. Nothing
+  runs it in CI: check a change to it in a real browser, with a virtual authenticator.
 - Every POST page keeps antiforgery (the Razor Pages default). Never `[IgnoreAntiforgeryToken]`.
 - No account enumeration: an unknown email, a wrong password, a locked or unconfirmed account get the same answer, and
   "forgot password" always answers as if the account exists. At sign-in the answer comes after one password hash, whatever the account
@@ -169,7 +172,7 @@ AuthServer can share a process, a DI container and a database with an app that h
   sliding, never persistent, under the tenant's path), which only `Account/LoginCode` and `Account/LoginSetup` read, through
   `GetTwoFactorUserAsync` (tenant, stamp and `CanSignInAsync` checked). Never Identity's two-factor or remember-me schemes, and
   never a remembered browser: every Identity method that touches them is overridden, and Identity's passkey methods and
-  `bypassTwoFactor` throw until passkeys get their ADR. A code is checked by
+  `bypassTwoFactor` throw (see "Passkeys" below). A code is checked by
   `AuthenticatorService.CheckAsync`, with Identity's `AuthenticatorTokenProvider` registered as `AuthServer.Authenticator`
   (never Identity's default name): a code accepted once (5 minutes), wrong codes of both kinds counted toward lockout, 100
   wrong authenticator codes in a row blocking them until a recovery code is used. Every check and change of a user's second
@@ -184,6 +187,17 @@ AuthServer can share a process, a DI container and a database with an app that h
   the ID token only). A tenant's `mfa` requirement is enforced at sign-in, in the session cookie's validation (a session whose
   `amr` lacks `mfa` ends, cause `mfa_required`) and at the token endpoint (`invalid_grant`): keep all three. A new way to open
   a session goes through `SignInOrTwoFactorAsync` too.
+- **Passkeys** ([ADR-0026](../../docs/adr/0026-passkeys.md)): a passkey is a whole sign-in with two factors (`pop`, `mfa`), or the second
+  step after a password. Both go through `AuthServerSignInManager`'s own passkey methods, never Identity's, which keep the challenge in
+  a host app's cookie. `PasskeyCeremonies` makes the options and has Identity's `PasskeyHandler` check the answers, with options of
+  its own (verification required, the domain from `PasskeyDomain`, never the request's `Host`). Never register `IPasskeyHandler<User>`
+  or configure `IdentityPasskeyOptions`: they're the host app's. The handler's exception messages can quote what the browser sent:
+  log the type only. The challenge travels in a protected hidden field whose purpose names the tenant and its use. When adding, it also
+  holds the user's security stamp, inside and never in the purpose, which Data Protection logs at Trace: the password asked before
+  is worth nothing once the stamp changed. An answer works once: `PasskeyService.UseAsync` decides that while holding the user's row. A refused passkey never counts toward lockout or the
+  100 wrong passwords, only toward the IP address's limit, and every refusal gets one answer. A user with a passkey has a second
+  factor: never offer them `LoginSetup` after a password, or a thief of the password sets up an authenticator of their own.
+  Passkeys live in `user_passkeys` through `IPasskeyStore`; events and URLs carry the row's id, never the credential id or the name.
 - A disabled user (`DisabledAt`) is refused in `AuthServerSignInManager.CanSignInAsync`, so every sign-in and refresh path refuses them.
   Disabling goes through `UserAdminService.DisableAsync`.
 - **Console pages** (`Admin/`) call the same Core services as the admin API, without its limits on administrators and admin
@@ -192,16 +206,17 @@ AuthServer can share a process, a DI container and a database with an app that h
   Erasing, deleting and replacing a secret go through a confirmation page. An administrator can't disable or erase themselves,
   or change their own email address: each would lock them out.
 - [ADR-0011](../../docs/adr/0011-administrator-takeover-safeguards.md): changing another administrator's address, sending them a
-  link, disabling or erasing them, or removing their authenticator app (ADR-0021), asks for one's own password, each time,
-  and a code when one has an authenticator, through `AdministratorPassword.RefusalAsync`
+  link, disabling or erasing them, or removing their authenticator app and passkeys (ADR-0021, ADR-0026), asks for one's own
+  password, each time, and a code when one has an authenticator, through `AdministratorPassword.RefusalAsync`
   (Identity's `CheckPasswordSignInAsync` with lockout counted; a refusal records `user.reauthentication_failed`). So does
   inviting an administrator ([ADR-0012](../../docs/adr/0012-password-to-invite-an-administrator.md)). A new console action that
   can make an administrator, or take over or lock out another one, asks too. The password binds from the form only
-  (`[BindProperty, FromForm]`). Never keep, log or send back the password.
+  (`[BindProperty, FromForm]`), as every form's secrets do: never as a page handler's parameters, which Razor Pages logs at Trace
+  (`TraceLoggingTests`). Never keep, log or send back the password.
 - `UserAdminService.UpdateAsync` and an email change link (`ActionTokenService`) tell a verified old address when the address
-  changes (`EmailChangedNotice.SendAsync`: no new address, no link), best effort: a send failure is logged by user id and type
-  only, since mail servers quote addresses in their errors. Once the change is saved, ending the sessions, the notice and the
-  event take no cancellation token: a caller that hangs up must not skip them.
+  changes (`AccountNotice.SendAsync`: no new address, no link), and `PasskeyService` a confirmed address when a passkey is added,
+  best effort: a send failure is logged by user id and type only, since mail servers quote addresses in their errors. Once the
+  change is saved, ending the sessions, the notice and the event take no cancellation token: a caller that hangs up must not skip them.
 
 ## Languages, texts and branding
 

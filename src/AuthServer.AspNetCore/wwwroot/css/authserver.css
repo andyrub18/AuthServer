@@ -17,6 +17,9 @@
 
 * { box-sizing: border-box; }
 
+/* Whatever display a class gives: what a page hides stays hidden, such as the passkey form until its script shows it (ADR-0026). */
+[hidden] { display: none !important; }
+
 body { margin: 0; line-height: 1.5; }
 
 a { color: var(--accent); }
@@ -141,6 +144,10 @@ code.key { font-size: 1.1rem; letter-spacing: 0.05em; word-break: break-word; }
 ul.codes { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(2, max-content); gap: 0.4rem 2rem; }
 ul.codes code { font-size: 1.05rem; }
 ol.steps { padding-left: 1.2rem; }
+
+/* The passkey button below a page's own form (ADR-0026). */
+form.passkey { border-top: 1px solid var(--border); margin-top: 1.25rem; }
+form.passkey button { width: 100%; }
 
 ul.links { list-style: none; padding: 0; display: grid; gap: 0.75rem; }
 

@@ -19,6 +19,7 @@ internal sealed record CreateUserRequest(string Email, string? FirstName = null,
 internal sealed record UserLookupRequest(string Email);
 
 /// <summary>A user as the admin API shows them. AuthServer's own administrator flag isn't part of it: it never leaves the server.</summary>
+/// <param name="MfaEnabled">The user has an authenticator app (ADR-0021). A passkey doesn't count here (ADR-0026).</param>
 internal sealed record UserResponse(
     Guid Id,
     string Email,
@@ -29,9 +30,12 @@ internal sealed record UserResponse(
     UserStatus Status,
     DateTimeOffset CreatedAt,
     DateTimeOffset? DisabledAt,
-    bool MfaEnabled)
+    bool MfaEnabled,
+    int PasskeyCount)
 {
-    public static UserResponse From(User user) => new(
+    /// <param name="user">The user.</param>
+    /// <param name="passkeyCount">How many passkeys they have (ADR-0026): <see cref="PasskeyService.CountAsync(User, CancellationToken)"/>.</param>
+    public static UserResponse From(User user, int passkeyCount) => new(
         user.Id,
         user.Email ?? string.Empty,
         user.EmailConfirmed,
@@ -41,7 +45,8 @@ internal sealed record UserResponse(
         user.Status,
         user.CreatedAt,
         user.DisabledAt,
-        user.TwoFactorEnabled);
+        user.TwoFactorEnabled,
+        passkeyCount);
 }
 
 internal sealed record SessionResponse(

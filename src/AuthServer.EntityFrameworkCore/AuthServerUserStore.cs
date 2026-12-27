@@ -19,6 +19,7 @@ namespace AuthServer.EntityFrameworkCore;
 /// tokens (<see cref="AuthenticatorService.LoginProvider"/>) are protected with Data Protection under a purpose that names the
 /// tenant and the user, as the tenants' signing keys are (ADR-0001), and recovery codes are hashed with Identity's password hasher,
 /// so they still work if the key ring is lost.
+/// Identity's passkey methods work on AuthServer's own <see cref="Passkey"/> (ADR-0026): its entity isn't in the model.
 /// </remarks>
 internal sealed partial class AuthServerUserStore(
     AuthServerDbContext context,
@@ -62,10 +63,10 @@ internal sealed partial class AuthServerUserStore(
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } unique
             && DuplicateCode(unique.ConstraintName) is { } code)
         {
-            // Another request took the address after the checks. Not saved: back to the stored values, or the scope's next save would
-            // try again.
+            // Another request took the address, or added the passkey, after the checks. Not saved: back to the stored values, or the
+            // scope's next save would try again.
             Revert(user);
-            return IdentityResult.Failed(new IdentityError { Code = code, Description = "The user already exists." });
+            return IdentityResult.Failed(new IdentityError { Code = code, Description = "It already exists." });
         }
     }
 
@@ -145,6 +146,74 @@ internal sealed partial class AuthServerUserStore(
         [.. ((await base.GetTokenAsync(user, AuthenticatorService.IdentityLoginProvider, AuthenticatorService.RecoveryCodesTokenName,
             cancellationToken)) ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries)];
 
+    /// <summary>Adds the user's passkey, or saves what changed in it. The caller's save writes it.</summary>
+    public override async Task AddOrUpdatePasskeyAsync(User user, UserPasskeyInfo passkey, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentNullException.ThrowIfNull(passkey);
+
+        var row = await RowAsync(user, passkey.CredentialId, cancellationToken);
+        if (row is null)
+        {
+            row = new Passkey
+            {
+                UserId = user.Id,
+                CredentialId = passkey.CredentialId,
+                PublicKey = passkey.PublicKey,
+                BackupEligible = passkey.IsBackupEligible,
+                Transports = [.. passkey.Transports ?? []],
+                AttestationObject = passkey.AttestationObject,
+                CreatedAt = passkey.CreatedAt,
+            };
+            Context.Passkeys.Add(row);
+        }
+
+        row.Name = passkey.Name ?? string.Empty;
+        row.SignCount = passkey.SignCount;
+        row.BackedUp = passkey.IsBackedUp;
+    }
+
+    public override async Task<IList<UserPasskeyInfo>> GetPasskeysAsync(User user, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        var rows = await Context.Passkeys.AsNoTracking().Where(passkey => passkey.UserId == user.Id).ToListAsync(cancellationToken);
+        return [.. rows.Select(ToInfo)];
+    }
+
+    public override async Task<User?> FindByPasskeyIdAsync(byte[] credentialId, CancellationToken cancellationToken) =>
+        await Context.Passkeys.Where(passkey => passkey.CredentialId == credentialId).Select(passkey => (Guid?)passkey.UserId)
+            .SingleOrDefaultAsync(cancellationToken) is { } userId
+            ? await FindUserAsync(userId, cancellationToken)
+            : null;
+
+    public override async Task<UserPasskeyInfo?> FindPasskeyAsync(User user, byte[] credentialId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        return await Context.Passkeys.AsNoTracking()
+            .SingleOrDefaultAsync(passkey => passkey.UserId == user.Id && passkey.CredentialId == credentialId, cancellationToken) is { } row
+            ? ToInfo(row)
+            : null;
+    }
+
+    public override async Task RemovePasskeyAsync(User user, byte[] credentialId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        if (await RowAsync(user, credentialId, cancellationToken) is { } row)
+            Context.Passkeys.Remove(row);
+    }
+
+    private Task<Passkey?> RowAsync(User user, byte[] credentialId, CancellationToken cancellationToken) =>
+        Context.Passkeys.SingleOrDefaultAsync(passkey => passkey.UserId == user.Id && passkey.CredentialId == credentialId, cancellationToken);
+
+    // Only passkeys that the person unlocked are stored (userVerification: required). The browser's own words when it was made aren't
+    // kept: they'd only serve to check an attestation again, and none is asked.
+    private static UserPasskeyInfo ToInfo(Passkey row) => new(
+        row.CredentialId, row.PublicKey, row.CreatedAt, checked((uint)row.SignCount), [.. row.Transports], isUserVerified: true,
+        row.BackupEligible, row.BackedUp, row.AttestationObject, clientDataJson: [])
+    {
+        Name = row.Name,
+    };
+
     // A value copied to another user's row, or another tenant's, can't be read there.
     private IDataProtector KeyProtector(User user) =>
         dataProtection.CreateProtector("AuthServer.Authenticator.Key", user.TenantId.ToString(), user.Id.ToString());
@@ -152,7 +221,7 @@ internal sealed partial class AuthServerUserStore(
     private IDataProtector TokenProtector(User user, string name) =>
         dataProtection.CreateProtector("AuthServer.UserToken", user.TenantId.ToString(), user.Id.ToString(), name);
 
-    // The user back to the values it was loaded with, and its tokens' unsaved changes undone.
+    // The user back to the values it was loaded with, and its tokens' unsaved changes undone, with a passkey that wasn't stored.
     private void Revert(User user)
     {
         var entry = Context.Entry(user);
@@ -171,12 +240,17 @@ internal sealed partial class AuthServerUserStore(
                 token.State = EntityState.Unchanged;
             }
         }
+
+        foreach (var passkey in Context.ChangeTracker.Entries<Passkey>()
+            .Where(passkey => passkey.Entity.UserId == user.Id && passkey.State == EntityState.Added).ToList())
+            passkey.State = EntityState.Detached;
     }
 
     private static string? DuplicateCode(string? constraintName) => constraintName switch
     {
         "ix_users_tenant_id_normalized_email" => nameof(IdentityErrorDescriber.DuplicateEmail),
         "ix_users_tenant_id_normalized_user_name" => nameof(IdentityErrorDescriber.DuplicateUserName),
+        "ix_user_passkeys_tenant_id_credential_id" => PasskeyService.DuplicateErrorCode,
         _ => null,
     };
 

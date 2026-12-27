@@ -301,8 +301,8 @@ public sealed partial class UserAdminService(
                 // Even when ending the sessions fails (a database fault): the address changed, and the stamp with it, so the old
                 // address hears of it. The failure then reaches the caller without the event, since the context may still hold
                 // the failed write. Never throws.
-                data["notice"] = await EmailChangedNotice.SendAsync(emailSender, emailComposer, logger, user, before.Email, before.EmailConfirmed,
-                    timeProvider.GetUtcNow());
+                data["notice"] = await AccountNotice.SendAsync(
+                    emailSender, emailComposer, logger, EmailMessages.EmailChanged, user, before.Email, before.EmailConfirmed, timeProvider.GetUtcNow());
             }
         }
 

@@ -7,7 +7,7 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 namespace AuthServer.AspNetCore.Protocol;
 
 /// <summary>
-/// How a sign-in proved who the user is: the OpenID Connect <c>amr</c> claim, with RFC 8176's values (ADR-0002, ADR-0021). The
+/// How a sign-in proved who the user is: the OpenID Connect <c>amr</c> claim, with registered values, mostly RFC 8176's (ADR-0002, ADR-0021). The
 /// session cookie holds one claim per method; tokens hold one JSON array, as OpenID Connect writes it.
 /// </summary>
 internal static class AuthenticationMethods
@@ -16,11 +16,23 @@ internal static class AuthenticationMethods
     public const string OneTimePassword = "otp";
     public const string MultipleFactors = "mfa";
 
+    /// <summary>
+    /// A passkey (ADR-0026): proof of possession of a key, without saying whether it's in hardware, which AuthServer doesn't know.
+    /// Registered by the OpenID Connect EAP ACR Values specification.
+    /// </summary>
+    public const string ProofOfPossession = "pop";
+
     /// <summary>A password and a code from the authenticator app.</summary>
     public static IReadOnlyList<string> PasswordAndCode { get; } = [Password, OneTimePassword, MultipleFactors];
 
     /// <summary>A password and a recovery code: RFC 8176 has no value for the code.</summary>
     public static IReadOnlyList<string> PasswordAndRecoveryCode { get; } = [Password, MultipleFactors];
+
+    /// <summary>A passkey alone: the key, and what unlocked it.</summary>
+    public static IReadOnlyList<string> Passkey { get; } = [ProofOfPossession, MultipleFactors];
+
+    /// <summary>A password, then a passkey as the second step.</summary>
+    public static IReadOnlyList<string> PasswordAndPasskey { get; } = [Password, ProofOfPossession, MultipleFactors];
 
     /// <summary>The methods a principal carries, whether as one claim each or as one JSON array.</summary>
     public static IReadOnlyList<string> Of(ClaimsPrincipal? principal)

@@ -108,4 +108,12 @@ Le lien est valable pendant {{expires}}. Si ce n'était pas vous, ignorez cet e-
   <data name="duration_days_other" xml:space="preserve">
     <value>{0} jours</value>
   </data>
+  <data name="passkey_added_subject" xml:space="preserve">
+    <value>Une clé d'accès a été ajoutée à votre compte</value>
+  </data>
+  <data name="passkey_added_body" xml:space="preserve">
+    <value>Une clé d'accès a été ajoutée à votre compte chez {{tenant}} le {{changed_at}}. La personne qui l'a peut se connecter à ce compte sans le mot de passe.
+
+Si vous ne l'avez pas ajoutée, connectez-vous, retirez-la dans « Clés d'accès » sur la page de votre compte, puis changez votre mot de passe. Si vous ne pouvez pas vous connecter, contactez la personne qui gère votre compte chez {{tenant}}.</value>
+  </data>
 </root>

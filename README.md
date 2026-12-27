@@ -10,14 +10,15 @@ and logout, plus admin pages for clients, API scopes and users. Users reset a fo
 their own password and email address. Sessions live on the server: users see theirs and can sign out everywhere, and
 administrators can end a user's sessions. Products' back ends manage their users, clients and API scopes through an admin API,
 as service clients, and the operators' service clients manage tenants.
-Users can add an authenticator app, with recovery codes, and a tenant can require one. New passwords are checked against a list of
-common ones, and each tenant sets their shortest length. Failed sign-ins are limited per account and per IP address.
+Users can sign in with a passkey, or add an authenticator app, with recovery codes, and a tenant can require a second factor.
+New passwords are checked against a list of common ones, and each tenant sets their shortest length. Failed sign-ins are limited
+per account and per IP address.
 Each tenant keeps an append-only record of sign-ins, failures and changes, which its administrators read.
 Pages and emails speak English, French and Haitian Creole, in each tenant's look, and tenants may write their own emails.
 One server hosts many tenants, each a separate identity provider with its own issuer, users, clients and signing key.
 It runs from a container image, and a seed file can create tenants, clients and users at startup, as test and development
 environments need.
-Passkeys and external identity providers are next.
+External identity providers are next.
 
 ## Layout
 
@@ -349,8 +350,8 @@ Users can add an authenticator app to their account, and a tenant can require on
 - **Setting up:** on the account page, **Two-step sign-in**. Any authenticator app that scans a QR code works (TOTP: 6 digits,
   every 30 seconds). The page also shows the key as text. Setting up asks for the password and a code from the app. The user then
   gets ten recovery codes, shown once, and their other sessions end.
-- **Signing in:** after the right password, a code from the app, or a recovery code. No session opens before it. The step between
-  lasts 5 minutes, and no browser is remembered: every sign-in asks.
+- **Signing in:** after the right password, a code from the app, a recovery code, or a [passkey](#passkeys). No session opens
+  before it. The step between lasts 5 minutes, and no browser is remembered: every sign-in asks.
 - **Codes:** a code from the app works once. Wrong codes count toward lockout, as wrong passwords do (5 attempts, then 5
   minutes), and those sent at once each count, for both. After 100 wrong codes from the app in a row, only a recovery code works, until a recovery code is used or an
   administrator removes the authenticator. Each recovery code works once; case, spaces and the hyphen don't matter. Getting new
@@ -359,20 +360,58 @@ Users can add an authenticator app to their account, and a tenant can require on
   replacing or removing the authenticator, and an administrator's actions on another administrator in the console ask for a
   code with the password.
 - **A tenant's requirement:** `mfa`, `optional` (the default) or `required`, on the console's **Tenant** page or with
-  `PATCH /tenant`. While it's `required`, users without an authenticator set one up at their next sign-in, sessions opened without
-  a code end at their next request, the refresh tokens of those sign-ins get `invalid_grant`, and `prompt=none` gets
-  `login_required`. Users can replace their authenticator, not remove it. Back to `optional` ends nothing.
+  `PATCH /tenant`. While it's `required`, users with neither an authenticator nor a passkey set up an authenticator at their next
+  sign-in, sessions opened with a password alone end at their next request, the refresh tokens of those sign-ins get
+  `invalid_grant`, and `prompt=none` gets `login_required`. Users can replace their authenticator, not remove it. Back to
+  `optional` ends nothing.
 - **A lost phone and lost recovery codes:** an administrator removes the authenticator, on the console's user page or with
-  `POST /users/{id}/mfa/reset`. That ends the user's sessions and revokes their tokens. They then sign in with their password,
-  and set up a new one if the tenant requires it.
-- **What apps see:** the ID token's `amr`, always a JSON array: `["pwd"]` for a password alone, `["pwd", "otp", "mfa"]` for a code
-  from the app, `["pwd", "mfa"]` for a recovery code. Refreshed ID tokens keep the sign-in's. Access tokens and userinfo don't
-  carry it. `acr` and `acr_values` aren't supported.
+  `POST /users/{id}/mfa/reset`. That removes the user's passkeys too, ends their sessions and revokes their tokens. They then sign
+  in with their password, and set up a new authenticator if the tenant requires a second factor.
+- **What apps see:** the ID token's `amr`, always a JSON array. Refreshed ID tokens keep the sign-in's. Access tokens and userinfo
+  don't carry it. `acr` and `acr_values` aren't supported.
+
+  | Sign-in | `amr` |
+  | --- | --- |
+  | A password alone | `["pwd"]` |
+  | A password, then a code from the app | `["pwd", "otp", "mfa"]` |
+  | A password, then a recovery code | `["pwd", "mfa"]` |
+  | A passkey | `["pop", "mfa"]` |
+  | A password, then a passkey | `["pwd", "pop", "mfa"]` |
+
 - **At rest:** the key is encrypted with ASP.NET Core Data Protection, for its user and tenant. Recovery codes are hashed, like
   passwords. Losing the Data Protection key ring loses every authenticator: recovery codes still work, and administrators can
   remove authenticators.
 
 The QR code is drawn on the server with [Net.Codecrete.QrCodeGenerator](https://github.com/manuelbl/QrCodeGenerator) (MIT).
+
+## Passkeys
+
+Users can sign in with a passkey instead of a password ([ADR-0026](docs/adr/0026-passkeys.md)). A phone, a computer, a password
+manager or a security key keeps it, and the person unlocks it with a fingerprint, a face or a PIN. A fake sign-in page can't use it:
+a browser only offers a passkey on the domain it was made for.
+
+- **Adding one:** on the account page, **Passkeys**. It asks for the password, and for a code when the user has an authenticator,
+  then for a name. An email tells the user. A user can have 20. The page lists them, with when each was added and last used, and
+  removes them. Removing one asks for the password again and ends the user's other sessions.
+- **Signing in:** the sign-in page's **Sign in with a passkey**, or the browser's suggestion in the email field. It's a complete
+  sign-in, with two factors: no code follows, also where the tenant requires a second factor.
+- **After a password:** where a code is asked, a passkey works instead. In a tenant that requires a second factor, a user with a
+  passkey and no authenticator is asked for the passkey. Where the tenant doesn't, the password alone still works for them.
+- **The password stays:** every user keeps one, and a new password keeps the passkeys. The page shown after an emailed link sets a
+  password says so when the user has any, since someone else could have added one.
+- **Lockout:** a refused passkey never counts toward it, and a passkey still works while the account is locked out or its password
+  is blocked. Refusals do count toward `RateLimits:FailedSignInsPerIp`. Disabling a user stops their passkeys too.
+- **Losing them:** the password still works. In a tenant that requires a second factor, a user without an authenticator then needs
+  an administrator's reset (see "Two-step sign-in").
+- **Browsers:** Chrome or Edge 129, Firefox 119, Safari 18.4, or later. In an older one, or without JavaScript, the sign-in page
+  hides the button and works as before. The pages' one script is a static file, `js/passkeys.js`, which a
+  `script-src 'self'` policy allows.
+
+**The domain is a lasting choice.** Passkeys belong to the host of `AuthServer:PublicOrigin`, and changing that host loses every
+passkey. For a server that may move to another host, set `AuthServer:Passkeys:Domain` to a parent domain before users add any:
+`example.com` lets a server move from `id.example.com` to `login.example.com`. All tenants share the domain, so a browser may offer
+a passkey from another tenant, which the server refuses; each passkey's label names its tenant. A server reached through an IP
+address has no passkeys.
 
 ## Languages, branding and email templates
 
@@ -409,21 +448,22 @@ native speaker reviews them. The console stays in English.
   | `email_change` | The link sent to a new address | the same |
   | `password_reset` | An administrator's link to set a new password | `{{tenant}}`, `{{first_name}}`, `{{last_name}}`, `{{link}}`, `{{expires}}` |
   | `email_changed` | The notice to an old address | `{{tenant}}`, `{{changed_at}}` |
+  | `passkey_added` | The notice that a passkey was added to the account | the same |
 
   A user's names go only into `password_reset`, the link an administrator sends, and only to an address the user has confirmed
   ([ADR-0017](docs/adr/0017-names-only-to-proven-addresses.md),
   [ADR-0018](docs/adr/0018-names-only-in-administrators-password-links.md)).
   Whoever chose the names may not own the address: someone who signs up with another person's address, or a product's user who
-  invites a stranger. Anyone can ask for "Forgot your password?", and the notice of an address change warns against whoever
-  made it, so neither greets by name. A template saved before these rules that holds names where they're no longer offered
+  invites a stranger. Anyone can ask for "Forgot your password?", and the two notices warn against whoever made the change, so
+  none of them greets by name. A template saved before these rules that holds names where they're no longer offered
   sends them empty, and the console's editor lists its problems. The names `password_reset` carries may still not be the
   owner's: names an administrator or a back end set, or names chosen by whoever registered the address before its owner
   confirmed it. A tenant with open sign-up may prefer not to use names. A product shouldn't let one of its users set another
   user's names. Nor should it send `set_password` itself for a "forgot password" request it can't tie to the account's owner:
   send users to AuthServer's "Forgot your password?" page instead.
 
-  A body holds `{{link}}` exactly once (none in `email_changed`). A subject is one line without `{{link}}`, of at most 200
-  characters; a body has at most 5,000. Neither holds a NUL character. Any other `{{…}}` is refused. Values are put in once: a name that contains
+  A body holds `{{link}}` exactly once (none in `email_changed` and `passkey_added`). A subject is one line without `{{link}}`,
+  of at most 200 characters; a body has at most 5,000. Neither holds a NUL character. Any other `{{…}}` is refused. Values are put in once: a name that contains
   `{{link}}` stays text. `{{expires}}` is a duration in words, and `{{changed_at}}` a time such as `2026-01-15 09:30 UTC`.
 
 ## Manage users, clients and tenants from your back end (admin API)
@@ -461,7 +501,7 @@ A product's back end manages the tenant's users, clients and API scopes through 
 | `PATCH /users/{id}` | Changes `firstName`, `lastName`, `language` or `email` (JSON merge patch: `null` clears a name or the language). Answers the user | manage |
 | `DELETE /users/{id}` | Erases the user. Answers 204 | manage |
 | `POST /users/{id}/disable`, `/enable` | Disabling refuses sign-in, ends sessions, revokes tokens and voids links. Enabling restores sign-in only | manage |
-| `POST /users/{id}/mfa/reset` | Removes the user's authenticator app and recovery codes, which ends their sessions and revokes their tokens. 204, also when they had none | manage |
+| `POST /users/{id}/mfa/reset` | Removes the user's authenticator app, recovery codes and passkeys, which ends their sessions and revokes their tokens. 204, also when they had none | manage |
 | `GET /users/{id}/sessions`, `POST /users/{id}/sessions/end` | Lists the user's sessions; ends them all and revokes the user's tokens | read, manage |
 | `GET /audit-events` | The tenant's audit events, newest first. Optional: `userId`, `action` (an event code), `since` (ISO 8601), `limit` (1 to 200, default 50) and `cursor` (the previous answer's `next`). Answers `{"items": [...], "next": ...}` | `admin.audit.read` |
 | `POST /users/{id}/action-email` | Emails a link. `actions`: `["verify_email", "set_password"]` (an invitation), `["set_password"]` or `["verify_email"]`. `["set_password"]` sends `password_reset`, the one email that may greet by name, without the wait between links users ask for: never send it for an anonymous "forgot password" request, which belongs on AuthServer's own page. Optional: `clientId` and one of its `redirectUri`s (else its home URL) to return to afterwards, and `lifetimeSeconds` (up to 30 days). 204, or 503 `email.not_sent` if the email can't be sent: calling again sends a new link | manage |
@@ -483,8 +523,8 @@ A product's back end manages the tenant's users, clients and API scopes through 
 | `DELETE /tenant/email-templates/{message}/{language}` | Goes back to AuthServer's template. Answers 204 | `admin.tenant.manage` |
 
 Users have a `status`: `invited` (no password yet: invited, or registered without having used the link), `active` or
-`disabled`, and `mfaEnabled`, whether they have an authenticator app. The audit events tell an invitation (`user.created`) from a registration (`user.registered`). Errors are problem details (RFC 9457) with a
-stable `code`, such as `user.email_taken` (with the existing user's `userId`), `user.not_found`, `validation_failed` or
+`disabled`, `mfaEnabled`, whether they have an authenticator app, and `passkeyCount`, how many passkeys. The audit events tell
+an invitation (`user.created`) from a registration (`user.registered`). Errors are problem details (RFC 9457) with a stable `code`, such as `user.email_taken` (with the existing user's `userId`), `user.not_found`, `validation_failed` or
 `email.not_sent`.
 A client that sends too many requests, 1,200 a minute by default with its token requests included, gets a 429 with the code
 `rate_limited`: wait for the seconds in `Retry-After`, then try again. The token endpoint answers 429 with the error
@@ -518,8 +558,8 @@ never cached (`Cache-Control: no-store`).
 Each tenant records what happens to its accounts and settings ([ADR-0006](docs/adr/0006-audit-events.md)): sign-ins and why
 they failed, lockouts, blocked passwords, sign-outs, sessions ended, registrations, links issued and used, sign-ins to apps, revocations,
 changes made through the console or the admin API, password and email changes users make themselves, authenticators set up and
-removed, recovery codes made and used, a password or code refused when the console or the account pages asked for it again, and
-rate limits reached (`request.limited`, once per window; its reason names the limit). Each event says who acted (a user, a service client, an operator, an
+removed, recovery codes made and used, passkeys added and removed, a password or code refused when the console or the account
+pages asked for it again, and rate limits reached (`request.limited`, once per window; its reason names the limit). Each event says who acted (a user, a service client, an operator, an
 operators' service client, `anonymous` or `system`), on what, from which IP address, and with which client. Events hold ids and codes, never an email
 address, a name or anything a person typed. The database refuses to change or delete them. Read them in the console's
 **Audit** page or with `GET /audit-events`. They're kept until retention arrives with roadmap step 5 (one year by default).
@@ -609,7 +649,8 @@ All settings live under `AuthServer` unless noted.
 | `RateLimits:SignInsPerEmail:Permits` / `Window` | Sign-in attempts, right or wrong, for one typed email address in one tenant. Default: 30 per 5 minutes. |
 | `RateLimits:EmailRequestsPerIp:Permits` / `Window` | "Forgot your password?" and registration forms from one IP address, in all tenants together. Default: 30 per 15 minutes. |
 | `RateLimits:RequestsPerServiceClient:Permits` / `Window` | One service client's admin API requests and client credentials tokens. Default: 1,200 per minute. |
-| `PublicOrigin` | The server's public address, such as `https://id.example.com` (with the app's path base, if any). Emailed links are built from it. Required outside Development; there, unset means the request's host. |
+| `PublicOrigin` | The server's public address, such as `https://id.example.com` (with the app's path base, if any). Emailed links are built from it. Required outside Development; there, unset means the request's host. Its host is the domain users' passkeys belong to (see "Passkeys"): changing it loses them all, unless `Passkeys:Domain` says otherwise. |
+| `Passkeys:Domain` | The domain users' passkeys belong to: the host of `PublicOrigin`, the default, or a parent domain of it, such as `example.com` for `https://id.example.com`. The server refuses to start with any other. Changing it loses every passkey. |
 | `DataProtection:Certificate:Path` / `Password` | Not under `AuthServer`, and read by the standalone server only. PFX that encrypts the Data Protection key ring in the database. Required in the `Certificates` mode: the server refuses to start without it. |
 | `ForwardedHeaders:KnownProxies` / `KnownNetworks` | Not under `AuthServer`, and read by the standalone server only. The proxies (IP addresses) and networks (such as `10.0.0.0/8`) whose `X-Forwarded-For` and `X-Forwarded-Proto` the server applies. None: those headers are ignored. A network of every address (`0.0.0.0/0`, `::/0`) and `ASPNETCORE_FORWARDEDHEADERS_ENABLED` stop startup. |
 | `ForwardedHeaders:ForwardLimit` | Not under `AuthServer`, and read by the standalone server only. How many proxies a request passes through, one after the other. Default: 1. Too low, and a proxy's address counts as every client's. Never higher than the fewest a request can pass through: a client inside a known network could then choose its own address. |
@@ -676,7 +717,11 @@ the key ring to survive restarts, and to be encrypted in production. If the app 
 its security stamp validators and their settings stay its own: the server's check uses `SecurityStampValidatorOptions` named
 `AuthServer.Session`, and signing out of the server never touches Identity's other cookies. Two-step sign-in uses its own
 cookie scheme, `AuthServer.TwoFactor`, never Identity's two-factor schemes, and Identity's TOTP provider under its own name,
-`AuthServer.Authenticator`, so a provider the app registers under Identity's default name stays the app's. AuthServer's password rules
+`AuthServer.Authenticator`, so a provider the app registers under Identity's default name stays the app's. Passkeys are checked by
+Identity's `PasskeyHandler` with options of AuthServer's own, and kept in its own table: the app's `IdentityPasskeyOptions`,
+`IPasskeyHandler<TUser>` and `IdentityOptions.Stores.SchemaVersion` stay its own. If the app has
+passkeys of its own on the same domain, a browser may offer them on AuthServer's sign-in page, which refuses them. If the app sends
+a content security policy, AuthServer's pages need `script-src 'self'` for passkeys. AuthServer's password rules
 and the app's don't meet either: it neither sets nor reads `IdentityOptions.Password`. To add a check of your own for AuthServer's
 users, such as a leaked passwords service, register another `IPasswordValidator<User>` (`AuthServer.Core.Users`): it runs next to
 AuthServer's, and its refusal reads "Choose another password." The lockout and confirmed email settings in `IdentityOptions` are

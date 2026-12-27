@@ -69,12 +69,19 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
   For a change that lands while an attempt waits, `factory.QueueOnUserAsync(userId, steps)` holds the user's row and queues each
   step behind the one before it (`ChangesMeetingAttemptsTests`): never a delay, nor `pg_stat_activity`, which PostgreSQL
   freezes for the length of a transaction.
+- Passkeys (ADR-0026): `tests/Shared/SoftPasskey.cs` (linked as `Totp.cs` is) does what a browser and a phone do. A test spoils one
+  member (`Origin`, `Flags`, `CrossOrigin`, `Count`, `UserId`) to check its refusal. `factory.AddPasskeyAsync(tenant, userId)` gives a
+  user one, and sends its email: count a user's emails from there. `browser.UsePasskeyAsync` signs in with it alone,
+  `UsePasskeyAfterPasswordAsync` as the second step; `AskedForPasskeyAsync(url)` and `PostPasskeyAsync` take the two halves apart. A
+  challenge that expires needs a second server with a `MovedClock` as its `TimeProvider`, never the shared one. The test host serves
+  no static file's content, so nothing here runs `js/passkeys.js`.
 - Passwords (ADR-0024): `TestData.Password` meets the default rules; a password a test sets is a phrase of 15 characters or more, never
   one word with digits around it (ADR-0025), nor `Ada`, `Lovelace`, the address or the tenant's name alone. The rules themselves are
   unit tests (`PasswordRulesTests`). A test about the 100 wrong passwords in a row starts from a count near it, set in the database
   (`BlockedPasswordTests`): never 100 attempts.
 - Personal data in logs: `factory.Logs` captures every log entry. Check that a test user's email address never appears in it.
-  `factory.WithTraceLogging()` is a second server on the same database with OpenIddict at Trace, logging into the same `Logs`:
+  `factory.WithTraceLogging()` is a second server on the same database with OpenIddict at Trace, or another category such as
+  `Microsoft.AspNetCore`, logging into the same `Logs`:
   drive a whole flow through it with `AuthServerFactory.CreateBrowser(traced)`, since its keys are its own.
 - Drive the protocol with `Oidc`: authorize with PKCE, redeem the code, refresh. Validate tokens the way a real API does,
   from the discovery document and JWKS with `JsonWebTokenHandler` (`Oidc.ValidateAsync`). Never decode a token by hand to check it.

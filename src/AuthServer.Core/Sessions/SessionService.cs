@@ -44,8 +44,14 @@ public static class SessionEndCauses
     /// <summary>The user set up an authenticator app: every other session, opened without it (ADR-0021).</summary>
     public const string MfaEnabled = "mfa_enabled";
 
-    /// <summary>The user's authenticator app was removed: by an administrator, all of them; by the user, every other one (ADR-0021).</summary>
+    /// <summary>
+    /// The user's authenticator app was removed: by the user, every other one (ADR-0021); by an administrator, with the user's
+    /// passkeys if they have any, all of them (ADR-0026).
+    /// </summary>
     public const string MfaRemoved = "mfa_removed";
+
+    /// <summary>The user removed one of their passkeys: every session but the one they removed it in (ADR-0026).</summary>
+    public const string PasskeyRemoved = "passkey_removed";
 
     /// <summary>The tenant requires a second factor, and the session was opened without one (ADR-0021).</summary>
     public const string MfaRequired = "mfa_required";

@@ -42,6 +42,8 @@ public sealed class AuthServerOptions
     /// </summary>
     public Uri? PublicOrigin { get; set; }
 
+    public PasskeyOptions Passkeys { get; set; } = new();
+
     /// <summary>Limits per client address, typed email address and service client (ADR-0023).</summary>
     public RateLimitOptions RateLimits { get; set; } = new();
 
@@ -52,6 +54,16 @@ public sealed class AuthServerOptions
     public SeedOptions Seed { get; set; } = new();
 
     public SmtpOptions Smtp { get; set; } = new();
+}
+
+/// <summary>Passkeys (ADR-0026). They are off on a server reached through an IP address, which no passkey can belong to.</summary>
+public sealed class PasskeyOptions
+{
+    /// <summary>
+    /// The domain passkeys are made for: the host of <see cref="AuthServerOptions.PublicOrigin"/>, which is the default, or a parent
+    /// domain of it, for a server that may move to another host under it. Changing it, or that host, loses every passkey.
+    /// </summary>
+    public string? Domain { get; set; }
 }
 
 /// <summary>

@@ -15,6 +15,7 @@ internal static class EmailTemplateNames
         EmailMessages.AccountSetupRequested => "Forgot password, for an account never set up or not verified",
         EmailMessages.EmailChange => "The link sent to a new address",
         EmailMessages.EmailChanged => "The notice to an old address that it changed",
+        EmailMessages.PasskeyAdded => "The notice to a user that a passkey was added to their account",
         _ => message,
     };
 }

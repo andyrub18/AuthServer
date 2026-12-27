@@ -65,6 +65,9 @@ public static class AuthServerServiceCollectionExtensions
             && (!origin.IsAbsoluteUri || (origin.Scheme != Uri.UriSchemeHttps && origin.Scheme != Uri.UriSchemeHttp)
                 || !string.IsNullOrEmpty(origin.Query) || !string.IsNullOrEmpty(origin.Fragment)))
             throw new InvalidOperationException("AuthServer:PublicOrigin must be an absolute http or https URL, without a query or fragment.");
+        if (!PasskeyDomain.IsAllowed(options))
+            throw new InvalidOperationException(
+                "AuthServer:Passkeys:Domain must be the host of AuthServer:PublicOrigin, or a parent domain of it, such as example.com for id.example.com.");
         services.Configure<AuthServerOptions>(configuration);
         services.AddOptions<AuthServerOptions>().ValidateOnStart();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<AuthServerOptions>, AuthServerOptionsValidator>());
@@ -130,6 +133,9 @@ public static class AuthServerServiceCollectionExtensions
             pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Account/ChangeEmail", AuthServerDefaults.SignedInPolicy);
             pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Account/TwoStep", AuthServerDefaults.SignedInPolicy);
             pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Account/TwoStepSetup", AuthServerDefaults.SignedInPolicy);
+            pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Account/Passkeys", AuthServerDefaults.SignedInPolicy);
+            pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Account/PasskeyAdd", AuthServerDefaults.SignedInPolicy);
+            pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Account/PasskeyRemove", AuthServerDefaults.SignedInPolicy);
             pages.Conventions.AuthorizeAreaFolder(AuthServerDefaults.Area, "/Admin", AuthServerDefaults.AdministratorPolicy);
             pages.Conventions.AuthorizeAreaFolder(AuthServerDefaults.Area, "/Admin/Tenants", AuthServerDefaults.OperatorPolicy);
 
@@ -171,6 +177,8 @@ public static class AuthServerServiceCollectionExtensions
         services.TryAddScoped<AccountService>();
         services.TryAddScoped<AuthenticatorService>();
         services.TryAddSingleton<AuthenticatorSetupKeys>();
+        services.TryAddScoped<PasskeyService>();
+        services.TryAddScoped<PasskeyCeremonies>();
         // AuthServer's own counters (ADR-0023), never the app's rate limiting middleware or its options.
         services.TryAddSingleton<RateLimits>();
         services.TryAddScoped<RequestLimits>();

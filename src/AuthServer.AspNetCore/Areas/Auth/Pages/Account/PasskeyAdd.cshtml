@@ -1,0 +1,51 @@
+@page
+@model PasskeyAddModel
+@{
+    ViewData["Title"] = PageTexts.PasskeyAdd_Title;
+}
+
+<section class="card narrow">
+    <h1>@PageTexts.PasskeyAdd_Title</h1>
+    @if (Model.Asked is { } asked)
+    {
+        <p class="notice" data-passkey-unsupported>@PageTexts.PasskeyAdd_Unsupported</p>
+        <form method="post" asp-page-handler="Passkey" class="stacked" data-passkey="add" data-passkey-options="@asked.Options" hidden>
+            <input type="hidden" name="PasskeyChallenge" value="@asked.Challenge" />
+            <input type="hidden" name="PasskeyAnswer" />
+            <p class="errors" role="alert" data-passkey-failed hidden>@PageTexts.PasskeyAdd_NotMade</p>
+            <p class="errors" role="alert" data-passkey-failed="InvalidStateError" hidden>@PageTexts.PasskeyAdd_Already</p>
+
+            <label for="name">@PageTexts.Passkeys_Name</label>
+            <input id="name" name="Name" required maxlength="@PasskeyService.MaxNameLength" autocomplete="off" autofocus />
+            <span class="hint">@PageTexts.PasskeyAdd_NameHint</span>
+
+            <p class="muted">@PageTexts.PasskeyAdd_Next</p>
+            <div class="actions">
+                <button type="submit">@PageTexts.PasskeyAdd_Create</button>
+            </div>
+        </form>
+        <script src="~/_content/AuthServer.AspNetCore/js/passkeys.js" defer></script>
+    }
+    else
+    {
+        @* Its own URL: after a refused passkey, this page's URL names the second step's handler. *@
+        <form method="post" asp-page="./PasskeyAdd" class="stacked">
+            <div asp-validation-summary="ModelOnly" class="errors"></div>
+            <p>@PageTexts.PasskeyAdd_Intro</p>
+            <input type="email" name="username" value="@Model.Email" autocomplete="username" readonly hidden />
+
+            <label for="password">@PageTexts.Common_CurrentPassword</label>
+            <input id="password" name="Password" type="password" autocomplete="current-password" autofocus />
+            @if (Model.AsksCode)
+            {
+                <label for="code">@PageTexts.Common_Code</label>
+                <input id="code" name="Code" autocomplete="one-time-code" />
+            }
+
+            <div class="actions">
+                <button type="submit">@PageTexts.PasskeyAdd_Continue</button>
+            </div>
+        </form>
+    }
+    <p class="muted"><a asp-page="./Passkeys">@PageTexts.Passkeys_Back</a></p>
+</section>

@@ -81,7 +81,7 @@ public sealed class EmailChangeNoticeTests(AuthServerFactory factory)
         var stored = await factory.UseAsync<UserManager<User>, User?>(factory.Tenant, users => users.FindByIdAsync(user.Id.ToString()));
         Assert.Equal(moved, stored!.Email);
         Assert.Equal("failed", await NoticeRecordedAsync(factory.Tenant, user));
-        Assert.True(factory.Logs.Contains($"The notice that user {user.Id}'s email address changed couldn't be sent"));
+        Assert.True(factory.Logs.Contains($"The notice email_changed to user {user.Id} couldn't be sent"));
         Assert.False(factory.Logs.Contains(user.Email!));
     }
 

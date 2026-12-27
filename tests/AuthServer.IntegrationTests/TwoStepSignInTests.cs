@@ -337,8 +337,8 @@ public sealed class TwoStepSignInTests(AuthServerFactory factory)
     [Fact]
     public async Task Identity_s_passkey_methods_are_refused()
     {
-        // Passkeys come with their own ADR. Identity's sign-in with one skips the second step, and its methods keep their state in
-        // Identity's two-factor scheme, a host app's.
+        // AuthServer has its own (ADR-0026). Identity's methods keep their state in its two-factor scheme, a host app's, follow the
+        // app-wide options, and would take the same answer twice.
         Func<AuthServerSignInManager, Task>[] calls =
         [
             signIn => signIn.PasskeySignInAsync("{}"),

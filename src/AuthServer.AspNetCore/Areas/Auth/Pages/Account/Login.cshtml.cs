@@ -12,6 +12,10 @@ using IdentitySignInResult = Microsoft.AspNetCore.Identity.SignInResult;
 
 namespace AuthServer.AspNetCore.Areas.Auth.Pages.Account;
 
+/// <summary>
+/// Signing in: with an email address and a password, whose second step is <see cref="LoginCodeModel"/>'s, or with a passkey, which is
+/// a complete sign-in (ADR-0026).
+/// </summary>
 public sealed class LoginModel(
     AuthServerSignInManager signInManager,
     UserManager<User> userManager,
@@ -23,6 +27,17 @@ public sealed class LoginModel(
 {
     [BindProperty]
     public InputModel Input { get; set; } = new();
+
+    // The passkey form's. They bind from the posted form only, never from a query string, and never as a handler's
+    // parameters: Razor Pages logs those at Trace.
+    [BindProperty, FromForm]
+    public string? PasskeyAnswer { get; set; }
+
+    [BindProperty, FromForm]
+    public string? PasskeyChallenge { get; set; }
+
+    [BindProperty, FromForm]
+    public bool RememberMe { get; set; }
 
     [BindProperty(SupportsGet = true)]
     public string? ReturnUrl { get; set; }
@@ -48,6 +63,29 @@ public sealed class LoginModel(
         return Page();
     }
 
+    /// <summary>
+    /// A passkey's answer, from the button or the email field's autofill. Every refusal gets one text, and the page comes back with a
+    /// new challenge.
+    /// </summary>
+    public async Task<IActionResult> OnPostPasskeyAsync(CancellationToken cancellationToken)
+    {
+        // The password form's fields aren't in this one: nothing to say about them.
+        ModelState.Clear();
+        Input = new InputModel { RememberMe = RememberMe };
+
+        var signIn = await signInManager.SignInWithPasskeyAsync(PasskeyAnswer, PasskeyChallenge, RememberMe, secondStep: false);
+        if (signIn.Outcome == PasskeyOutcome.Succeeded)
+            return LocalRedirect(Url.IsLocalUrl(ReturnUrl) ? ReturnUrl : Url.Page("/Index")!);
+
+        ModelState.AddModelError(string.Empty, signIn switch
+        {
+            { Outcome: PasskeyOutcome.RateLimited } => Resources.PageTexts.Common_TooManyAttempts,
+            { Outcome: PasskeyOutcome.EmailUnconfirmed, User: { } user } => await SendConfirmationAsync(user, cancellationToken),
+            _ => Resources.PageTexts.Passkey_Refused,
+        });
+        return Page();
+    }
+
     private async Task<string> DescribeFailureAsync(IdentitySignInResult result, CancellationToken cancellationToken)
     {
         if (AuthServerSignInManager.IsRateLimited(result))
@@ -65,14 +103,14 @@ public sealed class LoginModel(
         return Resources.PageTexts.Login_Invalid;
     }
 
-    // ADR-0014: the right password, so a new confirmation link, once per interval. Only whoever typed the password sees these
-    // answers, a mail failure included, so they tell nothing about which accounts exist.
+    // ADR-0014: the right password, or the user's passkey, so a new confirmation link, once per interval. Only whoever has one of them
+    // sees these answers, a mail failure included, so they tell nothing about which accounts exist.
     private async Task<string> SendConfirmationAsync(User user, CancellationToken cancellationToken)
     {
         if (!await actionTokens.MayRequestAsync(user, ActionPurpose.EmailVerification, cancellationToken))
             return Resources.PageTexts.Login_ConfirmLinkInEmail;
 
-        // The password proved who this is: the link is the user's own doing (ADR-0006).
+        // That proved who this is: the link is the user's own doing (ADR-0006).
         audit.Identify(AuditActor.User(user.Id));
         var sent = await ActionEmail.SendAsync(
             user, tenantContext.Current!, ActionPurpose.EmailVerification, options: null, actionTokens, emailComposer, emailSender, Request, cancellationToken);

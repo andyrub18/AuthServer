@@ -11,9 +11,10 @@
         <p class="errors">@PageTexts.LoginCode_Expired</p>
         <p><a asp-page="./Login" asp-route-returnUrl="@Model.ReturnUrl">@PageTexts.LoginCode_SignInAgain</a></p>
     }
-    else
+    else if (Model.AsksCode)
     {
-        <form method="post" class="stacked">
+        @* Its own URL: after a refused passkey, this page's URL names the passkey form's handler. *@
+        <form method="post" asp-page="./LoginCode" asp-route-returnUrl="@Model.ReturnUrl" class="stacked">
             <div asp-validation-summary="ModelOnly" class="errors"></div>
             <input type="hidden" asp-for="ReturnUrl" />
             <p>@PageTexts.LoginCode_Intro</p>
@@ -25,6 +26,18 @@
                 <button type="submit">@PageTexts.LoginCode_Submit</button>
             </div>
         </form>
+        @if (Model.HasPasskey)
+        {
+            <partial name="_PasskeySignIn" model="new PasskeySignInForm(Model.ReturnUrl, OnSignInPage: false)" />
+        }
         <p class="muted">@PageTexts.LoginCode_Lost</p>
+    }
+    else
+    {
+        <div asp-validation-summary="ModelOnly" class="errors"></div>
+        <p>@PageTexts.LoginCode_PasskeyIntro</p>
+        <p class="notice" data-passkey-unsupported>@PageTexts.LoginCode_PasskeyUnsupported</p>
+        <partial name="_PasskeySignIn" model="new PasskeySignInForm(Model.ReturnUrl, OnSignInPage: false, OnlyWay: true)" />
+        <p class="muted">@PageTexts.LoginCode_PasskeyLost</p>
     }
 </section>

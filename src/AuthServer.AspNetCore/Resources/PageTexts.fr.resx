@@ -456,4 +456,109 @@
   <data name="TwoStep_SetUpDone" xml:space="preserve">
     <value>La connexion en deux étapes est activée.</value>
   </data>
+  <data name="Passkey_SignIn" xml:space="preserve">
+    <value>Se connecter avec une clé d'accès</value>
+  </data>
+  <data name="Passkey_Refused" xml:space="preserve">
+    <value>Cette clé d'accès ne peut pas être utilisée ici. Réessayez, ou utilisez votre mot de passe.</value>
+  </data>
+  <data name="Passkey_NotUsed" xml:space="preserve">
+    <value>Aucune clé d'accès n'a été utilisée. Réessayez, ou utilisez votre mot de passe.</value>
+  </data>
+  <data name="LoginCode_PasskeyIntro" xml:space="preserve">
+    <value>Utilisez votre clé d'accès pour terminer la connexion.</value>
+  </data>
+  <data name="LoginCode_PasskeyNotUsed" xml:space="preserve">
+    <value>Aucune clé d'accès n'a été utilisée. Réessayez.</value>
+  </data>
+  <data name="LoginCode_PasskeyRefused" xml:space="preserve">
+    <value>Cette clé d'accès ne peut pas être utilisée ici. Réessayez avec une clé d'accès de ce compte.</value>
+  </data>
+  <data name="LoginCode_PasskeyUnsupported" xml:space="preserve">
+    <value>Ce navigateur ne peut pas utiliser de clé d'accès ici. Connectez-vous avec un autre navigateur ou appareil, ou demandez à votre administrateur de retirer la connexion en deux étapes de votre compte.</value>
+  </data>
+  <data name="LoginCode_PasskeyLost" xml:space="preserve">
+    <value>Vous avez perdu votre clé d'accès ? Demandez à votre administrateur de retirer la connexion en deux étapes de votre compte.</value>
+  </data>
+  <data name="Passkeys_Title" xml:space="preserve">
+    <value>Clés d'accès</value>
+  </data>
+  <data name="Passkeys_Intro" xml:space="preserve">
+    <value>Une clé d'accès vous connecte sans votre mot de passe : vous la déverrouillez avec votre empreinte, votre visage ou le code de votre appareil. Un faux site ne peut pas l'utiliser.</value>
+  </data>
+  <data name="Passkeys_None" xml:space="preserve">
+    <value>Vous n'avez pas encore de clé d'accès.</value>
+  </data>
+  <data name="Passkeys_Name" xml:space="preserve">
+    <value>Nom</value>
+  </data>
+  <data name="Passkeys_AddedOn" xml:space="preserve">
+    <value>Ajoutée le</value>
+  </data>
+  <data name="Passkeys_LastUsed" xml:space="preserve">
+    <value>Dernière utilisation</value>
+  </data>
+  <data name="Passkeys_NeverUsed" xml:space="preserve">
+    <value>Jamais</value>
+  </data>
+  <data name="Passkeys_Remove" xml:space="preserve">
+    <value>Retirer</value>
+  </data>
+  <data name="Passkeys_Full" xml:space="preserve">
+    <value>Vous avez {0} clés d'accès, le maximum pour un compte. Retirez-en une pour en ajouter une autre.</value>
+  </data>
+  <data name="Passkeys_Added" xml:space="preserve">
+    <value>Votre clé d'accès est ajoutée. Vous pouvez maintenant vous connecter avec.</value>
+  </data>
+  <data name="Passkeys_Removed" xml:space="preserve">
+    <value>La clé d'accès est retirée. Tous les autres navigateurs, et les applications qui restent connectées pour vous, ont été déconnectés.</value>
+  </data>
+  <data name="Passkeys_Back" xml:space="preserve">
+    <value>Retour à vos clés d'accès</value>
+  </data>
+  <data name="PasskeyAdd_Title" xml:space="preserve">
+    <value>Ajouter une clé d'accès</value>
+  </data>
+  <data name="PasskeyAdd_Intro" xml:space="preserve">
+    <value>Saisissez d'abord votre mot de passe, pour que personne d'autre ne puisse ajouter une clé d'accès à votre compte.</value>
+  </data>
+  <data name="PasskeyAdd_Continue" xml:space="preserve">
+    <value>Continuer</value>
+  </data>
+  <data name="PasskeyAdd_NameHint" xml:space="preserve">
+    <value>Pour la reconnaître plus tard : « Ordinateur du bureau », par exemple.</value>
+  </data>
+  <data name="PasskeyAdd_Next" xml:space="preserve">
+    <value>Votre navigateur vous demande ensuite où garder la clé d'accès, et de la déverrouiller.</value>
+  </data>
+  <data name="PasskeyAdd_Create" xml:space="preserve">
+    <value>Créer la clé d'accès</value>
+  </data>
+  <data name="PasskeyAdd_Unsupported" xml:space="preserve">
+    <value>Ce navigateur ne peut pas ajouter de clé d'accès ici. Essayez un navigateur à jour, ou un autre appareil.</value>
+  </data>
+  <data name="PasskeyAdd_NotMade" xml:space="preserve">
+    <value>Aucune clé d'accès n'a été créée. Réessayez.</value>
+  </data>
+  <data name="PasskeyAdd_Already" xml:space="preserve">
+    <value>Cet appareil ou ce gestionnaire de mots de passe a déjà une clé d'accès pour ce compte.</value>
+  </data>
+  <data name="PasskeyAdd_Refused" xml:space="preserve">
+    <value>La clé d'accès n'a pas pu être ajoutée. Saisissez votre mot de passe pour réessayer.</value>
+  </data>
+  <data name="PasskeyRemove_Title" xml:space="preserve">
+    <value>Retirer une clé d'accès</value>
+  </data>
+  <data name="PasskeyRemove_Intro" xml:space="preserve">
+    <value>La clé d'accès {0} ne vous connectera plus.</value>
+  </data>
+  <data name="PasskeyRemove_Hint" xml:space="preserve">
+    <value>Tous les autres navigateurs, et les applications qui restent connectées pour vous, seront déconnectés. Celui-ci reste connecté. Votre appareil ou votre gestionnaire de mots de passe garde encore la clé d'accès : supprimez-la aussi à cet endroit.</value>
+  </data>
+  <data name="PasskeyRemove_Submit" xml:space="preserve">
+    <value>Retirer la clé d'accès</value>
+  </data>
+  <data name="Action_PasskeysLeft" xml:space="preserve">
+    <value>Clés d'accès de ce compte : {0}. Elles permettent toujours de se connecter. S'il y en a une que vous ne reconnaissez pas, retirez-la dans « Clés d'accès » sur la page de votre compte.</value>
+  </data>
 </root>

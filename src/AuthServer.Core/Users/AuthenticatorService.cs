@@ -41,7 +41,7 @@ public enum SetupOutcome
     /// <summary>The code isn't right for the new key.</summary>
     WrongCode,
 
-    /// <summary>A key is set up already, and it wasn't to be replaced.</summary>
+    /// <summary>The user has a second factor already, a key or a passkey (ADR-0026), and it wasn't to be replaced.</summary>
     AlreadySetUp,
 
     LockedOut,
@@ -71,6 +71,7 @@ public sealed class AuthenticatorService(
     UserManager<User> userManager,
     IUserStore<User> store,
     IUserLockStore locks,
+    IPasskeyStore passkeys,
     SessionService sessions,
     AuditService audit,
     TimeProvider timeProvider)
@@ -153,8 +154,8 @@ public sealed class AuthenticatorService(
     /// Records <c>user.mfa_enabled</c>.
     /// </summary>
     /// <param name="replace">
-    /// Whether a key already set up is replaced. Setting up at sign-in passes false: a key set up in another browser since the
-    /// password step stays.
+    /// Whether a key already set up is replaced. Setting up at sign-in passes false: only the password was proven, so a key set up in
+    /// another browser since that step stays, and a user with a passkey uses that instead (ADR-0026).
     /// </param>
     public async Task<AuthenticatorSetup> EnableAsync(User user, string key, string? code, Guid? keptSessionId, bool replace = true)
     {
@@ -170,7 +171,7 @@ public sealed class AuthenticatorService(
         {
             // First: setting one up elsewhere changed the stamp too.
             var replacing = user.TwoFactorEnabled;
-            if (replacing && !replace)
+            if (!replace && (replacing || await HasPasskeyAsync(user)))
                 return (replacing, AuthenticatorSetup.Refused(SetupOutcome.AlreadySetUp));
             if (IsStale(user, stamp))
                 return (replacing, AuthenticatorSetup.Refused(SetupOutcome.Stale));
@@ -286,40 +287,75 @@ public sealed class AuthenticatorService(
     }
 
     /// <summary>
-    /// Removes the user's authenticator app, recovery codes and counters, and turns two-factor off; nothing when they have none.
-    /// The stamp changes: every session but <paramref name="keptSessionId"/> ends, with the user's grants and tokens (all of them
-    /// without one: an administrator's removal). Records <c>user.mfa_removed</c>, by whoever the request is.
+    /// The user removes their own authenticator app, recovery codes and counters, and turns two-factor off; nothing when they have
+    /// none. The stamp changes: every session but <paramref name="keptSessionId"/> ends, with the user's grants and tokens. Their
+    /// passkeys stay. Records <c>user.mfa_removed</c>.
     /// </summary>
     /// <returns>
-    /// Whether it was removed: false when there was none, or when the user, asking for themselves, changed since the caller read them
-    /// (<see cref="CodeOutcome.Stale"/>). An administrator's removal goes ahead: it doesn't rest on the user's stamp.
+    /// Whether it was removed: false when there was none, or when the user changed since the caller read them
+    /// (<see cref="CodeOutcome.Stale"/>).
     /// </returns>
-    public async Task<bool> RemoveAsync(User user, Guid? keptSessionId)
+    public async Task<bool> RemoveAsync(User user, Guid keptSessionId)
     {
         ArgumentNullException.ThrowIfNull(user);
 
         var stamp = user.SecurityStamp;
-        var removed = await locks.RunLockedAsync(user, async () =>
-        {
-            if (!user.TwoFactorEnabled || (keptSessionId is not null && IsStale(user, stamp)))
-                return false;
-
-            await TokenStore.RemoveTokenAsync(user, IdentityLoginProvider, KeyTokenName, CancellationToken.None);
-            await TokenStore.RemoveTokenAsync(user, IdentityLoginProvider, RecoveryCodesTokenName, CancellationToken.None);
-            await TokenStore.RemoveTokenAsync(user, LoginProvider, StateTokenName, CancellationToken.None);
-            Saved(await userManager.SetTwoFactorEnabledAsync(user, false));
-            return true;
-        });
+        var removed = await locks.RunLockedAsync(user, async () => !IsStale(user, stamp) && await RemoveLockedAsync(user));
         if (!removed)
             return false;
 
-        if (keptSessionId is { } kept)
-            await sessions.EndOthersAsync(user, kept, SessionEndCauses.MfaRemoved);
-        else
-            await sessions.EndAllAsync(user, SessionEndCauses.MfaRemoved, CancellationToken.None);
+        await sessions.EndOthersAsync(user, keptSessionId, SessionEndCauses.MfaRemoved);
         await audit.RecordAsync(new AuditRecord(AuditActions.UserMfaRemoved, AuditSubject.User(user.Id)));
         return true;
     }
+
+    /// <summary>
+    /// An administrator's or a client's reset of everything the user signs in with but their password: the authenticator app, its
+    /// recovery codes, and every passkey (ADR-0021, ADR-0026). All of the user's sessions end, with their grants and tokens. It
+    /// goes ahead whatever changed since the caller read the user: it doesn't rest on their stamp. Records <c>user.mfa_removed</c>,
+    /// and <c>user.passkey_removed</c> for each passkey, by whoever the request is.
+    /// </summary>
+    /// <returns>False when the user had neither: then nothing changes, and their sessions go on.</returns>
+    public async Task<bool> ResetAsync(User user)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+
+        var (app, removedPasskeys) = await locks.RunLockedAsync(user, async () =>
+        {
+            var hadApp = await RemoveLockedAsync(user);
+            var removed = await passkeys.RemoveAllAsync(user.Id, CancellationToken.None);
+            // With the passkeys, not after: if what follows fails, their sessions are refused already, and so is a password step under
+            // way, which would find no second factor any more. Removing the app has changed the stamp.
+            if (!hadApp && removed.Count > 0)
+                Saved(await userManager.UpdateSecurityStampAsync(user));
+            return (hadApp, removed);
+        });
+        if (!app && removedPasskeys.Count == 0)
+            return false;
+
+        await sessions.EndAllAsync(user, SessionEndCauses.MfaRemoved, CancellationToken.None);
+        if (app)
+            await audit.RecordAsync(new AuditRecord(AuditActions.UserMfaRemoved, AuditSubject.User(user.Id)));
+        foreach (var passkey in removedPasskeys)
+            await PasskeyService.RecordRemovedAsync(audit, user, passkey);
+        return true;
+    }
+
+    // Under the user's lock.
+    private async Task<bool> RemoveLockedAsync(User user)
+    {
+        if (!user.TwoFactorEnabled)
+            return false;
+
+        await TokenStore.RemoveTokenAsync(user, IdentityLoginProvider, KeyTokenName, CancellationToken.None);
+        await TokenStore.RemoveTokenAsync(user, IdentityLoginProvider, RecoveryCodesTokenName, CancellationToken.None);
+        await TokenStore.RemoveTokenAsync(user, LoginProvider, StateTokenName, CancellationToken.None);
+        Saved(await userManager.SetTwoFactorEnabledAsync(user, false));
+        return true;
+    }
+
+    private async Task<bool> HasPasskeyAsync(User user) =>
+        (await passkeys.CountAsync([user.Id], CancellationToken.None)).GetValueOrDefault(user.Id) > 0;
 
     // Identity redeems it through the store, which compares hashes; a code that can't be saved as spent isn't accepted.
     private async Task<bool> RedeemAsync(User user, string normalized) =>

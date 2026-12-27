@@ -84,6 +84,15 @@ public static class AuditActions
 
     /// <summary>A recovery code was accepted, at sign-in or when asked again (ADR-0021). <c>data</c>: <c>remaining</c>.</summary>
     public const string UserRecoveryCodeUsed = "user.recovery_code_used";
+
+    /// <summary>
+    /// The user added a passkey (ADR-0026). <c>data</c>: <c>passkey_id</c>, and <c>notice</c>, whether the email about it went
+    /// (<c>sent</c>, <c>failed</c>, <c>none</c>).
+    /// </summary>
+    public const string UserPasskeyAdded = "user.passkey_added";
+
+    /// <summary>One of the user's passkeys was removed, by the user, an administrator or a client (ADR-0026). <c>data</c>: <c>passkey_id</c>.</summary>
+    public const string UserPasskeyRemoved = "user.passkey_removed";
     public const string AuthorizationGranted = "authorization.granted";
     public const string AuthorizationRevoked = "authorization.revoked";
     public const string TokenRevoked = "token.revoked";
@@ -119,7 +128,7 @@ public static class AuditActions
         ClientCreated, ClientUpdated, ApiScopeCreated, ApiScopeUpdated, TenantCreated, TenantUpdated, UserUpdated, UserDeleted,
         ClientDeleted, ClientSecretRotated, ApiScopeDeleted, UserReauthenticationFailed, UserPasswordChanged, UserEmailChanged,
         TenantSettingsChanged, TenantEmailTemplateChanged, UserMfaEnabled, UserMfaRemoved, UserRecoveryCodesGenerated,
-        UserRecoveryCodeUsed, RequestLimited, UserPasswordBlocked,
+        UserRecoveryCodeUsed, RequestLimited, UserPasswordBlocked, UserPasskeyAdded, UserPasskeyRemoved,
     ];
 }
 
@@ -138,7 +147,7 @@ public static class AuditReasons
     public const string LockedOut = "locked_out";
 
     /// <summary>
-    /// The account's address isn't confirmed. On <c>user.sign_in_failed</c> the password was right: a wrong one records
+    /// The account's address isn't confirmed. On <c>user.sign_in_failed</c> the password, or passkey, was right: a wrong password records
     /// <c>wrong_password</c> since 2026-12-18 (before, this reason covered both). On <c>user.reauthentication_failed</c> the account
     /// was refused before its password was checked.
     /// </summary>
@@ -153,6 +162,12 @@ public static class AuditReasons
 
     /// <summary>A password, right or wrong, refused after 100 wrong ones in a row (ADR-0024).</summary>
     public const string PasswordBlocked = "password_blocked";
+
+    /// <summary>
+    /// A passkey refused at sign-in: unknown, removed, another tenant's or user's, not unlocked, or an answer already used (ADR-0026).
+    /// Without a subject, unless a password already named the user.
+    /// </summary>
+    public const string PasskeyRefused = "passkey_refused";
 
     // Which limit refused, on request.limited (ADR-0023).
 

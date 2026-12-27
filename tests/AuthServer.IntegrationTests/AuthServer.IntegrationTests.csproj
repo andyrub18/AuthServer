@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <Compile Include="..\Shared\Totp.cs" Link="Shared\Totp.cs" />
+    <Compile Include="..\Shared\SoftPasskey.cs" Link="Shared\SoftPasskey.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -14,8 +14,12 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Account;
 /// Where every emailed link leads (ADR-0003). Opening the link only shows what it does: mail scanners open links too, and must not
 /// use them up. The form's POST uses it, once. A link that sets a password asks for it; a refused password leaves the link working.
 /// </summary>
-public sealed class ActionModel(ActionTokenService actionTokens, ClientService clients, UserManager<User> userManager, ITenantContext tenantContext)
-    : PageModel
+public sealed class ActionModel(
+    ActionTokenService actionTokens,
+    ClientService clients,
+    UserManager<User> userManager,
+    PasskeyService passkeys,
+    ITenantContext tenantContext) : PageModel
 {
     [BindProperty(SupportsGet = true)]
     public string? Token { get; set; }
@@ -36,6 +40,12 @@ public sealed class ActionModel(ActionTokenService actionTokens, ClientService c
     /// wait, or the sign-in page's one answer (ADR-0023) would read as if the new password were wrong. Only the link's holder sees it.
     /// </summary>
     public bool LockedOut { get; private set; }
+
+    /// <summary>
+    /// The password is set, and the account has this many passkeys, which still sign in (ADR-0026): the page says so, since whoever
+    /// knew the old password could have added one.
+    /// </summary>
+    public int PasskeysLeft { get; private set; }
 
     public string? Error { get; private set; }
 
@@ -86,6 +96,7 @@ public sealed class ActionModel(ActionTokenService actionTokens, ClientService c
             {
                 Used = result.Value;
                 LockedOut = SetsPassword && await userManager.IsLockedOutAsync(Pending.User);
+                PasskeysLeft = SetsPassword && PasskeysModel.AreAvailable(HttpContext) ? await passkeys.CountAsync(Pending.User, cancellationToken) : 0;
             }
         }
 

@@ -1,0 +1,48 @@
+@page
+@model PasskeysModel
+@{
+    ViewData["Title"] = PageTexts.Passkeys_Title;
+}
+
+<section class="card">
+    <h1>@PageTexts.Passkeys_Title</h1>
+    @if (Model.DoneMessage is not null)
+    {
+        <p class="notice">@Model.DoneMessage</p>
+    }
+    <p>@PageTexts.Passkeys_Intro</p>
+
+    @if (Model.Passkeys.Count == 0)
+    {
+        <p class="muted">@PageTexts.Passkeys_None</p>
+    }
+    else
+    {
+        <table>
+            <thead>
+            <tr><th>@PageTexts.Passkeys_Name</th><th>@PageTexts.Passkeys_AddedOn</th><th>@PageTexts.Passkeys_LastUsed</th><th></th></tr>
+            </thead>
+            <tbody>
+            @foreach (var passkey in Model.Passkeys)
+            {
+                <tr>
+                    <td>@passkey.Name</td>
+                    <td>@passkey.CreatedAt.ToString("yyyy-MM-dd HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture)</td>
+                    <td>@(passkey.LastUsedAt?.ToString("yyyy-MM-dd HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture) ?? PageTexts.Passkeys_NeverUsed)</td>
+                    <td><a asp-page="./PasskeyRemove" asp-route-id="@passkey.Id">@PageTexts.Passkeys_Remove</a></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    }
+
+    @if (Model.IsFull)
+    {
+        <p class="muted">@Texts.Format(PageTexts.Passkeys_Full, PasskeyService.MaxPerUser)</p>
+    }
+    else
+    {
+        <p><a class="button" asp-page="./PasskeyAdd">@PageTexts.PasskeyAdd_Title</a></p>
+    }
+    <p class="muted"><a asp-page="/Index">@PageTexts.Common_BackToAccount</a></p>
+</section>

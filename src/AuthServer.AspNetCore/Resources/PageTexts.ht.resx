@@ -456,4 +456,109 @@
   <data name="TwoStep_SetUpDone" xml:space="preserve">
     <value>Koneksyon an de etap aktive.</value>
   </data>
+  <data name="Passkey_SignIn" xml:space="preserve">
+    <value>Konekte ak yon kle aksè</value>
+  </data>
+  <data name="Passkey_Refused" xml:space="preserve">
+    <value>Ou pa ka sèvi ak kle aksè sa a isit la. Eseye ankò, oswa sèvi ak modpas ou.</value>
+  </data>
+  <data name="Passkey_NotUsed" xml:space="preserve">
+    <value>Pa gen kle aksè ki te sèvi. Eseye ankò, oswa sèvi ak modpas ou.</value>
+  </data>
+  <data name="LoginCode_PasskeyIntro" xml:space="preserve">
+    <value>Sèvi ak kle aksè ou pou fini konekte.</value>
+  </data>
+  <data name="LoginCode_PasskeyNotUsed" xml:space="preserve">
+    <value>Pa gen kle aksè ki te sèvi. Eseye ankò.</value>
+  </data>
+  <data name="LoginCode_PasskeyRefused" xml:space="preserve">
+    <value>Ou pa ka sèvi ak kle aksè sa a isit la. Eseye ankò ak yon kle aksè kont sa a.</value>
+  </data>
+  <data name="LoginCode_PasskeyUnsupported" xml:space="preserve">
+    <value>Navigatè sa a pa ka sèvi ak kle aksè isit la. Konekte ak yon lòt navigatè oswa yon lòt aparèy, oswa mande administratè ou retire koneksyon an de etap la sou kont ou.</value>
+  </data>
+  <data name="LoginCode_PasskeyLost" xml:space="preserve">
+    <value>Ou pèdi kle aksè ou? Mande administratè ou retire koneksyon an de etap la sou kont ou.</value>
+  </data>
+  <data name="Passkeys_Title" xml:space="preserve">
+    <value>Kle aksè</value>
+  </data>
+  <data name="Passkeys_Intro" xml:space="preserve">
+    <value>Yon kle aksè konekte w san modpas ou: ou debloke l ak anprent dwèt ou, figi ou oswa kòd aparèy ou. Yon fo sit pa ka sèvi avè l.</value>
+  </data>
+  <data name="Passkeys_None" xml:space="preserve">
+    <value>Ou poko gen kle aksè.</value>
+  </data>
+  <data name="Passkeys_Name" xml:space="preserve">
+    <value>Non</value>
+  </data>
+  <data name="Passkeys_AddedOn" xml:space="preserve">
+    <value>Ajoute</value>
+  </data>
+  <data name="Passkeys_LastUsed" xml:space="preserve">
+    <value>Dènye fwa li sèvi</value>
+  </data>
+  <data name="Passkeys_NeverUsed" xml:space="preserve">
+    <value>Jamè</value>
+  </data>
+  <data name="Passkeys_Remove" xml:space="preserve">
+    <value>Retire</value>
+  </data>
+  <data name="Passkeys_Full" xml:space="preserve">
+    <value>Ou gen {0} kle aksè, se maksimòm yon kont ka genyen. Retire youn pou ajoute yon lòt.</value>
+  </data>
+  <data name="Passkeys_Added" xml:space="preserve">
+    <value>Kle aksè ou ajoute. Kounye a ou ka konekte avè l.</value>
+  </data>
+  <data name="Passkeys_Removed" xml:space="preserve">
+    <value>Kle aksè a retire. Tout lòt navigatè, ak aplikasyon ki rete konekte pou ou yo, dekonekte.</value>
+  </data>
+  <data name="Passkeys_Back" xml:space="preserve">
+    <value>Retounen nan kle aksè ou yo</value>
+  </data>
+  <data name="PasskeyAdd_Title" xml:space="preserve">
+    <value>Ajoute yon kle aksè</value>
+  </data>
+  <data name="PasskeyAdd_Intro" xml:space="preserve">
+    <value>Tape modpas ou anvan, pou okenn lòt moun pa ka ajoute yon kle aksè sou kont ou.</value>
+  </data>
+  <data name="PasskeyAdd_Continue" xml:space="preserve">
+    <value>Kontinye</value>
+  </data>
+  <data name="PasskeyAdd_NameHint" xml:space="preserve">
+    <value>Pou ou ka rekonèt li pita: « Òdinatè travay », pa egzanp.</value>
+  </data>
+  <data name="PasskeyAdd_Next" xml:space="preserve">
+    <value>Apre sa, navigatè ou ap mande w ki kote pou l kenbe kle aksè a, epi pou ou debloke l.</value>
+  </data>
+  <data name="PasskeyAdd_Create" xml:space="preserve">
+    <value>Kreye kle aksè a</value>
+  </data>
+  <data name="PasskeyAdd_Unsupported" xml:space="preserve">
+    <value>Navigatè sa a pa ka ajoute yon kle aksè isit la. Eseye yon navigatè ki ajou, oswa yon lòt aparèy.</value>
+  </data>
+  <data name="PasskeyAdd_NotMade" xml:space="preserve">
+    <value>Pa gen kle aksè ki kreye. Eseye ankò.</value>
+  </data>
+  <data name="PasskeyAdd_Already" xml:space="preserve">
+    <value>Aparèy sa a oswa jesyonè modpas sa a gen yon kle aksè deja pou kont sa a.</value>
+  </data>
+  <data name="PasskeyAdd_Refused" xml:space="preserve">
+    <value>Nou pa t ka ajoute kle aksè a. Tape modpas ou pou eseye ankò.</value>
+  </data>
+  <data name="PasskeyRemove_Title" xml:space="preserve">
+    <value>Retire yon kle aksè</value>
+  </data>
+  <data name="PasskeyRemove_Intro" xml:space="preserve">
+    <value>Kle aksè {0} p ap konekte w ankò.</value>
+  </data>
+  <data name="PasskeyRemove_Hint" xml:space="preserve">
+    <value>Tout lòt navigatè, ak aplikasyon ki rete konekte pou ou yo, ap dekonekte. Sa a ap rete konekte. Aparèy ou oswa jesyonè modpas ou toujou kenbe kle aksè a: efase l la tou.</value>
+  </data>
+  <data name="PasskeyRemove_Submit" xml:space="preserve">
+    <value>Retire kle aksè a</value>
+  </data>
+  <data name="Action_PasskeysLeft" xml:space="preserve">
+    <value>Kle aksè sou kont sa a: {0}. Yo toujou ka konekte. Si gen youn ou pa rekonèt, retire l nan « Kle aksè » sou paj kont ou.</value>
+  </data>
 </root>

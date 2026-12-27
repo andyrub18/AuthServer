@@ -69,7 +69,7 @@ internal static partial class AdminApiEndpoints
         {
             AdminApiLog.UserCreated(Logger(context), Caller(context), result.Value!.Id);
             context.Response.Headers.Location = $"{context.Request.PathBase}/{BasePath}/users/{result.Value.Id}";
-            return AdminApiResults.Ok(UserResponse.From(result.Value), StatusCodes.Status201Created);
+            return AdminApiResults.Ok(UserResponse.From(result.Value, passkeyCount: 0), StatusCodes.Status201Created);
         }
 
         // The existing user's id, so the caller can link to them: it may read users anyway.
@@ -86,7 +86,7 @@ internal static partial class AdminApiEndpoints
     // An exact email lookup: what a product needs to link its own records to a user. A POST, so the address stays out of the URL
     // and every log that keeps URLs (CLAUDE.md, rule 7).
     private static async Task<IResult> LookupUsersAsync(
-        HttpContext context, [FromServices] UserAdminService users, CancellationToken cancellationToken)
+        HttpContext context, [FromServices] UserAdminService users, [FromServices] PasskeyService passkeys, CancellationToken cancellationToken)
     {
         var (body, problem) = await AdminApiResults.ReadAsync<UserLookupRequest>(context.Request, cancellationToken);
         if (body is null)
@@ -96,12 +96,13 @@ internal static partial class AdminApiEndpoints
             return AdminApiResults.Invalid("An 'email' is required.");
 
         var user = await users.FindByEmailAsync(body.Email);
-        return AdminApiResults.Ok(new ItemsResponse<UserResponse>(user is null ? [] : [UserResponse.From(user)]));
+        return AdminApiResults.Ok(new ItemsResponse<UserResponse>(
+            user is null ? [] : [UserResponse.From(user, await passkeys.CountAsync(user, cancellationToken))]));
     }
 
     // Listing and searching, a page at a time (ADR-0007). A POST for the same reason as the lookup: its terms are often addresses.
     private static async Task<IResult> SearchUsersAsync(
-        HttpContext context, [FromServices] UserAdminService users, CancellationToken cancellationToken)
+        HttpContext context, [FromServices] UserAdminService users, [FromServices] PasskeyService passkeys, CancellationToken cancellationToken)
     {
         var (body, problem) = await AdminApiResults.ReadAsync<UserSearchRequest>(context.Request, cancellationToken);
         if (body is null)
@@ -113,15 +114,20 @@ internal static partial class AdminApiEndpoints
             return AdminApiResults.Problem(StatusCodes.Status400BadRequest, result);
 
         var page = result.Value!;
-        return AdminApiResults.Ok(new PageResponse<UserResponse>([.. page.Items.Select(UserResponse.From)], page.Next));
+        var counts = await passkeys.CountAsync([.. page.Items.Select(user => user.Id)], cancellationToken);
+        return AdminApiResults.Ok(new PageResponse<UserResponse>(
+            [.. page.Items.Select(user => UserResponse.From(user, counts.GetValueOrDefault(user.Id)))], page.Next));
     }
 
-    private static async Task<IResult> GetUserAsync(Guid id, [FromServices] UserAdminService users) =>
-        await users.FindAsync(id) is { } user ? AdminApiResults.Ok(UserResponse.From(user)) : UserNotFound();
+    private static async Task<IResult> GetUserAsync(
+        Guid id, [FromServices] UserAdminService users, [FromServices] PasskeyService passkeys, CancellationToken cancellationToken) =>
+        await users.FindAsync(id) is { } user
+            ? AdminApiResults.Ok(UserResponse.From(user, await passkeys.CountAsync(user, cancellationToken)))
+            : UserNotFound();
 
     // A merge patch (ADR-0007). A new email address is unverified: the user verifies it before signing in again.
     private static async Task<IResult> UpdateUserAsync(
-        HttpContext context, Guid id, [FromServices] UserAdminService users, CancellationToken cancellationToken)
+        HttpContext context, Guid id, [FromServices] UserAdminService users, [FromServices] PasskeyService passkeys, CancellationToken cancellationToken)
     {
         var (body, problem) = await AdminApiResults.ReadAsync<UserPatchRequest>(context.Request, cancellationToken);
         if (body is null)
@@ -147,7 +153,7 @@ internal static partial class AdminApiEndpoints
         if (result.Succeeded)
         {
             AdminApiLog.UserUpdated(Logger(context), Caller(context), user.Id);
-            return AdminApiResults.Ok(UserResponse.From(result.Value!));
+            return AdminApiResults.Ok(UserResponse.From(result.Value!, await passkeys.CountAsync(user, cancellationToken)));
         }
 
         if (result.Code == UserAdminService.EmailTaken.Code)
@@ -232,8 +238,8 @@ internal static partial class AdminApiEndpoints
         return Results.NoContent();
     }
 
-    // ADR-0021: removes the user's authenticator app and recovery codes, which ends their sessions and refresh tokens. The same
-    // answer when they had none.
+    // Removes the user's authenticator app and recovery codes (ADR-0021), and their passkeys (ADR-0026), which ends their sessions and
+    // refresh tokens. The same answer when they had none.
     private static async Task<IResult> ResetMfaAsync(
         HttpContext context, Guid id, [FromServices] UserAdminService users, [FromServices] AuthenticatorService authenticators)
     {
@@ -243,7 +249,7 @@ internal static partial class AdminApiEndpoints
         if (user.IsAdministrator)
             return UserProtected();
 
-        if (await authenticators.RemoveAsync(user, keptSessionId: null))
+        if (await authenticators.ResetAsync(user))
             AdminApiLog.MfaReset(Logger(context), Caller(context), user.Id);
         return Results.NoContent();
     }
@@ -424,7 +430,7 @@ internal static partial class AdminApiLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} ended {Count} sessions of user {UserId}.")]
     public static partial void SessionsEnded(ILogger logger, string? clientId, int count, Guid userId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} removed the authenticator app of user {UserId}.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} removed the authenticator app and passkeys of user {UserId}.")]
     public static partial void MfaReset(ILogger logger, string? clientId, Guid userId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} sent a {Purpose} link to user {UserId}.")]

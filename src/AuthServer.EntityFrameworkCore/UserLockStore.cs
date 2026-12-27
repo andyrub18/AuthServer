@@ -22,9 +22,12 @@ internal sealed class UserLockStore(AuthServerDbContext db) : IUserLockStore
             // Requests for the same user queue here, and each reads the user once it holds the row.
             await db.Database.ExecuteSqlAsync($"SELECT 1 FROM auth.users WHERE id = {user.Id} FOR UPDATE", cancellation);
 
-            // What this scope read before, or an earlier attempt left unsaved, may be out of date: the user and their tokens as stored.
+            // What this scope read before, or an earlier attempt left unsaved, may be out of date: the user, their tokens and passkeys
+            // as stored.
             foreach (var token in db.ChangeTracker.Entries<UserToken>().Where(token => token.Entity.UserId == user.Id).ToList())
                 token.State = EntityState.Detached;
+            foreach (var passkey in db.ChangeTracker.Entries<Passkey>().Where(passkey => passkey.Entity.UserId == user.Id).ToList())
+                passkey.State = EntityState.Detached;
             await db.Entry(user).ReloadAsync(cancellation);
 
             var result = await work();
