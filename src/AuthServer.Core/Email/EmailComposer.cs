@@ -67,7 +67,7 @@ public sealed class EmailComposer(
     /// </summary>
     /// <param name="link">The link, for a message with one.</param>
     /// <param name="linkLifetime">How long the link works, for <c>{{expires}}</c>.</param>
-    /// <param name="changedAt">When the address changed, for <c>{{changed_at}}</c>.</param>
+    /// <param name="changedAt">When a notice's change happened, for <c>{{changed_at}}</c>.</param>
     public async Task<EmailMessage> ComposeAsync(
         string message,
         EmailRecipient recipient,

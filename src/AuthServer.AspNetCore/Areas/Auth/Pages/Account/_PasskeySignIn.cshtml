@@ -1,0 +1,21 @@
+@model PasskeySignInForm
+@inject PasskeyCeremonies Ceremonies
+@* A sign-in with a passkey (ADR-0026), in a form of its own: what's typed in the page's other form isn't sent with it. Hidden until
+   the script finds that the browser can do it. Nothing is drawn when passkeys are off. *@
+@if (await Ceremonies.StartSignInAsync() is { } request)
+{
+    <form method="post" asp-page-handler="Passkey" asp-route-returnUrl="@Model.ReturnUrl" class="stacked@(Model.OnlyWay ? "" : " passkey")"
+          data-passkey="@(Model.OnSignInPage ? "autofill" : "sign-in")" data-passkey-options="@request.Options" hidden>
+        <input type="hidden" name="PasskeyChallenge" value="@request.Challenge" />
+        <input type="hidden" name="PasskeyAnswer" />
+        @if (Model.OnSignInPage)
+        {
+            <input type="hidden" name="RememberMe" value="false" />
+        }
+        <p class="errors" role="alert" data-passkey-failed hidden>@(Model.OnSignInPage ? PageTexts.Passkey_NotUsed : PageTexts.LoginCode_PasskeyNotUsed)</p>
+        <div class="actions">
+            <button type="submit" class="@(Model.OnlyWay ? null : "secondary")">@PageTexts.Passkey_SignIn</button>
+        </div>
+    </form>
+    <script src="~/_content/AuthServer.AspNetCore/js/passkeys.js" defer></script>
+}

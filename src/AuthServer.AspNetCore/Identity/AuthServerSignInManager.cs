@@ -28,6 +28,7 @@ namespace AuthServer.AspNetCore.Identity;
 /// A password's failure is counted while holding the user's row (ADR-0022), so passwords sent at once can't get around lockout, nor
 /// around the 100 wrong ones in a row that block the password (ADR-0024).
 /// Both steps go through ADR-0023's limits first, and every sign-in with a wrong password checks one hash, known account or not.
+/// A passkey (ADR-0026) is both factors at once, or the second step after a password; no lockout or blocked password stops it.
 /// </remarks>
 public sealed class AuthServerSignInManager : SignInManager<User>
 {
@@ -39,6 +40,7 @@ public sealed class AuthServerSignInManager : SignInManager<User>
     private readonly SessionService _sessions;
     private readonly AuditService _audit;
     private readonly AuthenticatorService _authenticators;
+    private readonly PasskeyService _passkeys;
     private readonly ITenantContext _tenantContext;
     private readonly IUserLockStore _locks;
 
@@ -56,6 +58,7 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         SessionService sessions,
         AuditService audit,
         AuthenticatorService authenticators,
+        PasskeyService passkeys,
         ITenantContext tenantContext,
         IUserLockStore locks)
         : base(userManager, contextAccessor, claimsFactory, optionsAccessor, logger, schemes, confirmation)
@@ -64,12 +67,15 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         _sessions = sessions;
         _audit = audit;
         _authenticators = authenticators;
+        _passkeys = passkeys;
         _tenantContext = tenantContext;
         _locks = locks;
     }
 
     // Internal types, so not constructor parameters of this public class.
     private RequestLimits Limits => Context.RequestServices.GetRequiredService<RequestLimits>();
+
+    private PasskeyCeremonies Ceremonies => Context.RequestServices.GetRequiredService<PasskeyCeremonies>();
 
     private DecoyPassword Decoy => Context.RequestServices.GetRequiredService<DecoyPassword>();
 
@@ -282,8 +288,8 @@ public sealed class AuthServerSignInManager : SignInManager<User>
 
     /// <summary>
     /// After the right password: a session, or the step to the second factor. Never Identity's two-factor cookie, which is a host
-    /// app's if it exists, and never a remembered browser. Nothing skips the second step: Identity's callers that would (passkeys,
-    /// external sign-in) are refused until their own ADRs.
+    /// app's if it exists, and never a remembered browser. Nothing skips the second step: Identity's callers that would (its passkey
+    /// and external sign-ins) are refused. A passkey signs in through <see cref="SignInWithPasskeyAsync"/>.
     /// </summary>
     protected override async Task<IdentitySignInResult> SignInOrTwoFactorAsync(
         User user, bool isPersistent, string? loginProvider = null, bool bypassTwoFactor = false)
@@ -390,10 +396,74 @@ public sealed class AuthServerSignInManager : SignInManager<User>
     }
 
     /// <summary>
+    /// A sign-in with a passkey (ADR-0026), which names the user by itself: from the sign-in page, a complete sign-in with <c>amr</c>
+    /// <c>pop mfa</c>; with <paramref name="secondStep"/>, the second step of the password this browser holds, whose user it must be,
+    /// with <c>pwd pop mfa</c>. Refused, it records <c>user.sign_in_failed</c> (<c>passkey_refused</c>, without a subject unless the
+    /// password named the user, or <c>disabled</c>), and counts for the IP address (ADR-0023), never toward a lockout: a signature
+    /// can't be guessed, and anyone could lock an account. Nor does a lockout or a blocked password stop it: both protect the
+    /// password, and their counts stay as they are.
+    /// </summary>
+    /// <param name="isPersistent">"Keep me signed in"; the second step takes the password's.</param>
+    internal async Task<PasskeySignIn> SignInWithPasskeyAsync(string? credential, string? challenge, bool isPersistent, bool secondStep)
+    {
+        using var turn = await Limits.EnterSignInAsync(normalizedEmail: null);
+        if (turn.IsRefused)
+            return new PasskeySignIn(PasskeyOutcome.RateLimited);
+
+        var signIn = await CheckPasskeyAsync(credential, challenge, isPersistent, secondStep);
+        if (signIn.Outcome is PasskeyOutcome.Refused)
+            turn.CountFailure();
+        return signIn;
+    }
+
+    private async Task<PasskeySignIn> CheckPasskeyAsync(string? credential, string? challenge, bool isPersistent, bool secondStep)
+    {
+        var pending = secondStep ? await GetTwoFactorUserAsync() : null;
+        if (secondStep && pending is null)
+            return new PasskeySignIn(PasskeyOutcome.Expired);
+        var stamp = pending?.User.SecurityStamp;
+
+        if (await Ceremonies.CheckSignInAsync(credential, challenge) is not { } answer || (pending is not null && pending.User.Id != answer.User.Id))
+            return await RefusePasskeyAsync(AuditReasons.PasskeyRefused, pending?.User);
+
+        var user = answer.User;
+        switch (await _passkeys.UseAsync(user, answer.Passkey, answer.ChallengeMadeAt, stamp))
+        {
+            case PasskeyUse.Spent:
+                return await RefusePasskeyAsync(AuditReasons.PasskeyRefused, pending?.User);
+            case PasskeyUse.Disabled:
+                return await RefusePasskeyAsync(AuditReasons.Disabled, user);
+            case PasskeyUse.Stale:
+                return new PasskeySignIn(PasskeyOutcome.Expired);
+        }
+
+        // The user as read again with their passkey. Not disabled, so what's left is their address, as after a right password.
+        if (!await CanSignInAsync(user))
+        {
+            await RefusePasskeyAsync(AuditReasons.EmailUnconfirmed, user);
+            return new PasskeySignIn(PasskeyOutcome.EmailUnconfirmed, user);
+        }
+
+        if (secondStep)
+            await Context.SignOutAsync(AuthServerDefaults.TwoFactorScheme);
+        await SignInWithClaimsAsync(user, pending?.IsPersistent ?? isPersistent,
+            AuthenticationMethods.ClaimsFor(secondStep ? AuthenticationMethods.PasswordAndPasskey : AuthenticationMethods.Passkey));
+        return new PasskeySignIn(PasskeyOutcome.Succeeded);
+    }
+
+    private async Task<PasskeySignIn> RefusePasskeyAsync(string reason, User? user)
+    {
+        await _audit.RecordAsync(new AuditRecord(
+            AuditActions.UserSignInFailed, user is null ? null : AuditSubject.User(user.Id), reason, Actor: AuditActor.Anonymous));
+        return new PasskeySignIn(PasskeyOutcome.Refused);
+    }
+
+    /// <summary>
     /// Setting up an authenticator app at sign-in, in a tenant that requires one, for a user who has none: a code from the new
     /// <paramref name="key"/> stores it (<see cref="AuthenticatorService.EnableAsync"/>) and opens the session, with <c>amr</c>
     /// <c>pwd otp mfa</c>. The recovery codes come back, to be shown once. A key set up since the password step, in another
-    /// browser, is never replaced from here: the user types a code from it. Limited as <see cref="SignInWithCodeAsync"/> is.
+    /// browser, is never replaced from here: the user types a code from it. Nor can a user who has a passkey set one up here: only
+    /// their password was proven (ADR-0026). Limited as <see cref="SignInWithCodeAsync"/> is.
     /// </summary>
     public async Task<(SecondStep Outcome, IReadOnlyList<string> RecoveryCodes)> SetUpAndSignInAsync(string key, string? code)
     {
@@ -459,8 +529,8 @@ public sealed class AuthServerSignInManager : SignInManager<User>
     /// <summary>Two-factor is on when the user turned it on, even if the key can't be read: then only recovery codes work.</summary>
     public override Task<bool> IsTwoFactorEnabledAsync(User user) => Task.FromResult(user.TwoFactorEnabled);
 
-    // Passkeys come with their own ADR. Identity's keep their state in its two-factor scheme, a host app's if it exists, and its
-    // passkey sign-in skips the second step.
+    // Identity's own passkey methods stay refused (ADR-0026): they keep their state in its two-factor scheme, a host app's if it
+    // exists, follow the app-wide IdentityPasskeyOptions, and would take the same answer twice.
     public override Task<string> MakePasskeyCreationOptionsAsync(PasskeyUserEntity userEntity) => throw NoPasskeys();
 
     public override Task<string> MakePasskeyRequestOptionsAsync(User? user) => throw NoPasskeys();
@@ -471,7 +541,7 @@ public sealed class AuthServerSignInManager : SignInManager<User>
 
     public override Task<IdentitySignInResult> PasskeySignInAsync(string credentialJson) => throw NoPasskeys();
 
-    private static NotSupportedException NoPasskeys() => new("AuthServer has no passkeys yet.");
+    private static NotSupportedException NoPasskeys() => new("AuthServer signs in with passkeys through its own pages (ADR-0026).");
 
     internal static IdentitySignInResult ToIdentityResult(SecondStep outcome) => outcome switch
     {
@@ -600,12 +670,34 @@ public enum SecondStep
     /// <summary>No step to a second factor in this browser, or it expired or no longer holds: sign in again.</summary>
     Expired,
 
-    /// <summary>The user has no authenticator app yet, and the tenant requires one: set one up.</summary>
+    /// <summary>The user has no authenticator app, and the tenant requires a second factor: set one up, or use their passkey.</summary>
     NeedsSetup,
 
-    /// <summary>The user already has an authenticator app: type a code from it.</summary>
+    /// <summary>The user already has an authenticator app, or a passkey: use that.</summary>
     AlreadySetUp,
 
     /// <summary>A limit was reached (ADR-0023): nothing was checked. The response's status is set to 429.</summary>
     RateLimited,
 }
+
+/// <summary>How a sign-in with a passkey went (ADR-0026).</summary>
+internal enum PasskeyOutcome
+{
+    /// <summary>The session is open.</summary>
+    Succeeded,
+
+    /// <summary>One answer for every refusal: unknown, another tenant's, already used, a disabled user, a page left open too long.</summary>
+    Refused,
+
+    /// <summary>The right passkey, for an account whose address isn't confirmed.</summary>
+    EmailUnconfirmed,
+
+    /// <summary>The second step this browser held has expired or no longer holds: sign in again.</summary>
+    Expired,
+
+    /// <summary>A limit was reached (ADR-0023): nothing was checked. The response's status is set to 429.</summary>
+    RateLimited,
+}
+
+/// <param name="User">For <see cref="PasskeyOutcome.EmailUnconfirmed"/>: who the passkey proved it is.</param>
+internal sealed record PasskeySignIn(PasskeyOutcome Outcome, User? User = null);

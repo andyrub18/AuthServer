@@ -109,4 +109,12 @@ The link works for {{expires}}. If it wasn't you, ignore this email.</value>
   <data name="duration_days_other" xml:space="preserve">
     <value>{0} days</value>
   </data>
+  <data name="passkey_added_subject" xml:space="preserve">
+    <value>A passkey was added to your account</value>
+  </data>
+  <data name="passkey_added_body" xml:space="preserve">
+    <value>A passkey was added to your account at {{tenant}} on {{changed_at}}. Whoever has it can sign in to that account without the password.
+
+If you didn't add it, sign in, remove it under “Passkeys” on your account page, then change your password. If you can't sign in, contact whoever manages your account at {{tenant}}.</value>
+  </data>
 </root>

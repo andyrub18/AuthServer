@@ -26,6 +26,8 @@
         <dd>@(Model.PasswordBlocked ? "Yes, until they set a new one" : "No")</dd>
         <dt>Two-step sign-in</dt>
         <dd>@(Model.MfaEnabled ? "On: an authenticator app and recovery codes" : "Off")</dd>
+        <dt>Passkeys</dt>
+        <dd>@Model.Passkeys</dd>
         <dt>Administrator</dt>
         <dd>@(Model.Administrator ? "Yes, of this tenant" : "No")</dd>
         <dt>Created</dt>
@@ -180,14 +182,14 @@
     </p>
 </section>
 
-@if (Model.MfaEnabled && !Model.IsSelf)
+@if ((Model.MfaEnabled || Model.Passkeys > 0) && !Model.IsSelf)
 {
     <section class="card">
         <h2>Two-step sign-in</h2>
         <form method="post" asp-page-handler="RemoveMfa" asp-route-id="@Model.Id" class="stacked">
-            <p class="hint">For a user who lost their phone and their recovery codes. Removing their authenticator app and recovery codes
-                ends their sessions and revokes their tokens. If the tenant requires two-step sign-in, they set up a new app at their
-                next sign-in.</p>
+            <p class="hint">For a user who lost their phone and their recovery codes. Their authenticator app, recovery codes and passkeys
+                are all removed, their sessions end and their tokens are revoked. If the tenant requires two-step sign-in, they set up an
+                app at their next sign-in.</p>
             @if (Model.AsksPassword)
             {
                 <label for="password-mfa">Your password</label>

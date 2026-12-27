@@ -33,18 +33,24 @@ public static class EmailMessages
     /// <summary>The notice to an old address that it no longer signs in (ADR-0011, ADR-0014). It holds no link.</summary>
     public const string EmailChanged = "email_changed";
 
+    /// <summary>The notice that a passkey was added to the account (ADR-0026). It holds no link.</summary>
+    public const string PasskeyAdded = "passkey_added";
+
     public static IReadOnlyList<string> All { get; } =
-        [Invitation, Registration, EmailVerification, PasswordReset, PasswordResetRequested, AccountSetupRequested, EmailChange, EmailChanged];
+    [
+        Invitation, Registration, EmailVerification, PasswordReset, PasswordResetRequested, AccountSetupRequested, EmailChange, EmailChanged,
+        PasskeyAdded,
+    ];
 
     public static bool Exists(string? message) => message is not null && All.Contains(message, StringComparer.Ordinal);
 
-    /// <summary>Whether the message carries a link: every one but <see cref="EmailChanged"/>.</summary>
-    public static bool HasLink(string message) => message != EmailChanged;
+    /// <summary>Whether the message carries a link: every one but the notices, <see cref="EmailChanged"/> and <see cref="PasskeyAdded"/>.</summary>
+    public static bool HasLink(string message) => message is not (EmailChanged or PasskeyAdded);
 
     /// <summary>
     /// Whether the message may greet its recipient by name: only <see cref="PasswordReset"/>, the link an administrator sends
     /// (ADR-0018). Whoever chose the names may not own the address (ADR-0017), anyone can ask for "forgot password", and the
-    /// notice to an old address warns against someone who may have chosen them. A new message offers none.
+    /// notices warn against someone who may have chosen them. A new message offers none.
     /// </summary>
     public static bool OffersNames(string message) => message is PasswordReset;
 
@@ -80,7 +86,7 @@ public static class EmailPlaceholders
     /// <summary>How long the link works, in words.</summary>
     public const string Expires = "expires";
 
-    /// <summary>When the address changed, as <c>yyyy-MM-dd HH:mm UTC</c>.</summary>
+    /// <summary>When a notice's change happened, as <c>yyyy-MM-dd HH:mm UTC</c>.</summary>
     public const string ChangedAt = "changed_at";
 
     /// <summary><c>{{name}}</c>.</summary>

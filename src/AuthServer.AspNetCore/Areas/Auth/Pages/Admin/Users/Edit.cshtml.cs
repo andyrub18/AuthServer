@@ -17,13 +17,14 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Users;
 /// out everywhere (ADR-0004). The console manages AuthServer's administrators too, but an administrator can't disable themselves or
 /// change their own email address: either would lock them out, and the tenant might have no other administrator. Changing another
 /// administrator's address, sending them a link or disabling them asks for one's own password (ADR-0011). So does removing their
-/// authenticator app (ADR-0021).
+/// authenticator app and passkeys (ADR-0021, ADR-0026).
 /// </summary>
 public sealed class EditModel(
     UserAdminService users,
     UserManager<User> userManager,
     AuthServerSignInManager signInManager,
     AuthenticatorService authenticators,
+    PasskeyService passkeys,
     AuditService audit,
     SessionService sessions,
     ActionTokenService actionTokens,
@@ -42,8 +43,8 @@ public sealed class EditModel(
         ["enabled"] = "The user can sign in again.",
         ["signed_out"] = "The user's sessions ended and their tokens were revoked.",
         ["link_sent"] = "The link was sent to the user's email address.",
-        ["mfa_removed"] = "Two-step sign-in is off for this user: their sessions ended and their tokens were revoked. If the tenant "
-            + "requires it, they set up an authenticator app again at their next sign-in.",
+        ["mfa_removed"] = "The user's authenticator app, recovery codes and passkeys are removed: their sessions ended and their tokens "
+            + "were revoked. If the tenant requires two-step sign-in, they set up an authenticator app at their next sign-in.",
     };
 
     [BindProperty]
@@ -62,6 +63,9 @@ public sealed class EditModel(
 
     /// <summary>The user has an authenticator app (ADR-0021).</summary>
     public bool MfaEnabled { get; private set; }
+
+    /// <summary>How many passkeys the user has (ADR-0026). Their names are the user's own, and never shown here.</summary>
+    public int Passkeys { get; private set; }
 
     public Guid Id { get; private set; }
 
@@ -165,8 +169,8 @@ public sealed class EditModel(
     }
 
     /// <summary>
-    /// Removes the user's authenticator app and recovery codes (ADR-0021): their sessions end and their tokens are revoked. One's own
-    /// goes on one's account page, which asks for a code.
+    /// Removes the user's authenticator app and recovery codes (ADR-0021), and their passkeys (ADR-0026): their sessions end and their
+    /// tokens are revoked. One's own go on one's account pages, which ask for a code.
     /// </summary>
     public async Task<IActionResult> OnPostRemoveMfaAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -174,11 +178,11 @@ public sealed class EditModel(
             return NotFound();
 
         if (IsSelf)
-            return Refused(user, ["Turn off your own two-step sign-in on your account page."]);
+            return Refused(user, ["Remove your own authenticator app and passkeys on your account page."]);
         if (await PasswordRefusalAsync(user, AdministratorPassword.RemoveMfa) is { } refusal)
             return refusal;
 
-        await authenticators.RemoveAsync(user, keptSessionId: null);
+        await authenticators.ResetAsync(user);
         return RedirectToPage(new { id, done = "mfa_removed" });
     }
 
@@ -240,6 +244,7 @@ public sealed class EditModel(
         AsksPassword = AdministratorPassword.IsAsked(user, IsSelf);
         AsksCode = AsksPassword && await AdministratorPassword.AsksCodeAsync(signInManager, User);
         MfaEnabled = user.TwoFactorEnabled;
+        Passkeys = await passkeys.CountAsync(user, cancellationToken);
         Links = LinksFor(user);
         return user;
     }

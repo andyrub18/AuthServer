@@ -81,7 +81,7 @@ public sealed class MfaAdministrationTests(AuthServerFactory factory)
         var response = await browser.PostWithTokenFromAsync(edit, $"{edit}?handler=RemoveMfa",
             ("YourPassword", TestData.Password), ("YourCode", Totp.Code(authenticator.Key, 2)));
 
-        Assert.Contains("Turn off your own two-step sign-in on your account page.", await response.Content.ReadAsStringAsync(Cancellation));
+        Assert.Contains("Remove your own authenticator app and passkeys on your account page.", await response.Content.ReadAsStringAsync(Cancellation));
         Assert.True((await factory.StoredUserAsync(factory.Tenant, admin.Id))!.TwoFactorEnabled);
     }
 

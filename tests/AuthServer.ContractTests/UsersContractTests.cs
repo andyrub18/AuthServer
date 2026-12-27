@@ -29,6 +29,7 @@ public sealed class UsersContractTests(ContractServer server)
         Assert.Equal(JsonValueKind.String, user.GetProperty("createdAt").ValueKind);
         Assert.Equal(JsonValueKind.Null, user.GetProperty("disabledAt").ValueKind);
         Assert.False(user.GetProperty("mfaEnabled").GetBoolean());
+        Assert.Equal(0, user.GetProperty("passkeyCount").GetInt32());
     }
 
     [Fact]

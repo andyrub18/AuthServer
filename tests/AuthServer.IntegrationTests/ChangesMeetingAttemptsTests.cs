@@ -241,8 +241,8 @@ public sealed class ChangesMeetingAttemptsTests(AuthServerFactory factory)
         await signedIn.SignInWithCodeAsync(factory.Tenant, user.Email!, Totp.Code(authenticator.Key, 1));
 
         await WrongPasswordAfterAsync(user, () => factory.UseAsync<IServiceProvider, bool>(factory.Tenant, async services =>
-            await services.GetRequiredService<AuthenticatorService>().RemoveAsync(
-                (await services.GetRequiredService<UserManager<User>>().FindByIdAsync(user.Id.ToString()))!, keptSessionId: null)));
+            await services.GetRequiredService<AuthenticatorService>().ResetAsync(
+                (await services.GetRequiredService<UserManager<User>>().FindByIdAsync(user.Id.ToString()))!)));
 
         await AssertFinishedAsync(user, AuditActions.UserMfaRemoved);
         Assert.False((await StoredAsync(user)).TwoFactorEnabled);

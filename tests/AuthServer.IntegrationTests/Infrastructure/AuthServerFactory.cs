@@ -111,11 +111,11 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
         });
 
     /// <summary>
-    /// A second server on the same database, with OpenIddict logging at Trace (its most talkative level: tokens, payloads, claims) into
-    /// the same <see cref="Logs"/>. Its signing keys are its own: drive a whole flow through it, with <see cref="CreateBrowser(WebApplicationFactory{Program})"/>.
+    /// A second server on the same database, with OpenIddict, or another <paramref name="category"/>, logging at Trace (its most
+    /// talkative level: tokens, payloads, claims) into the same <see cref="Logs"/>. Its signing keys are its own: drive a whole flow through it, with <see cref="CreateBrowser(WebApplicationFactory{Program})"/>.
     /// </summary>
-    public WebApplicationFactory<Program> WithTraceLogging() =>
-        WithWebHostBuilder(builder => builder.ConfigureLogging(logging => logging.AddFilter<CapturingLoggerProvider>("OpenIddict", LogLevel.Trace)));
+    public WebApplicationFactory<Program> WithTraceLogging(string category = "OpenIddict") =>
+        WithWebHostBuilder(builder => builder.ConfigureLogging(logging => logging.AddFilter<CapturingLoggerProvider>(category, LogLevel.Trace)));
 
     /// <summary>
     /// A server where one failed sign-in spends an IP address's budget, for 15 minutes. Shared: give each test's browsers addresses of

@@ -10,13 +10,15 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Account;
 /// <summary>
 /// Setting up an authenticator app at sign-in (ADR-0021), for a user without one in a tenant that requires it: after the right
 /// password, under the step's own cookie. A code from the new key stores it and opens the session; the recovery codes are shown
-/// once, then the user continues.
+/// once, then the user continues. A user who has a passkey never sets one up here: they use the passkey (ADR-0026), or someone who
+/// only knows the password could set up their own app.
 /// No cache keeps its answers: each may show a key or recovery codes.
 /// </summary>
 [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
 public sealed class LoginSetupModel(
     AuthServerSignInManager signInManager,
     AuthenticatorService authenticators,
+    PasskeyService passkeys,
     ITenantContext tenantContext) : PageModel
 {
     // Both bind from the posted form only, never from a query string.
@@ -50,7 +52,7 @@ public sealed class LoginSetupModel(
     {
         if (await signInManager.GetTwoFactorUserAsync() is not { } pending || tenantContext.Current?.RequiresMfa != true)
             return RedirectToPage("./Login", new { ReturnUrl = LocalReturnUrl });
-        if (pending.User.TwoFactorEnabled)
+        if (await HasSecondFactorAsync(pending.User))
             return RedirectToPage("./LoginCode", new { ReturnUrl = LocalReturnUrl });
 
         ShowNewKey(pending.User);
@@ -66,6 +68,9 @@ public sealed class LoginSetupModel(
         }
 
         var user = pending.User;
+        if (await HasSecondFactorAsync(user))
+            return RedirectToPage("./LoginCode", new { ReturnUrl = LocalReturnUrl });
+
         if (SetupKeys.Unprotect(user, SetupKey) is not { } key)
         {
             // The page sat for too long: a new key, to scan again.
@@ -96,6 +101,8 @@ public sealed class LoginSetupModel(
                 return Page();
         }
     }
+
+    private async Task<bool> HasSecondFactorAsync(User user) => user.TwoFactorEnabled || await passkeys.CountAsync(user) > 0;
 
     private void ShowNewKey(User user)
     {

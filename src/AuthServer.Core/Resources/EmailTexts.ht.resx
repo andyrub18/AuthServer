@@ -108,4 +108,12 @@ Lyen an bon pandan {{expires}}. Si se pa t ou, pa okipe imèl sa a.</value>
   <data name="duration_days_other" xml:space="preserve">
     <value>{0} jou</value>
   </data>
+  <data name="passkey_added_subject" xml:space="preserve">
+    <value>Yo ajoute yon kle aksè sou kont ou</value>
+  </data>
+  <data name="passkey_added_body" xml:space="preserve">
+    <value>Yo ajoute yon kle aksè sou kont ou nan {{tenant}} le {{changed_at}}. Moun ki gen li ka konekte nan kont sa a san modpas la.
+
+Si se pa ou ki ajoute l, konekte, retire l nan « Kle aksè » sou paj kont ou, epi chanje modpas ou. Si ou pa ka konekte, kontakte moun ki jere kont ou nan {{tenant}}.</value>
+  </data>
 </root>

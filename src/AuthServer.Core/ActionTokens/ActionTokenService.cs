@@ -354,8 +354,8 @@ public sealed class ActionTokenService(
         }
         finally
         {
-            data["notice"] = await EmailChangedNotice.SendAsync(
-                emailSender, emailComposer, logger, user, oldEmail, oldVerified, timeProvider.GetUtcNow());
+            data["notice"] = await AccountNotice.SendAsync(
+                emailSender, emailComposer, logger, EmailMessages.EmailChanged, user, oldEmail, oldVerified, timeProvider.GetUtcNow());
         }
 
         await audit.RecordAsync(new AuditRecord(AuditActions.UserEmailChanged, AuditSubject.User(user.Id), Data: data));

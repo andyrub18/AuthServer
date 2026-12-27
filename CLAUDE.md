@@ -19,7 +19,9 @@ password (ADR-0019), and seeding refuses a password without a verified address (
 apps with recovery codes, sign-in's second step and a tenant's requirement are built (ADR-0021), passwords or codes sent
 at once each count toward lockout (ADR-0022), and rate limits per IP address, typed email address and service client are built, with
 one answer for every refused sign-in (ADR-0023), and so is the password policy: a length per tenant, a built-in list of common
-passwords, and a password blocked after 100 wrong ones in a row (ADR-0024, amended by ADR-0025); passkeys are next. See `docs/vision.md`, section 8.
+passwords, and a password blocked after 100 wrong ones in a row (ADR-0024, amended by ADR-0025). Passkeys, as a
+whole sign-in or after a password, are built too (ADR-0026); a requirement per user and the retention of audit events
+(ADR-0006) are left. See `docs/vision.md`, section 8.
 
 ## Read before working
 

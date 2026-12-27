@@ -29,6 +29,9 @@ public sealed class IndexModel(UserManager<User> userManager, SessionService ses
 
     public bool IsAdministrator { get; private set; }
 
+    /// <summary>This server can have passkeys (ADR-0026).</summary>
+    public bool HasPasskeys => Account.PasskeysModel.AreAvailable(HttpContext);
+
     public IReadOnlyList<Session> Sessions { get; private set; } = [];
 
     public Guid? CurrentSessionId { get; private set; }

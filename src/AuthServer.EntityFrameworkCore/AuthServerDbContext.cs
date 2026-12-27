@@ -37,6 +37,9 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
     /// <summary>The query filter that hides erased users (ADR-0007). A query that must see them ignores this filter, and only this one.</summary>
     public const string ErasedUsersFilter = "ErasedUsers";
 
+    // WebAuthn's longest credential id.
+    private const int MaxCredentialIdLength = 1023;
+
     private static readonly PropertyInfo CurrentTenantIdProperty =
         typeof(AuthServerDbContext).GetProperty(nameof(CurrentTenantId), BindingFlags.Instance | BindingFlags.NonPublic)!;
 
@@ -55,6 +58,9 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
     public DbSet<TenantLogo> TenantLogos => Set<TenantLogo>();
 
     public DbSet<EmailTemplate> EmailTemplates => Set<EmailTemplate>();
+
+    // Not UserPasskeys: Identity's context has a set of that name for its own entity, which the model leaves out (schema version 1).
+    public DbSet<Passkey> Passkeys => Set<Passkey>();
 
     /// <summary>The tenant the query filters and the connection's row-level security setting use. None matches no row.</summary>
     internal Guid? CurrentTenantId => tenantContext.Current?.Id;
@@ -128,6 +134,17 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
         builder.Entity<UserClaim>().ToTable("user_claims");
         builder.Entity<UserLogin>().ToTable("user_logins");
         builder.Entity<UserToken>().ToTable("user_tokens");
+
+        // ADR-0026: AuthServer's own table. Identity's needs its schema version 3, an app-wide option that is a host app's.
+        builder.Entity<Passkey>(passkey =>
+        {
+            passkey.ToTable("user_passkeys");
+            passkey.HasOne<User>().WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Cascade);
+            passkey.HasIndex(p => new { p.TenantId, p.CredentialId }).IsUnique();
+            passkey.Property(p => p.CredentialId).HasMaxLength(MaxCredentialIdLength);
+            passkey.Property(p => p.Name).HasMaxLength(PasskeyService.MaxNameLength);
+            passkey.Property(p => p.Transports).HasColumnType("text[]");
+        });
 
         builder.Entity<AuthServerApplication>(application =>
         {

@@ -1,0 +1,28 @@
+@page "{id:guid}"
+@model PasskeyRemoveModel
+@{
+    ViewData["Title"] = PageTexts.PasskeyRemove_Title;
+}
+
+<section class="card narrow">
+    <h1>@PageTexts.PasskeyRemove_Title</h1>
+    <form method="post" class="stacked">
+        <div asp-validation-summary="ModelOnly" class="errors"></div>
+        <p>@Texts.WithStrong(PageTexts.PasskeyRemove_Intro, Model.Name)</p>
+        <input type="email" name="username" value="@Model.Email" autocomplete="username" readonly hidden />
+
+        <label for="password">@PageTexts.Common_CurrentPassword</label>
+        <input id="password" name="Password" type="password" autocomplete="current-password" autofocus />
+        @if (Model.AsksCode)
+        {
+            <label for="code">@PageTexts.Common_Code</label>
+            <input id="code" name="Code" autocomplete="one-time-code" />
+        }
+
+        <p class="muted">@PageTexts.PasskeyRemove_Hint</p>
+        <div class="actions">
+            <button type="submit" class="danger">@PageTexts.PasskeyRemove_Submit</button>
+        </div>
+    </form>
+    <p class="muted"><a asp-page="./Passkeys">@PageTexts.Passkeys_Back</a></p>
+</section>
