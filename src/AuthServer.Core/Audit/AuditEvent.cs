@@ -4,8 +4,9 @@ using AuthServer.Core.Tenancy;
 namespace AuthServer.Core.Audit;
 
 /// <summary>
-/// A record of a security or administration action, in its tenant (ADR-0006). Append-only: the database refuses to change or delete
-/// one. It names people and apps by id only: never an email address, a name, a secret or anything a person typed.
+/// A record of a security or administration action, in its tenant (ADR-0006). Append-only: the database refuses to change one, or to
+/// delete one before its retention ends (<see cref="AuditRetentionService"/>). It names people and apps by id only: never an email
+/// address, a name, a secret or anything a person typed.
 /// </summary>
 public sealed class AuditEvent : ITenantOwned
 {

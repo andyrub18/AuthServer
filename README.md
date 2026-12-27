@@ -567,7 +567,12 @@ removed, recovery codes made and used, passkeys added and removed, a password or
 pages asked for it again, and rate limits reached (`request.limited`, once per window; its reason names the limit). Each event says who acted (a user, a service client, an operator, an
 operators' service client, `anonymous` or `system`), on what, from which IP address, and with which client. Events hold ids and codes, never an email
 address, a name or anything a person typed. The database refuses to change or delete them. Read them in the console's
-**Audit** page or with `GET /audit-events`. They're kept until retention arrives with roadmap step 5 (one year by default).
+**Audit** page or with `GET /audit-events`.
+
+Events are kept for a year, or for as long as `AuditRetention` says, in every tenant of the server. Five minutes after it starts,
+and then every hour, the server deletes the older ones, suspended tenants' included, and logs how many per tenant. That's the one way an event goes: the database refuses
+to delete any other. Lowering the setting deletes what's past the new time within the hour, for good: copy what you must keep first
+(`GET /audit-events`, tenant by tenant).
 
 A service client can also get tokens for your own APIs: give it their API scopes. Its tokens' `sub` is its client id, and
 AuthServer refuses client ids that are GUIDs, as users' ids are. An API that accepts both tells a service's token by `sub`
@@ -649,6 +654,7 @@ All settings live under `AuthServer` unless noted.
 | `InvitationLifetime`, `PasswordResetLifetime` | How long an invitation link and a link to set a new password work, unless the admin API asks for another lifetime. Links asked for with "Forgot your password?" work `PasswordResetLifetime`, whatever they do. Defaults: 7 days, 1 hour. At most 30 days. |
 | `EmailChangeLifetime` | How long a link that changes a user's email address works. Default: 1 day. At most 30 days. |
 | `LinkRequestInterval` | The shortest time between two links of one kind that users ask for themselves: "Forgot your password?", a new confirmation link, an email change. Registration's link counts as one: "Forgot your password?" sends a new one only after this time, unless registration's email couldn't be sent. Default: 5 minutes. `00:00:00` turns it off; at most 1 day. |
+| `AuditRetention` | How long audit events, with their IP addresses, are kept in every tenant; older ones are deleted each hour. Days (`365`), or days and a time (`365.00:00:00`): `24:00:00` means 24 days in .NET, not a day. Default: 365 days. From 1 to 36,500 days (100 years). |
 | `RateLimits:FailedSignInsPerIp:Permits` / `Window` | Failed sign-ins, passwords and codes, from one IP address in all tenants together (an IPv6 address counts by its /64 network). Default: 100 per 15 minutes. As for each limit with a window: that many at once, then refilled evenly; `Permits` is at most 1,000,000 and 0 turns the limit off; `Window` is from 1 second to 1 day. |
 | `RateLimits:ChecksAtOncePerIp` | Password and code checks running at the same moment for one IP address; 100 more wait their turn. Default: 4. At most 1,000; 0 turns it off. With 0, or a high number, more failures sent at once get past `FailedSignInsPerIp`, and their address stays refused for longer afterwards: each one is paid back first. |
 | `RateLimits:SignInsPerEmail:Permits` / `Window` | Sign-in attempts, right or wrong, for one typed email address in one tenant. Default: 30 per 5 minutes. |
@@ -730,9 +736,10 @@ a content security policy, AuthServer's pages need `script-src 'self'` for passk
 and the app's don't meet either: it neither sets nor reads `IdentityOptions.Password`. To add a check of your own for AuthServer's
 users, such as a leaked passwords service, register another `IPasswordValidator<User>` (`AuthServer.Core.Users`): it runs next to
 AuthServer's, and its refusal reads "Choose another password." The lockout and confirmed email settings in `IdentityOptions` are
-still shared. `AddAuthServer` registers one
-hosted service, which sends the emails of "Forgot your password?" in the background, through the app's `IEmailSender` if it
-registered one first.
+still shared. `AddAuthServer` registers hosted services
+that work in the background: one sends the emails of "Forgot your password?", through the app's `IEmailSender` if it
+registered one first, and one deletes the audit events past `AuditRetention`, five minutes after
+the app starts and then every hour.
 
 AuthServer's pages set the culture of their own requests, to the page's language, and of nothing else. It uses neither
 ASP.NET Core's request localization nor `IStringLocalizer`, MVC's localization or Identity's error describer, so the app's

@@ -167,6 +167,8 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
         // Every test comes from one address and many share a user: the limits (ADR-0023) are for the tests about them (WithLimits).
         foreach (var limit in new[] { "FailedSignInsPerIp:Permits", "ChecksAtOncePerIp", "SignInsPerEmail:Permits", "EmailRequestsPerIp:Permits", "RequestsPerServiceClient:Permits" })
             builder.UseSetting($"AuthServer:RateLimits:{limit}", "0");
+        // The longest there is: a server's own sweep, minutes after it starts, must not take the old events of tests about the retention.
+        builder.UseSetting("AuthServer:AuditRetention", "36500");
         builder.ConfigureLogging(logging => logging.AddProvider(Logs));
         builder.ConfigureTestServices(services =>
         {

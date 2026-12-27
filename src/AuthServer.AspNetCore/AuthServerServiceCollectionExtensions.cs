@@ -60,6 +60,10 @@ public static class AuthServerServiceCollectionExtensions
         }
         if (options.LinkRequestInterval < TimeSpan.Zero || options.LinkRequestInterval > TimeSpan.FromDays(1))
             throw new InvalidOperationException("AuthServer:LinkRequestInterval must be from 0 (off) to 1 day.");
+        if (options.AuditRetention < AuditSettings.MinRetention || options.AuditRetention > AuditSettings.MaxRetention)
+            throw new InvalidOperationException(
+                $"AuthServer:AuditRetention must be from {AuditSettings.MinRetention.TotalDays} to {AuditSettings.MaxRetention.TotalDays} days, " +
+                "written as days (365) or days and a time (365.00:00:00).");
         if (options.RateLimits.Problem() is { } problem)
             throw new InvalidOperationException(problem);
         if (options.PublicOrigin is { } origin
@@ -189,9 +193,12 @@ public static class AuthServerServiceCollectionExtensions
         services.AddHostedService<LinkEmailSender>();
         services.TryAddScoped<AuditService>();
         services.TryAddScoped<IAuditContext, HttpAuditContext>();
+        services.TryAddScoped<AuditRetentionService>();
+        services.AddHostedService<AuditSweeper>();
         services.TryAddScoped<TenantProvisioning>();
         services.TryAddTransient<StartupSeeder>();
         services.Configure<SessionSettings>(sessions => sessions.Lifetime = options.SessionLifetime);
+        services.Configure<AuditSettings>(audit => audit.Retention = options.AuditRetention);
         services.Configure<ActionTokenSettings>(tokens =>
         {
             tokens.EmailVerificationLifetime = options.EmailVerificationLifetime;

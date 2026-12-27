@@ -27,6 +27,12 @@ public interface IAuditStore
 
     /// <summary>The events that match <paramref name="query"/>, newest first, at most <see cref="AuditQuery.Limit"/>.</summary>
     Task<IReadOnlyList<AuditEvent>> ListAsync(AuditQuery query, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes events that occurred before <paramref name="cutoff"/>, oldest first and at most <paramref name="limit"/>, and returns
+    /// how many. Only the retention calls it (<see cref="AuditRetentionService"/>): events are otherwise never deleted.
+    /// </summary>
+    Task<int> DeleteBeforeAsync(DateTimeOffset cutoff, int limit, CancellationToken cancellationToken = default);
 }
 
 /// <summary>One action to record. The actor and the IP address come from <see cref="IAuditContext"/>.</summary>

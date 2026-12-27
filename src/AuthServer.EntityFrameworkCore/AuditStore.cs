@@ -1,3 +1,4 @@
+using System.Globalization;
 using AuthServer.Core.Audit;
 using Microsoft.EntityFrameworkCore;
 
@@ -28,5 +29,34 @@ internal sealed class AuditStore(AuthServerDbContext db) : IAuditStore
             events = events.Where(e => e.OccurredAt >= since);
 
         return await events.OrderByDescending(e => e.Id).Take(query.Limit).ToListAsync(cancellationToken);
+    }
+
+    // Tried again whole when PostgreSQL refuses it for a conflict, such as a deadlock with another instance's sweep (ConflictRetryStrategy).
+    // Version 7 ids count from 1970, and .NET makes none for an earlier time: nothing is that old, whatever the retention.
+    public Task<int> DeleteBeforeAsync(DateTimeOffset cutoff, int limit, CancellationToken cancellationToken = default) =>
+        cutoff <= DateTimeOffset.UnixEpoch
+            ? Task.FromResult(0)
+            : db.Database.CreateExecutionStrategy().ExecuteAsync(
+                (cutoff, limit), (_, state, cancellation) => SweepAsync(state.cutoff, state.limit, cancellation), null, cancellationToken);
+
+    private async Task<int> SweepAsync(DateTimeOffset cutoff, int limit, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        // The append-only trigger lets through what's older than this, until the transaction ends (the setting's third argument).
+        var before = cutoff.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture);
+        await db.Database.ExecuteSqlAsync($"SELECT set_config({RowLevelSecurity.AuditSweepSetting}, {before}, true)", cancellationToken);
+
+        // An id is made with its event, so ids up to the cutoff's hold every older event: a range of the index by tenant and id, where
+        // the time alone would read all of the tenant's events.
+        var lastId = Guid.CreateVersion7(cutoff);
+        var deleted = await db.AuditEvents
+            .Where(e => e.Id.CompareTo(lastId) < 0 && e.OccurredAt < cutoff)
+            .OrderBy(e => e.Id)
+            .Take(limit)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+        return deleted;
     }
 }

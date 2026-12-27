@@ -188,7 +188,7 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
         });
 
         // Append-only (ADR-0006): no foreign key to users or clients, whose deletion would otherwise reach the events. The migration
-        // adds the triggers that refuse updates and deletes.
+        // adds the triggers that refuse updates and deletes, but for the retention sweep's.
         builder.Entity<AuditEvent>(audit =>
         {
             audit.ToTable("audit_events");
