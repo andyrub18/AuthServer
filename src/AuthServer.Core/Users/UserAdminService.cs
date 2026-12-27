@@ -11,14 +11,18 @@ namespace AuthServer.Core.Users;
 
 /// <param name="Id">A given id, for imports and seeding: it becomes the user's <c>sub</c>. Null: a new one.</param>
 /// <param name="Language">A BCP 47 tag; null for the tenant's default.</param>
+/// <param name="MfaRequired">The user's own requirement of a second factor (ADR-0028).</param>
 public sealed record NewUser(
-    string Email, string? FirstName, string? LastName, string? Language = null, Guid? Id = null, bool IsAdministrator = false);
+    string Email, string? FirstName, string? LastName, string? Language = null, Guid? Id = null, bool IsAdministrator = false,
+    bool MfaRequired = false);
 
 /// <summary>
 /// What to change on a user (ADR-0007). A null member stays as it is; an empty name or language clears it. The email address can't be
 /// cleared.
 /// </summary>
-public sealed record UserChanges(string? Email = null, string? FirstName = null, string? LastName = null, string? Language = null);
+/// <param name="MfaRequired">The user's own requirement of a second factor (ADR-0028).</param>
+public sealed record UserChanges(
+    string? Email = null, string? FirstName = null, string? LastName = null, string? Language = null, bool? MfaRequired = null);
 
 /// <param name="Query">Matched anywhere in the email address, the first name or the last name, ignoring case.</param>
 /// <param name="Cursor">The previous page's <see cref="UserPage.Next"/>.</param>
@@ -35,6 +39,7 @@ public sealed record UserPage(IReadOnlyList<User> Items, Guid? Next);
 public sealed partial class UserAdminService(
     UserManager<User> userManager,
     SessionService sessions,
+    IUserLockStore locks,
     IOpenIddictAuthorizationManager authorizations,
     IOpenIddictTokenManager tokens,
     IUserErasureStore erasure,
@@ -56,6 +61,9 @@ public sealed partial class UserAdminService(
     public static readonly AdminError EmailTaken = new("user.email_taken", "A user with this email address already exists.");
     public static readonly AdminError IdTaken = new("user.id_taken", "This id is already taken.");
     public static readonly AdminError Invalid = new("validation_failed", "The user is not valid.");
+
+    /// <summary>The user's own requirement of a second factor in audit events: in <c>fields</c>, and with what it now is (ADR-0028).</summary>
+    private const string MfaRequiredField = "mfa_required";
 
     /// <summary>The admin API doesn't change AuthServer's own administrators: the console does (ADR-0004).</summary>
     public static readonly AdminError Protected = new("user.protected", "This user administers AuthServer: manage them in the console.");
@@ -125,6 +133,7 @@ public sealed partial class UserAdminService(
             LastName = input.LastName?.Trim() ?? string.Empty,
             Language = string.IsNullOrWhiteSpace(input.Language) ? null : input.Language.Trim(),
             IsAdministrator = input.IsAdministrator,
+            MfaRequired = input.MfaRequired,
             EmailConfirmed = emailConfirmed,
             CreatedAt = timeProvider.GetUtcNow(),
         };
@@ -135,7 +144,8 @@ public sealed partial class UserAdminService(
         if (result.Succeeded)
         {
             // Not whether they administer AuthServer: the admin API reads events, and never returns that flag (ADR-0004).
-            await audit.RecordAsync(new AuditRecord(AuditActions.UserCreated, AuditSubject.User(user.Id)));
+            await audit.RecordAsync(new AuditRecord(AuditActions.UserCreated, AuditSubject.User(user.Id),
+                Data: user.MfaRequired ? new Dictionary<string, string> { [MfaRequiredField] = "true" } : null));
             return AdminResult<User>.Success(user);
         }
 
@@ -218,9 +228,11 @@ public sealed partial class UserAdminService(
     }
 
     /// <summary>
-    /// Changes a user's names, language or email address. A new address is unverified, and the user name follows it: the user signs in
-    /// again only after verifying it, and their sessions, tokens and pending links end now (ADR-0007). A verified old address is told
-    /// (ADR-0011). The same address in another case changes nothing.
+    /// Changes a user's names, language, email address or own requirement of a second factor. A new address is unverified, and the user
+    /// name follows it: the user signs in again only after verifying it, and their sessions, tokens and pending links end now
+    /// (ADR-0007). A verified old address is told (ADR-0011). The same address in another case changes nothing. The requirement ends
+    /// nothing itself and leaves the stamp alone (ADR-0028): sessions and refresh tokens from a password alone are refused as they're
+    /// next used, and the others go on.
     /// </summary>
     public async Task<AdminResult<User>> UpdateAsync(User user, UserChanges changes, CancellationToken cancellationToken = default)
     {
@@ -234,47 +246,42 @@ public sealed partial class UserAdminService(
         if (errors.Count > 0)
             return AdminResult<User>.Failure(Invalid, errors);
 
-        // The members that change, by name: the audit event lists them, never their values.
-        var fields = new List<string>();
         var emailChanged = email is not null && ChangesEmail(user, email);
-        if (emailChanged)
-            fields.Add("email");
-
-        var firstName = changes.FirstName?.Trim() ?? user.FirstName;
-        if (firstName != user.FirstName)
-            fields.Add("first_name");
-
-        var lastName = changes.LastName?.Trim() ?? user.LastName;
-        if (lastName != user.LastName)
-            fields.Add("last_name");
-
-        var language = changes.Language is null ? user.Language : string.IsNullOrWhiteSpace(changes.Language) ? null : changes.Language.Trim();
-        if (language != user.Language)
-            fields.Add("language");
-
-        if (fields.Count == 0)
-            return AdminResult<User>.Success(user);
-
         if (emailChanged && await userManager.FindByEmailAsync(email!) is { } other && other.Id != user.Id)
             return AdminResult<User>.Failure(EmailTaken);
 
         // The last point where the caller can still call the change off.
         cancellationToken.ThrowIfCancellationRequested();
-        var before = Snapshot.Of(user);
-        user.FirstName = firstName;
-        user.LastName = lastName;
-        user.Language = language;
 
+        // The members that change, by name: the audit event lists them, never a personal value.
+        List<string> fields = [];
+        var before = Snapshot.Of(user);
         IdentityResult result;
         if (emailChanged)
         {
             // One save: the address, unverified, the user name and a new security stamp, checked by Identity's validators.
+            fields = ["email", .. Apply(user, changes)];
             user.UserName = email;
             result = await userManager.SetEmailAsync(user, email);
         }
         else
         {
-            result = await userManager.UpdateAsync(user);
+            // On the user as read again while holding their row: a wrong password counted, or another change saved, since the caller
+            // read them neither refuses this one, such as a second factor now required, nor is undone by it.
+            result = await locks.RunLockedAsync(user, async () =>
+            {
+                before = Snapshot.Of(user);
+                fields = [];
+                // Erased, or at another address, since then: these aren't changes to the user that the caller saw. Identity's own
+                // validators would refuse an erased user too, who has no user name.
+                if (user.DeletedAt is not null || (email is not null && ChangesEmail(user, email)))
+                    return IdentityResult.Failed();
+
+                fields = Apply(user, changes);
+                return fields.Count == 0 ? IdentityResult.Success : await userManager.UpdateAsync(user);
+            }, CancellationToken.None);
+            if (result.Succeeded && fields.Count == 0)
+                return AdminResult<User>.Success(user);
         }
 
         if (!result.Succeeded)
@@ -287,6 +294,9 @@ public sealed partial class UserAdminService(
         }
 
         var data = new Dictionary<string, string> { ["fields"] = string.Join(' ', fields) };
+        // Not personal, and an auditor must see when a protection was lifted (ADR-0028).
+        if (fields.Contains(MfaRequiredField))
+            data[MfaRequiredField] = user.MfaRequired ? "true" : "false";
         if (emailChanged)
         {
             // The change is saved: from here on nothing is cancellable, so a caller that drops the connection can't stop the sessions
@@ -308,6 +318,39 @@ public sealed partial class UserAdminService(
 
         await audit.RecordAsync(new AuditRecord(AuditActions.UserUpdated, AuditSubject.User(user.Id), Data: data));
         return AdminResult<User>.Success(user);
+    }
+
+    // Sets what the changes give, but the address, and says which members that changed, by the names audit events use.
+    private static List<string> Apply(User user, UserChanges changes)
+    {
+        var fields = new List<string>();
+        if (changes.FirstName?.Trim() is { } firstName && firstName != user.FirstName)
+        {
+            user.FirstName = firstName;
+            fields.Add("first_name");
+        }
+
+        if (changes.LastName?.Trim() is { } lastName && lastName != user.LastName)
+        {
+            user.LastName = lastName;
+            fields.Add("last_name");
+        }
+
+        // An empty language clears it: the tenant's default.
+        var language = changes.Language is null ? user.Language : string.IsNullOrWhiteSpace(changes.Language) ? null : changes.Language.Trim();
+        if (language != user.Language)
+        {
+            user.Language = language;
+            fields.Add("language");
+        }
+
+        if (changes.MfaRequired is { } mfaRequired && mfaRequired != user.MfaRequired)
+        {
+            user.MfaRequired = mfaRequired;
+            fields.Add(MfaRequiredField);
+        }
+
+        return fields;
     }
 
     /// <summary>
@@ -421,7 +464,8 @@ public sealed partial class UserAdminService(
         string? ConcurrencyStamp,
         string FirstName,
         string LastName,
-        string? Language)
+        string? Language,
+        bool MfaRequired)
     {
         public static Snapshot Of(User user) => new(
             user.Email,
@@ -433,7 +477,8 @@ public sealed partial class UserAdminService(
             user.ConcurrencyStamp,
             user.FirstName,
             user.LastName,
-            user.Language);
+            user.Language,
+            user.MfaRequired);
 
         public void Restore(User user)
         {
@@ -447,6 +492,7 @@ public sealed partial class UserAdminService(
             user.FirstName = FirstName;
             user.LastName = LastName;
             user.Language = Language;
+            user.MfaRequired = MfaRequired;
         }
     }
 

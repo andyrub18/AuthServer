@@ -13,14 +13,12 @@ internal sealed class SessionStore(AuthServerDbContext db) : ISessionStore
         db.Entry(session).State = EntityState.Detached;
     }
 
-    public async Task<(Session Session, string? UserStamp)?> FindWithStampAsync(Guid id, CancellationToken cancellationToken = default)
-    {
-        var found = await db.Sessions.AsNoTracking()
+    public async Task<SessionWithUser?> FindWithUserAsync(Guid id, CancellationToken cancellationToken = default) =>
+        await db.Sessions.AsNoTracking()
             .Where(session => session.Id == id)
-            .Join(db.Users, session => session.UserId, user => user.Id, (session, user) => new { Session = session, user.SecurityStamp })
+            .Join(db.Users, session => session.UserId, user => user.Id,
+                (session, user) => new SessionWithUser(session, user.SecurityStamp, user.MfaRequired))
             .SingleOrDefaultAsync(cancellationToken);
-        return found is null ? null : (found.Session, found.SecurityStamp);
-    }
 
     public async Task<IReadOnlyList<Session>> ListActiveAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
         await db.Sessions.AsNoTracking()

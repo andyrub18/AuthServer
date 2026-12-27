@@ -8,8 +8,8 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Account;
 
 /// <summary>
 /// Removing one of one's own passkeys (ADR-0026), once the password was asked again, with a code when the user has an authenticator
-/// app. Every other session ends, since the lost device may have one, and this browser stays signed in. Where the tenant requires a
-/// second factor, the only one a user has stays: the page says what to do first (ADR-0027).
+/// app. Every other session ends, since the lost device may have one, and this browser stays signed in. When the user needs a
+/// second factor (<see cref="MfaRequirement"/>), the only one they have stays: the page says what to do first (ADR-0027).
 /// </summary>
 public sealed class PasskeyRemoveModel(
     AuthServerSignInManager signInManager,
@@ -34,7 +34,7 @@ public sealed class PasskeyRemoveModel(
     /// <summary>Whether the user has an authenticator app, so the page asks a code with the password (ADR-0021).</summary>
     public bool AsksCode { get; private set; }
 
-    /// <summary>The passkey can't be removed yet: the user has no other second factor, and the tenant requires one.</summary>
+    /// <summary>The passkey can't be removed yet: the user has no other second factor, and needs one.</summary>
     public bool IsOnlySecondFactor { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken cancellationToken) =>

@@ -26,11 +26,8 @@ public sealed record CurrentTenant(Guid Id, string Slug, string DisplayName, Sig
     /// <inheritdoc cref="Tenant.EmailSenderName"/>
     public string? EmailSenderName { get; init; }
 
-    /// <inheritdoc cref="Tenant.Mfa"/>
+    /// <summary>The tenant's own setting. Whether a user needs a second factor is <see cref="MfaRequirement"/>'s to say (ADR-0028).</summary>
     public MfaPolicy Mfa { get; init; }
-
-    /// <summary>Whether its users need a second factor to sign in (ADR-0021).</summary>
-    public bool RequiresMfa => Mfa == MfaPolicy.Required;
 
     /// <inheritdoc cref="Tenant.PasswordMinLength"/>
     public int PasswordMinLength { get; init; } = PasswordRules.DefaultMinLength;

@@ -1,6 +1,6 @@
 # ADR-0027: Keeping a required second factor
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [ADR-0028](0028-requiring-a-second-factor-for-one-user.md)
 - **Date:** 2026-12-27
 - **Deciders:** Project owner
 - **Related:** amends [ADR-0026](0026-passkeys.md) (removing a passkey);

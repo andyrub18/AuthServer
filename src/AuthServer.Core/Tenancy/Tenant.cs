@@ -35,7 +35,7 @@ public sealed class Tenant
     /// <summary>The name its emails come from, with the server's address; null for the server's own name.</summary>
     public string? EmailSenderName { get; set; }
 
-    /// <summary>Whether its users need a second factor to sign in (ADR-0021). Optional by default.</summary>
+    /// <summary>Whether all of its users need a second factor to sign in (ADR-0021). Optional by default. One user can need one alone (ADR-0028).</summary>
     public MfaPolicy Mfa { get; set; } = MfaPolicy.Optional;
 
     /// <summary>
@@ -58,7 +58,7 @@ public enum TenantStatus
 /// <summary>A tenant's requirement of a second factor (ADR-0021).</summary>
 public enum MfaPolicy
 {
-    /// <summary>Each user chooses to add an authenticator app or not. The default.</summary>
+    /// <summary>Each user chooses to add an authenticator app or not, unless they have a requirement of their own (ADR-0028). The default.</summary>
     Optional,
 
     /// <summary>

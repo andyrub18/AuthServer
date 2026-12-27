@@ -9,8 +9,8 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Account;
 
 /// <summary>
 /// The account's two-step sign-in (ADR-0021): whether it's on, how many recovery codes are left, new codes, and removing the
-/// authenticator app unless the tenant requires one. Both changes ask for the password and a code again (<see cref="CurrentPassword"/>).
-/// Setting up and replacing are on <see cref="TwoStepSetupModel"/>.
+/// authenticator app unless the user needs one (<see cref="MfaRequirement"/>). Both changes ask for the password and a code again
+/// (<see cref="CurrentPassword"/>). Setting up and replacing are on <see cref="TwoStepSetupModel"/>.
 /// No cache keeps its answers: one may show new recovery codes.
 /// </summary>
 [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
@@ -52,7 +52,8 @@ public sealed class TwoStepModel(
 
     public int RemainingCodes { get; private set; }
 
-    public bool Required => tenantContext.Current?.RequiresMfa == true;
+    /// <summary>The user needs a second factor: the page offers to replace the app, not to remove it.</summary>
+    public bool Required { get; private set; }
 
     /// <summary>New recovery codes: shown once, in this answer only.</summary>
     public IReadOnlyList<string>? RecoveryCodes { get; private set; }
@@ -97,24 +98,35 @@ public sealed class TwoStepModel(
         if (!user.TwoFactorEnabled)
             return RedirectToPage();
 
-        // The tenant requires one: the page offers to replace it instead.
-        if (Required)
-        {
-            ModelState.AddModelError(string.Empty, Resources.PageTexts.TwoStep_Required);
-            await LoadAsync(user);
-            return Page();
-        }
+        // Before the password: nothing to type, and no recovery code spent, for what won't be done.
+        if (MfaRequirement.AppliesTo(tenantContext.Current, user))
+            return await StaysAsync(user);
 
         if (await RefusalAsync(user, RemoveAction) is { } refusal)
             return refusal;
 
-        // Removed elsewhere, or the user changed, since the password was checked: this session has ended.
-        if (!await authenticators.RemoveAsync(user, sessionId))
-            return Challenge(AuthServerDefaults.AuthenticationScheme);
+        switch (await authenticators.RemoveAsync(user, sessionId))
+        {
+            case AuthenticatorRemoval.Removed:
+                break;
+            // Required since the check above.
+            case AuthenticatorRemoval.Required:
+                return await StaysAsync(user);
+            // Removed elsewhere, or the user changed, since the password was checked: this session has ended.
+            default:
+                return Challenge(AuthServerDefaults.AuthenticationScheme);
+        }
 
         // The stamp changed: this browser's cookie is issued again with it, in the same session.
         await signInManager.RefreshSignInAsync(user);
         return RedirectToPage(new { done = Removed });
+    }
+
+    private async Task<PageResult> StaysAsync(User user)
+    {
+        ModelState.AddModelError(string.Empty, Resources.PageTexts.TwoStep_Required);
+        await LoadAsync(user);
+        return Page();
     }
 
     // The page with what was wrong, or the sign-in page when the session ended meanwhile; null when the password and code are right.
@@ -140,6 +152,7 @@ public sealed class TwoStepModel(
     {
         Email = user.Email;
         Enabled = user.TwoFactorEnabled;
+        Required = MfaRequirement.AppliesTo(tenantContext.Current, user);
         RemainingCodes = Enabled ? await authenticators.RemainingRecoveryCodesAsync(user) : 0;
         Password = null;
         Code = null;

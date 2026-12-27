@@ -173,7 +173,7 @@ AuthServer can share a process, a DI container and a database with an app that h
   A link a user asks for (forgot password, a new confirmation link, an email change) waits `LinkRequestInterval` since the
   user's last link of that purpose (`ActionTokenService.MayRequestAsync`); links administrators send don't.
 - **Two-step sign-in** ([ADR-0021](../../docs/adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)):
-  after the right password, a user with an authenticator app, or any user of a tenant that requires one, gets no session.
+  after the right password, a user with an authenticator app, or one who needs a second factor, gets no session.
   `AuthServerSignInManager.SignInOrTwoFactorAsync` signs in `AuthServerDefaults.TwoFactorScheme` instead (5 minutes, not
   sliding, never persistent, under the tenant's path), which only `Account/LoginCode` and `Account/LoginSetup` read, through
   `GetTwoFactorUserAsync` (tenant, stamp and `CanSignInAsync` checked). Never Identity's two-factor or remember-me schemes, and
@@ -190,9 +190,14 @@ AuthServer can share a process, a DI container and a database with an app that h
   (provider `[AuthServer]`) protected: never a key, code or recovery code in plain text, a log, an event or a URL. A page
   that shows a key or recovery codes is `no-store` on every answer (`[ResponseCache(NoStore = true)]`), whether it has a form or not.
   The session's methods go into `amr` (`AuthenticationMethods`: one claim per method in the cookie, one JSON-array claim in
-  the ID token only). A tenant's `mfa` requirement is enforced at sign-in, in the session cookie's validation (a session whose
-  `amr` lacks `mfa` ends, cause `mfa_required`) and at the token endpoint (`invalid_grant`): keep all three. A new way to open
-  a session goes through `SignInOrTwoFactorAsync` too.
+  the ID token only). Whether a user needs a second factor is `MfaRequirement.AppliesTo`'s to say: the tenant's `mfa`, or the user's
+  own `MfaRequired` ([ADR-0028](../../docs/adr/0028-requiring-a-second-factor-for-one-user.md)). Never read either alone, but to show
+  it. It's enforced at sign-in and when setting up an app there, in the session cookie's validation (a session whose
+  `amr` lacks `mfa` ends, cause `mfa_required`; the user's own comes with the session, `SessionWithUser`, without another query), at
+  the token endpoint (`invalid_grant`), and when a user removes their app or a passkey, while holding their row: keep them all. A new
+  way to open a session goes through `SignInOrTwoFactorAsync` too. Changing a user's own requirement leaves their stamp and their
+  sessions alone, and a reset leaves the requirement. `UserAdminService.UpdateAsync` saves it, as the names, while holding the user's
+  row: a wrong password counted meanwhile must not refuse it.
 - **Passkeys** ([ADR-0026](../../docs/adr/0026-passkeys.md)): a passkey is a whole sign-in with two factors (`pop`, `mfa`), or the second
   step after a password. Both go through `AuthServerSignInManager`'s own passkey methods, never Identity's, which keep the challenge in
   a host app's cookie. `PasskeyCeremonies` makes the options and has Identity's `PasskeyHandler` check the answers, with options of
@@ -203,7 +208,7 @@ AuthServer can share a process, a DI container and a database with an app that h
   is worth nothing once the stamp changed. An answer works once: `PasskeyService.UseAsync` decides that while holding the user's row. A refused passkey never counts toward lockout or the
   100 wrong passwords, only toward the IP address's limit, and every refusal gets one answer. A user with a passkey has a second
   factor: never offer them `LoginSetup` after a password, or a thief of the password sets up an authenticator of their own. For the
-  same reason, where the tenant requires a second factor, nothing on the account pages removes a user's only one: the app never
+  same reason, where a second factor is required, nothing on the account pages removes a user's only one: the app never
   (ADR-0021), a last passkey without an app neither ([ADR-0027](../../docs/adr/0027-keeping-a-required-second-factor.md),
   `PasskeyService.IsOnlySecondFactorAsync`). Only an administrator's reset does.
   Passkeys live in `user_passkeys` through `IPasskeyStore`; events and URLs carry the row's id, never the credential id or the name.
@@ -213,10 +218,10 @@ AuthServer can share a process, a DI container and a database with an app that h
   scopes (`forAdminApi: false`). They find records only through the current tenant's services and answer 404 otherwise. Search
   terms are posted, never put in a URL. After an action, a page redirects with a fixed `done` code that it maps to its own text.
   Erasing, deleting and replacing a secret go through a confirmation page. An administrator can't disable or erase themselves,
-  or change their own email address: each would lock them out.
+  or change their own email address: each would lock them out. Nor whether a second factor is required of them (ADR-0028).
 - [ADR-0011](../../docs/adr/0011-administrator-takeover-safeguards.md): changing another administrator's address, sending them a
-  link, disabling or erasing them, or removing their authenticator app and passkeys (ADR-0021, ADR-0026), asks for one's own
-  password, each time, and a code when one has an authenticator, through `AdministratorPassword.RefusalAsync`
+  link, disabling or erasing them, removing their authenticator app and passkeys (ADR-0021, ADR-0026), or changing whether a second
+  factor is required of them (ADR-0028), asks for one's own password, each time, and a code when one has an authenticator, through `AdministratorPassword.RefusalAsync`
   (Identity's `CheckPasswordSignInAsync` with lockout counted; a refusal records `user.reauthentication_failed`). So does
   inviting an administrator ([ADR-0012](../../docs/adr/0012-password-to-invite-an-administrator.md)). A new console action that
   can make an administrator, or take over or lock out another one, asks too. The password binds from the form only

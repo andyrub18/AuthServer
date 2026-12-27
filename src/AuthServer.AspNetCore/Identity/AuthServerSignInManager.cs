@@ -21,7 +21,7 @@ namespace AuthServer.AspNetCore.Identity;
 /// with a server-side session behind each cookie (ADR-0002).
 /// </summary>
 /// <remarks>
-/// A second factor (ADR-0021): when the user has an authenticator app, or the tenant requires one, the right password opens no
+/// A second factor (ADR-0021): when the user has an authenticator app, or needs one (<see cref="MfaRequirement"/>), the right password opens no
 /// session. It signs in <see cref="AuthServerDefaults.TwoFactorScheme"/> instead, which only the second step reads, and which
 /// holds the user, the tenant, the security stamp and "keep me signed in" for 5 minutes. Identity's own two-factor schemes belong
 /// to a host app if they exist: every method of Identity's that reads or writes them is overridden here.
@@ -279,11 +279,13 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         public bool PasswordBlocked { get; }
     }
 
-    /// <summary>Whether signing in needs a second factor: the user has an authenticator app, or the tenant requires one (ADR-0021).</summary>
+    /// <summary>
+    /// Whether signing in needs a second factor: the user has an authenticator app, or needs one (<see cref="MfaRequirement"/>).
+    /// </summary>
     public bool NeedsSecondFactor(User user)
     {
         ArgumentNullException.ThrowIfNull(user);
-        return user.TwoFactorEnabled || _tenantContext.Current?.RequiresMfa == true;
+        return user.TwoFactorEnabled || MfaRequirement.AppliesTo(_tenantContext.Current, user);
     }
 
     /// <summary>
@@ -459,7 +461,7 @@ public sealed class AuthServerSignInManager : SignInManager<User>
     }
 
     /// <summary>
-    /// Setting up an authenticator app at sign-in, in a tenant that requires one, for a user who has none: a code from the new
+    /// Setting up an authenticator app at sign-in, for a user who needs one (<see cref="MfaRequirement"/>) and has none: a code from the new
     /// <paramref name="key"/> stores it (<see cref="AuthenticatorService.EnableAsync"/>) and opens the session, with <c>amr</c>
     /// <c>pwd otp mfa</c>. The recovery codes come back, to be shown once. A key set up since the password step, in another
     /// browser, is never replaced from here: the user types a code from it. Nor can a user who has a passkey set one up here: only
@@ -479,7 +481,7 @@ public sealed class AuthServerSignInManager : SignInManager<User>
 
     private async Task<(SecondStep Outcome, IReadOnlyList<string> RecoveryCodes)> SetUpAsync(string key, string? code)
     {
-        if (await GetTwoFactorUserAsync() is not { } pending || _tenantContext.Current?.RequiresMfa != true)
+        if (await GetTwoFactorUserAsync() is not { } pending || !MfaRequirement.AppliesTo(_tenantContext.Current, pending.User))
             return (SecondStep.Expired, []);
         var user = pending.User;
         if (user.TwoFactorEnabled)
@@ -672,7 +674,7 @@ public enum SecondStep
     /// <summary>No step to a second factor in this browser, or it expired or no longer holds: sign in again.</summary>
     Expired,
 
-    /// <summary>The user has no authenticator app, and the tenant requires a second factor: set one up, or use their passkey.</summary>
+    /// <summary>The user has no authenticator app, and needs a second factor: set one up, or use their passkey.</summary>
     NeedsSetup,
 
     /// <summary>The user already has an authenticator app, or a passkey: use that.</summary>

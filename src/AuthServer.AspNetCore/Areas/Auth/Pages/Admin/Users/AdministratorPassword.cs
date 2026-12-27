@@ -8,7 +8,7 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Users;
 /// <summary>
 /// ADR-0011 and ADR-0012: the console asks an administrator for their own password again for each action that can take over or lock
 /// out another administrator (changing their address, sending them a link, disabling or erasing them, removing their authenticator
-/// app), or make a new one (inviting an administrator). A stolen session alone can't do it. An administrator with an authenticator
+/// app, or whether a second factor is required of them, ADR-0028), or make a new one (inviting an administrator). A stolen session alone can't do it. An administrator with an authenticator
 /// app types a code from it too, or a recovery code (ADR-0021).
 /// </summary>
 internal static class AdministratorPassword
@@ -20,6 +20,7 @@ internal static class AdministratorPassword
     internal const string Erase = "erase";
     internal const string InviteAdministrator = "invite_administrator";
     internal const string RemoveMfa = "remove_mfa";
+    internal const string MfaRequirement = "mfa_requirement";
 
     /// <summary>One answer for every refusal: a wrong password, a locked account.</summary>
     internal const string Refusal = "That isn't your password, or your account is locked for now. Nothing was changed.";

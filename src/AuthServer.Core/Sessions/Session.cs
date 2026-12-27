@@ -26,13 +26,22 @@ public sealed class Session : ITenantOwned
     public string[] AuthenticationMethods { get; set; } = [];
 }
 
+/// <summary>A session, with what its user's row says now that decides whether it goes on.</summary>
+/// <param name="UserStamp">The user's security stamp.</param>
+/// <param name="UserMfaRequired">The user's own requirement of a second factor, <see cref="Users.User.MfaRequired"/> (ADR-0028).</param>
+public sealed record SessionWithUser(Session Session, string? UserStamp, bool UserMfaRequired)
+{
+    /// <summary>The id only: a record's own text would hold the stamp, which never goes into a log.</summary>
+    public override string ToString() => $"{nameof(SessionWithUser)} {{ SessionId = {Session.Id} }}";
+}
+
 /// <summary>The current tenant's sessions.</summary>
 public interface ISessionStore
 {
     Task AddAsync(Session session, CancellationToken cancellationToken = default);
 
-    /// <summary>The session, with its user's current security stamp: the check every request makes reads both at once.</summary>
-    Task<(Session Session, string? UserStamp)?> FindWithStampAsync(Guid id, CancellationToken cancellationToken = default);
+    /// <summary>The session, with what its user's row says now: the check every request makes reads both at once.</summary>
+    Task<SessionWithUser?> FindWithUserAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>The user's sessions that haven't expired at <paramref name="now"/>, newest first.</summary>
     Task<IReadOnlyList<Session>> ListActiveAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken = default);

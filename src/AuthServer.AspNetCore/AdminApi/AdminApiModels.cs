@@ -13,13 +13,18 @@ using Microsoft.AspNetCore.Http;
 namespace AuthServer.AspNetCore.AdminApi;
 
 /// <param name="Id">A given id, for imports: it becomes the user's <c>sub</c>. Null: the server picks one.</param>
-internal sealed record CreateUserRequest(string Email, string? FirstName = null, string? LastName = null, string? Language = null, Guid? Id = null);
+/// <param name="MfaRequired">The user needs a second factor, whatever the tenant's <c>mfa</c> (ADR-0028).</param>
+internal sealed record CreateUserRequest(
+    string Email, string? FirstName = null, string? LastName = null, string? Language = null, Guid? Id = null, bool MfaRequired = false);
 
 /// <summary>An exact lookup by email, in the body so the address never travels in a URL.</summary>
 internal sealed record UserLookupRequest(string Email);
 
 /// <summary>A user as the admin API shows them. AuthServer's own administrator flag isn't part of it: it never leaves the server.</summary>
 /// <param name="MfaEnabled">The user has an authenticator app (ADR-0021). A passkey doesn't count here (ADR-0026).</param>
+/// <param name="MfaRequired">
+/// The user's own requirement of a second factor (ADR-0028): what a client can write, not the result with the tenant's <c>mfa</c>.
+/// </param>
 internal sealed record UserResponse(
     Guid Id,
     string Email,
@@ -31,6 +36,7 @@ internal sealed record UserResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset? DisabledAt,
     bool MfaEnabled,
+    bool MfaRequired,
     int PasskeyCount)
 {
     /// <param name="user">The user.</param>
@@ -46,6 +52,7 @@ internal sealed record UserResponse(
         user.CreatedAt,
         user.DisabledAt,
         user.TwoFactorEnabled,
+        user.MfaRequired,
         passkeyCount);
 }
 
@@ -85,7 +92,10 @@ internal abstract class MergePatch
 /// <param name="Cursor">The previous page's <c>next</c>.</param>
 internal sealed record UserSearchRequest(string? Query = null, UserStatus? Status = null, Guid? Cursor = null, int? Limit = null);
 
-/// <summary>A user's changes. <c>null</c> clears a name or the language; the email address can't be cleared.</summary>
+/// <summary>
+/// A user's changes. <c>null</c> clears a name or the language; the email address and the requirement of a second factor can't be
+/// cleared.
+/// </summary>
 internal sealed class UserPatchRequest : MergePatch
 {
     public string? Email { get; set => field = Present(value); }
@@ -95,6 +105,9 @@ internal sealed class UserPatchRequest : MergePatch
     public string? LastName { get; set => field = Present(value); }
 
     public string? Language { get; set => field = Present(value); }
+
+    /// <summary>The user's own requirement of a second factor (ADR-0028).</summary>
+    public bool? MfaRequired { get; set => field = Present(value); }
 }
 
 /// <param name="Scopes">API scopes the client may ask for. Never an admin scope: the console grants those (ADR-0007).</param>

@@ -64,7 +64,8 @@ internal static partial class AdminApiEndpoints
         if (body is null)
             return problem!;
 
-        var result = await users.CreateAsync(new NewUser(body.Email, body.FirstName, body.LastName, body.Language, body.Id), cancellationToken);
+        var result = await users.CreateAsync(
+            new NewUser(body.Email, body.FirstName, body.LastName, body.Language, body.Id, MfaRequired: body.MfaRequired), cancellationToken);
         if (result.Succeeded)
         {
             AdminApiLog.UserCreated(Logger(context), Caller(context), result.Value!.Id);
@@ -133,8 +134,13 @@ internal static partial class AdminApiEndpoints
         if (body is null)
             return problem!;
 
+        var errors = new List<string>();
         if (body.Has(nameof(UserPatchRequest.Email)) && body.Email is null)
-            return AdminApiResults.Invalid("'email' can't be cleared.");
+            errors.Add("'email' can't be cleared.");
+        if (body.Has(nameof(UserPatchRequest.MfaRequired)) && body.MfaRequired is null)
+            errors.Add("'mfaRequired' can't be cleared: it's true or false.");
+        if (errors.Count > 0)
+            return AdminApiResults.Invalid(errors);
 
         if (await users.FindAsync(id) is not { } user)
             return UserNotFound();
@@ -147,7 +153,8 @@ internal static partial class AdminApiEndpoints
             body.Email,
             body.Has(nameof(UserPatchRequest.FirstName)) ? body.FirstName ?? string.Empty : null,
             body.Has(nameof(UserPatchRequest.LastName)) ? body.LastName ?? string.Empty : null,
-            body.Has(nameof(UserPatchRequest.Language)) ? body.Language ?? string.Empty : null);
+            body.Has(nameof(UserPatchRequest.Language)) ? body.Language ?? string.Empty : null,
+            body.MfaRequired);
 
         var result = await users.UpdateAsync(user, changes, cancellationToken);
         if (result.Succeeded)

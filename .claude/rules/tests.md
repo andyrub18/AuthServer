@@ -75,7 +75,7 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
   code (`SpentCode`; computed again, it may be the next step's), and a code works once, so a test types later steps, increasing (`Totp.Code(key, 1)`, then 2), which stay apart however
   the clock moves. `browser.TypePasswordAsync`, `TypeCodeAsync` and `SignInWithCodeAsync` drive the two steps;
   `CreateTenantRequiringMfaAsync` and `RequireMfaAsync` set a tenant's `mfa` (never on `factory.Tenant`: other tests sign in
-  there). `TwoStep.KeyOn(page)` reads a setup page's key and its protected field, `RecoveryCodesOn(page)` the codes shown.
+  there); `RequireMfaOfAsync` sets one user's own requirement (ADR-0028), on any tenant. `TwoStep.KeyOn(page)` reads a setup page's key and its protected field, `RecoveryCodesOn(page)` the codes shown.
   The contract suite never switches its shared tenant to `required`. Codes sent at once: one browser per request, each past
   the password step, then `Task.WhenAll` (`Wrong_codes_sent_at_once_each_count_toward_the_lockout`).
   For a change that lands while an attempt waits, `factory.QueueOnUserAsync(userId, steps)` holds the user's row and queues each

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Sessions;
+using AuthServer.Core.Tenancy;
 using Microsoft.AspNetCore.Identity;
 
 namespace AuthServer.Core.Users;
@@ -50,6 +51,18 @@ public enum SetupOutcome
     Stale,
 }
 
+/// <summary>How removing one's own authenticator app went (ADR-0021).</summary>
+public enum AuthenticatorRemoval
+{
+    Removed,
+
+    /// <summary>The user needs a second factor (<see cref="MfaRequirement"/>): nothing was removed. They can replace the app.</summary>
+    Required,
+
+    /// <summary>It's gone already, or the user changed since the caller read them (<see cref="CodeOutcome.Stale"/>): nothing was removed.</summary>
+    Stale,
+}
+
 /// <param name="RecoveryCodes">The new recovery codes, to be shown once; none unless the key was stored.</param>
 public sealed record AuthenticatorSetup(SetupOutcome Outcome, IReadOnlyList<string> RecoveryCodes)
 {
@@ -73,6 +86,7 @@ public sealed class AuthenticatorService(
     IUserLockStore locks,
     IPasskeyStore passkeys,
     SessionService sessions,
+    ITenantContext tenantContext,
     AuditService audit,
     TimeProvider timeProvider)
 {
@@ -288,32 +302,37 @@ public sealed class AuthenticatorService(
 
     /// <summary>
     /// The user removes their own authenticator app, recovery codes and counters, and turns two-factor off; nothing when they have
-    /// none. The stamp changes: every session but <paramref name="keptSessionId"/> ends, with the user's grants and tokens. Their
-    /// passkeys stay. Records <c>user.mfa_removed</c>.
+    /// none, or while they need a second factor (<see cref="MfaRequirement"/>), decided while holding their row: a requirement that
+    /// arrives meanwhile counts (ADR-0028). The stamp changes: every session but <paramref name="keptSessionId"/> ends, with the user's
+    /// grants and tokens. Their passkeys stay. Records <c>user.mfa_removed</c>.
     /// </summary>
-    /// <returns>
-    /// Whether it was removed: false when there was none, or when the user changed since the caller read them
-    /// (<see cref="CodeOutcome.Stale"/>).
-    /// </returns>
-    public async Task<bool> RemoveAsync(User user, Guid keptSessionId)
+    public async Task<AuthenticatorRemoval> RemoveAsync(User user, Guid keptSessionId)
     {
         ArgumentNullException.ThrowIfNull(user);
 
         var stamp = user.SecurityStamp;
-        var removed = await locks.RunLockedAsync(user, async () => !IsStale(user, stamp) && await RemoveLockedAsync(user));
-        if (!removed)
-            return false;
+        var outcome = await locks.RunLockedAsync(user, async () =>
+        {
+            if (IsStale(user, stamp))
+                return AuthenticatorRemoval.Stale;
+            if (MfaRequirement.AppliesTo(tenantContext.Current, user))
+                return AuthenticatorRemoval.Required;
+            return await RemoveLockedAsync(user) ? AuthenticatorRemoval.Removed : AuthenticatorRemoval.Stale;
+        });
+        if (outcome is not AuthenticatorRemoval.Removed)
+            return outcome;
 
         await sessions.EndOthersAsync(user, keptSessionId, SessionEndCauses.MfaRemoved);
         await audit.RecordAsync(new AuditRecord(AuditActions.UserMfaRemoved, AuditSubject.User(user.Id)));
-        return true;
+        return outcome;
     }
 
     /// <summary>
     /// An administrator's or a client's reset of everything the user signs in with but their password: the authenticator app, its
     /// recovery codes, and every passkey (ADR-0021, ADR-0026). All of the user's sessions end, with their grants and tokens. It
     /// goes ahead whatever changed since the caller read the user: it doesn't rest on their stamp. Records <c>user.mfa_removed</c>,
-    /// and <c>user.passkey_removed</c> for each passkey, by whoever the request is.
+    /// and <c>user.passkey_removed</c> for each passkey, by whoever the request is. A requirement of the user's own stays (ADR-0028):
+    /// they set up an app at their next sign-in.
     /// </summary>
     /// <returns>False when the user had neither: then nothing changes, and their sessions go on.</returns>
     public async Task<bool> ResetAsync(User user)

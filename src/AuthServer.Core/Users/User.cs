@@ -29,6 +29,12 @@ public class User : IdentityUser<Guid>, ITenantOwned
     public DateTimeOffset? DisabledAt { get; set; }
 
     /// <summary>
+    /// An administrator or a product's back end requires a second factor of this user (ADR-0028), whatever the tenant's
+    /// <see cref="Tenant.Mfa"/>. False doesn't exempt them from the tenant's: ask <see cref="MfaRequirement"/>, never this alone.
+    /// </summary>
+    public bool MfaRequired { get; set; }
+
+    /// <summary>
     /// Wrong passwords in a row (ADR-0024), across lockouts: only the right password, or a link that sets a new one, puts it back to
     /// zero. Wrong codes don't count here.
     /// </summary>

@@ -50,6 +50,15 @@ public static partial class TwoStep
     public static Task RequireMfaAsync(this AuthServerFactory factory, TestTenant tenant, bool required) =>
         factory.ConfigureTenantAsync(tenant, new TenantSettingsChange(Mfa: required ? MfaPolicy.Required : MfaPolicy.Optional));
 
+    /// <summary>A user's own requirement (ADR-0028), as the console and the admin API set it.</summary>
+    public static Task RequireMfaOfAsync(this AuthServerFactory factory, TestTenant tenant, Guid userId, bool required = true) =>
+        factory.UseAsync<UserAdminService, bool>(tenant, async users =>
+        {
+            var result = await users.UpdateAsync((await users.FindAsync(userId))!, new UserChanges(MfaRequired: required), Cancellation);
+            Assert.True(result.Succeeded);
+            return true;
+        });
+
     /// <summary>The password step on the sign-in page.</summary>
     public static Task<HttpResponseMessage> TypePasswordAsync(this TestBrowser browser, TestTenant tenant, string email, string password = TestData.Password) =>
         browser.SubmitFormAsync(tenant.Url("Auth/Account/Login"), ("Input.Email", email), ("Input.Password", password));

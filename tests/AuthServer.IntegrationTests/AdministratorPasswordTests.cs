@@ -8,7 +8,7 @@ namespace AuthServer.IntegrationTests;
 
 /// <summary>
 /// ADR-0011: in the console, each action that can take over or lock out another administrator (changing their address, sending them
-/// a link, disabling or erasing them) asks for the acting administrator's own password, every time. ADR-0012: so does inviting an
+/// a link, disabling or erasing them, and whether a second factor is required of them, ADR-0028) asks for the acting administrator's own password, every time. ADR-0012: so does inviting an
 /// administrator, who could then do all of it. A stolen session alone can't. Inviting a user who isn't an administrator asks nothing
 /// (<see cref="InvitationTests"/>).
 /// </summary>
@@ -20,7 +20,7 @@ public sealed class AdministratorPasswordTests(AuthServerFactory factory)
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
-    public static TheoryData<string> Actions => ["email_change", "link", "disable", "erase"];
+    public static TheoryData<string> Actions => ["email_change", "link", "disable", "erase", "mfa_requirement"];
 
     [Theory]
     [MemberData(nameof(Actions))]
@@ -115,6 +115,9 @@ public sealed class AdministratorPasswordTests(AuthServerFactory factory)
                 break;
             case "disable":
                 Assert.Equal(UserStatus.Disabled, stored!.Status);
+                break;
+            case "mfa_requirement":
+                Assert.True(stored!.MfaRequired);
                 break;
             default:
                 Assert.Null(stored);
@@ -245,16 +248,17 @@ public sealed class AdministratorPasswordTests(AuthServerFactory factory)
                 [("Input.Email", NewEmailOf(other)), ("Input.FirstName", "Ada"), ("Input.LastName", "Lovelace"), .. withPassword]),
             "link" => await browser.PostWithTokenFromAsync(edit, $"{edit}?handler=SendLink", [("purpose", "PasswordReset"), .. withPassword]),
             "disable" => await browser.PostWithTokenFromAsync(edit, $"{edit}?handler=Disable", withPassword),
+            "mfa_requirement" => await browser.PostWithTokenFromAsync(edit, $"{edit}?handler=RequireMfa", withPassword),
             _ => await browser.SubmitFormAsync(factory.Tenant.Url($"Auth/Admin/Users/Erase/{other.Id}"), withPassword),
         };
     }
 
-    // Nothing an action would change: the address, the status, the row itself, and links.
+    // Nothing an action would change: the address, the status, the requirement of a second factor, the row itself, and links.
     private async Task AssertUntouchedAsync(User other)
     {
         var stored = await StoredAsync(other.Id);
         Assert.NotNull(stored);
-        Assert.Equal((other.Email, UserStatus.Active), (stored.Email, stored.Status));
+        Assert.Equal((other.Email, UserStatus.Active, false), (stored.Email, stored.Status, stored.MfaRequired));
         Assert.Empty(await LinksIssuedToAsync(other));
     }
 

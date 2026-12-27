@@ -27,7 +27,7 @@ public enum PasskeyRemoval
 {
     Removed,
 
-    /// <summary>The tenant requires a second factor, and the user has no other: nothing was removed.</summary>
+    /// <summary>The user needs a second factor (<see cref="MfaRequirement"/>), and has no other: nothing was removed.</summary>
     OnlySecondFactor,
 
     /// <summary>It's gone already, or the user changed since the caller read them: nothing was removed.</summary>
@@ -179,13 +179,13 @@ public sealed partial class PasskeyService(
     }
 
     /// <summary>
-    /// Whether a passkey of the user's is the only second factor they have, in a tenant that requires one (ADR-0027): they can't remove
-    /// it, or their password alone would do to set up an authenticator app.
+    /// Whether a passkey of the user's is the only second factor they have, and they need one (<see cref="MfaRequirement"/>): they can't
+    /// remove it (ADR-0027), or their password alone would do to set up an authenticator app.
     /// </summary>
     public async Task<bool> IsOnlySecondFactorAsync(User user, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(user);
-        return tenantContext.Current?.RequiresMfa == true && !user.TwoFactorEnabled && await CountAsync(user, cancellationToken) == 1;
+        return MfaRequirement.AppliesTo(tenantContext.Current, user) && !user.TwoFactorEnabled && await CountAsync(user, cancellationToken) == 1;
     }
 
     /// <summary>

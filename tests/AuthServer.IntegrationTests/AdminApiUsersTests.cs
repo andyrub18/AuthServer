@@ -144,6 +144,8 @@ public sealed class AdminApiUsersTests(AuthServerFactory factory)
 
     [Theory]
     [InlineData("{\"email\":null}")]
+    [InlineData("{\"mfaRequired\":null}")]
+    [InlineData("{\"mfaRequired\":\"yes\"}")]
     [InlineData("{\"emailVerified\":true}")]
     [InlineData("{\"firstName\":\"" + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" + "\"}")]
     [InlineData("{\"language\":\"french\"}")]
@@ -159,7 +161,7 @@ public sealed class AdminApiUsersTests(AuthServerFactory factory)
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("validation_failed", await AdminApi.ProblemCodeAsync(response));
         var stored = await FindUserAsync(user.Id);
-        Assert.Equal((user.Email, "Ada", null), (stored!.Email, stored.FirstName, stored.Language));
+        Assert.Equal((user.Email, "Ada", null, false), (stored!.Email, stored.FirstName, stored.Language, stored.MfaRequired));
     }
 
     [Fact]
@@ -273,6 +275,7 @@ public sealed class AdminApiUsersTests(AuthServerFactory factory)
         var token = await ServiceTokenAsync(factory.Tenant, AdminScopes.UsersManage);
         await AdminApi.SendAsync(browser.Http, factory.Tenant, token, HttpMethod.Post, $"users/{user.Id}/action-email", new { actions = new[] { "verify_email" } });
         await browser.TypePasswordAsync(factory.Tenant, user.Email!, "Not-my-Passw0rd");
+        await factory.RequireMfaOfAsync(factory.Tenant, user.Id);
 
         var erased = await AdminApi.SendAsync(browser.Http, factory.Tenant, token, HttpMethod.Delete, $"users/{user.Id}");
 
@@ -281,7 +284,7 @@ public sealed class AdminApiUsersTests(AuthServerFactory factory)
             db.Users.IgnoreQueryFilters([AuthServerDbContext.ErasedUsersFilter]).AsNoTracking().SingleAsync(u => u.Id == user.Id, Cancellation));
         Assert.All([row.Email, row.NormalizedEmail, row.UserName, row.NormalizedUserName, row.PasswordHash, row.Language], Assert.Null);
         Assert.Equal(("", "", false), (row.FirstName, row.LastName, row.EmailConfirmed));
-        Assert.Equal((0, 0), (row.FailedPasswords, row.AccessFailedCount));
+        Assert.Equal((0, 0, false), (row.FailedPasswords, row.AccessFailedCount, row.MfaRequired));
         Assert.NotNull(row.DeletedAt);
         Assert.NotEqual(user.SecurityStamp, row.SecurityStamp);
         Assert.Empty(await factory.TokenStatusesAsync(factory.Tenant, user.Id));
@@ -404,12 +407,16 @@ public sealed class AdminApiUsersTests(AuthServerFactory factory)
         using var browser = factory.CreateBrowser();
 
         var patch = await PatchAsync(browser, token, administrator.Id, "{\"firstName\":\"Mallory\"}");
+        var requirement = await PatchAsync(browser, token, administrator.Id, "{\"mfaRequired\":true}");
         var delete = await AdminApi.SendAsync(browser.Http, factory.Tenant, token, HttpMethod.Delete, $"users/{administrator.Id}");
 
         Assert.Equal("user.protected", await AdminApi.ProblemCodeAsync(patch));
+        Assert.Equal("user.protected", await AdminApi.ProblemCodeAsync(requirement));
+        await factory.RequireMfaOfAsync(factory.Tenant, administrator.Id);
+        Assert.Equal("user.protected", await AdminApi.ProblemCodeAsync(await PatchAsync(browser, token, administrator.Id, "{\"mfaRequired\":false}")));
         Assert.Equal("user.protected", await AdminApi.ProblemCodeAsync(delete));
         var stored = await FindUserAsync(administrator.Id);
-        Assert.Equal("Ada", stored!.FirstName);
+        Assert.Equal(("Ada", true), (stored!.FirstName, stored.MfaRequired));
     }
 
     [Fact]

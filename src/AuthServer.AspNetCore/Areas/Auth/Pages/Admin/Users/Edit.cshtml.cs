@@ -17,7 +17,7 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Users;
 /// out everywhere (ADR-0004). The console manages AuthServer's administrators too, but an administrator can't disable themselves or
 /// change their own email address: either would lock them out, and the tenant might have no other administrator. Changing another
 /// administrator's address, sending them a link or disabling them asks for one's own password (ADR-0011). So does removing their
-/// authenticator app and passkeys (ADR-0021, ADR-0026).
+/// authenticator app and passkeys (ADR-0021, ADR-0026), and whether a second factor is required of them (ADR-0028).
 /// </summary>
 public sealed class EditModel(
     UserAdminService users,
@@ -44,7 +44,10 @@ public sealed class EditModel(
         ["signed_out"] = "The user's sessions ended and their tokens were revoked.",
         ["link_sent"] = "The link was sent to the user's email address.",
         ["mfa_removed"] = "The user's authenticator app, recovery codes and passkeys are removed: their sessions ended and their tokens "
-            + "were revoked. If the tenant requires two-step sign-in, they set up an authenticator app at their next sign-in.",
+            + "were revoked. If two-step sign-in is required of them, they set up an authenticator app at their next sign-in.",
+        ["mfa_required"] = "Two-step sign-in is now required of this user. Where they signed in with their password alone, they sign in "
+            + "again.",
+        ["mfa_not_required"] = "This user no longer has a requirement of their own. The tenant's still holds, if it has one.",
     };
 
     [BindProperty]
@@ -63,6 +66,12 @@ public sealed class EditModel(
 
     /// <summary>The user has an authenticator app (ADR-0021).</summary>
     public bool MfaEnabled { get; private set; }
+
+    /// <summary>The tenant requires a second factor of every user (ADR-0021).</summary>
+    public bool TenantRequiresMfa => tenantContext.Current?.Mfa == MfaPolicy.Required;
+
+    /// <summary>The user has a requirement of their own (ADR-0028).</summary>
+    public bool UserRequiresMfa { get; private set; }
 
     /// <summary>How many passkeys the user has (ADR-0026). Their names are the user's own, and never shown here.</summary>
     public int Passkeys { get; private set; }
@@ -89,7 +98,7 @@ public sealed class EditModel(
     /// <summary>The signed-in administrator is looking at their own account.</summary>
     public bool IsSelf { get; private set; }
 
-    /// <summary>The user is another administrator: changing their address, sending them a link or disabling them asks for one's password.</summary>
+    /// <summary>The user is another administrator: what could take over, lock out or weaken their account asks for one's password.</summary>
     public bool AsksPassword { get; private set; }
 
     /// <summary>The links this user can be sent now: none while disabled.</summary>
@@ -186,6 +195,30 @@ public sealed class EditModel(
         return RedirectToPage(new { id, done = "mfa_removed" });
     }
 
+    /// <summary>Requires a second factor of this user, whatever the tenant's setting (ADR-0028). Not a field of the form that saves names.</summary>
+    public Task<IActionResult> OnPostRequireMfaAsync(Guid id, CancellationToken cancellationToken) =>
+        SetMfaRequiredAsync(id, required: true, cancellationToken);
+
+    /// <summary>Takes the user's own requirement away (ADR-0028). The tenant's still holds.</summary>
+    public Task<IActionResult> OnPostStopRequiringMfaAsync(Guid id, CancellationToken cancellationToken) =>
+        SetMfaRequiredAsync(id, required: false, cancellationToken);
+
+    private async Task<IActionResult> SetMfaRequiredAsync(Guid id, bool required, CancellationToken cancellationToken)
+    {
+        if (await LoadAsync(id, cancellationToken) is not { } user)
+            return NotFound();
+
+        if (IsSelf)
+            return Refused(user, ["You can't change whether two-step sign-in is required of you: ask another administrator."]);
+        if (await PasswordRefusalAsync(user, AdministratorPassword.MfaRequirement) is { } refusal)
+            return refusal;
+
+        var result = await users.UpdateAsync(user, new UserChanges(MfaRequired: required), cancellationToken);
+        return result.Succeeded
+            ? RedirectToPage(new { id, done = required ? "mfa_required" : "mfa_not_required" })
+            : Refused(user, result.Errors);
+    }
+
     /// <summary>Emails the user a link (ADR-0003): their earlier unused links for the same purpose stop working.</summary>
     public async Task<IActionResult> OnPostSendLinkAsync(Guid id, string? purpose, CancellationToken cancellationToken)
     {
@@ -244,6 +277,7 @@ public sealed class EditModel(
         AsksPassword = AdministratorPassword.IsAsked(user, IsSelf);
         AsksCode = AsksPassword && await AdministratorPassword.AsksCodeAsync(signInManager, User);
         MfaEnabled = user.TwoFactorEnabled;
+        UserRequiresMfa = user.MfaRequired;
         Passkeys = await passkeys.CountAsync(user, cancellationToken);
         Links = LinksFor(user);
         return user;
