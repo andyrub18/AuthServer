@@ -306,6 +306,9 @@ Still open:
   older than it): fixed on 2026-12-27 (`PageHeaderTests`). The header's antiforgery token named the signed-in user, and the pages
   that received it read the request as anonymous. Where the page sees the session's user, the header now posts to the account page.
   Its follow-up: new recovery codes are shown once, and picking a language on that page leaves it. The user can make new codes.
+- Found while making the tests run in parallel (2026-12-27): with 48 clients deleted at the same moment, about one deletion in a
+  hundred uses up its 6 retries (ADR-0008) and answers 500. The client stays, and can be deleted again. More retries, or an
+  answer that asks to try again, needs an ADR that amends ADR-0008.
 - ADR-0012's follow-up: the existing administrators hear of a new one, as a new email message (ADR-0016's follow-ups).
 - ADR-0013's follow-ups: end a user's earlier links only once the new email has gone (a failed attempt ends them today);
   tenant creation's answer when the first administrator's invitation can't be sent. Forgot password gives that administrator a

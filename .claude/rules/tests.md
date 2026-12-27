@@ -18,11 +18,18 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
 ## Integration tests
 
 - `AuthServerFactory` is an assembly fixture: one container and one host for the whole run, started in `InitializeAsync`.
-  It uses `Ephemeral` credentials and a `CapturingEmailSender` (`factory.Emails`) instead of SMTP.
+  It uses `Ephemeral` credentials and a `CapturingEmailSender` (`factory.Emails`) instead of SMTP. `EncryptionCertificateTests` alone
+  runs a production server's credentials, a certificate.
 - The factory checks the security stamp on every request (`ValidationInterval` zero, on the options named `AuthServer.Session`), so every
   test goes through the refresh of the session cookie's claims.
-- Tests run in parallel against the same database. Each test creates its own data through `TestData`
-  (`CreateUserAsync`, `CreateClientAsync`, `CreateApiScopeAsync`, `Unique(...)`) and never relies on rows another test made.
+- Tests run in parallel against the same database, those of one class too (`ParallelMode.All` in `AuthServerFactory.cs`). Each test
+  creates its own data through `TestData` (`CreateUserAsync`, `CreateClientAsync`, `CreateApiScopeAsync`, `Unique(...)`) and never
+  relies on rows another test made, nor on an order. A test that only holds with nothing else running, such as a burst that uses up
+  the server's retries, says why and takes `[Fact(DisableParallelization = true)]`: rarely, since every other test waits for it.
+  The unit tests and the contract suite run their classes in parallel, and the tests of a class one after another.
+- A second server costs a start and a first request: share one (`factory.OneFailure`) when its settings allow. Make it with
+  `factory.WithWebHostBuilder` or `WithLimits`, and its browsers with `AuthServerFactory.CreateBrowser`: both lock what
+  `WebApplicationFactory` doesn't. Never call `CreateClient` or `CreateDefaultClient` on a server that tests share.
 - Drive pages as a browser does with `TestBrowser`: it keeps cookies, doesn't follow redirects, and posts forms with their antiforgery token.
   `PressAsync` presses a button of a loaded page: use it for a form that posts to another page.
 - Drive the admin API with `AdminApi` and a service client's token (`CreateServiceClientAsync`, then `Oidc.ClientCredentialsAsync`).

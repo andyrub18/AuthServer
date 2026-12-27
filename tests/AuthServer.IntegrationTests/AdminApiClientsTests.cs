@@ -178,7 +178,8 @@ public sealed class AdminApiClientsTests(AuthServerFactory factory)
 
     // OpenIddict deletes a client with its tokens in a serializable transaction, and PostgreSQL refuses one of two that overlap (40001):
     // the server tries it again instead of answering 500. Found by the contract suite, which deletes what it made in parallel.
-    [Fact]
+    // Alone: the server tries 6 times (ADR-0008), which other tests' deletes at the same moment can use up.
+    [Fact(DisableParallelization = true)]
     public async Task Clients_deleted_at_the_same_time_are_all_deleted()
     {
         var (_, token) = await ManagerAsync();
