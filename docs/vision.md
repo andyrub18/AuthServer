@@ -166,7 +166,8 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Accounts | MFA: TOTP with recovery codes, passkeys; required per tenant or per user | TOTP with recovery codes, required per tenant: done ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)). Passkeys, as a whole sign-in or after a password: done ([ADR-0026](adr/0026-passkeys.md)). A requirement per user: step 5 |
 | Tenants | Tenants as rows, a system tenant, isolation in the database (query filters and row-level security) | Done |
 | Tenants | Per-tenant settings: languages, password and MFA policy, session and token lifetimes | Steps 3–5 (languages done, [ADR-0016](adr/0016-localization-branding-and-email-templates.md); MFA policy done, [ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md); password length done, [ADR-0024](adr/0024-password-policy.md)) |
-| Branding | Per tenant: logo, accent color, email sender name, on pages and in emails. The name stays the operators' setting | Done ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)); more colors if tenants ask |
+| Branding | Per tenant: logo, accent color, email sender name, on pages and in emails. The name stays the operators' setting | Done ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)); more colors with themes, step 10 |
+| Branding | Themes: complete looks that operators define and pick for each tenant, such as one per product. A tenant keeps its own logo and accent color on top | Step 10, after the first version |
 | Email | One SMTP relay for the whole server. Each tenant may write its own template for each email and language, in plain text with placeholders; the server's defaults apply otherwise | Done ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)) |
 | Branding | Deeper changes: an embedding app overrides any page (a Razor Class Library rule) | Done, to document |
 | Localization | User pages in the first language the tenant enables among: the one picked on a page, `ui_locales`, the user's setting, `Accept-Language`, the tenant's default. Emails in the recipient's language. French, Haitian Creole and English shipped | Done ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)); the translations reviewed by a native speaker before a release |
@@ -227,6 +228,7 @@ consumer's own server given by environment variables.
 ## 8. Roadmap
 
 The order, agreed on 2026-12-12: skeleton, tenancy, admin API, localization and branding, MFA, upstream OIDC, SCIM, SAML, LDAP.
+Themes were added at the end on 2026-12-27.
 
 | Step | Content | Exit test |
 | --- | --- | --- |
@@ -239,6 +241,9 @@ The order, agreed on 2026-12-12: skeleton, tenancy, admin API, localization and 
 | 7 | **SCIM 2.0** (before SAML: enterprise buyers ask for SSO with SCIM) | Entra ID provisions and deprovisions users |
 | 8 | **SAML 2.0** to customers' identity providers | Sign-in through a SAML identity provider |
 | 9 | **LDAP / Active Directory** | Sign-in with a directory account |
+| 10 | **Themes** (an ADR first). *Proposed:* named looks that operators define (colors, font, corners, background, light and dark), one picked for each tenant, whose own logo and accent color still apply. Tenants write no CSS or HTML: on a sign-in page it could hide a warning or imitate other content | Two tenants of one server show two products' looks, on their pages and in their emails |
+
+**The first version doesn't wait for step 10.** It comes last because nothing depends on it, and it can move earlier if a product needs it.
 
 Across all steps: the OpenID Foundation's conformance suite (Basic OP, Config OP, RP-Initiated Logout) runs from step 2 on,
 and an outside security review comes before the first production use.
@@ -257,6 +262,10 @@ Decided with the project owner on 2026-12-14:
 
 - **Server-side sessions and stored action tokens** (M4, M5): [ADR-0002](adr/0002-server-side-sessions.md) and
   [ADR-0003](adr/0003-stored-action-tokens.md).
+
+Decided with the project owner on 2026-12-27:
+
+- **Themes are on the roadmap** (step 10), and the first version ships without them. What a theme holds is still *Proposed*.
 
 Still open:
 
@@ -368,6 +377,9 @@ Still open:
 - ADR-0006's follow-ups: an export or stream for a SIEM; a user's view of their recent sign-ins; new events as features land. The
   retention setting and its sweep are done (2026-12-27): one setting for the whole server. A retention of a tenant's own, if
   customers with different legal terms share a server, needs an ADR.
+- Found while planning themes (2026-12-27): an embedding app that replaces the pages' layout can't reuse the tenant's logo and accent
+  color, since `TenantLook` and the layout's other helpers are internal, and no test replaces a page. Themes' ADR (step 10) should
+  say what such an app may call.
 - ADR-0008's follow-ups: CI running the latest release's suite against the current code once releases exist; a package of the
   suite if consumers ask.
 - ADR-0009's follow-ups: publish the image to GitHub Container Registry with the first release (version tags, an SBOM, a
