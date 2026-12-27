@@ -6,6 +6,10 @@
     var nothingStored = ViewData[TenantLook.NothingStored] is true;
     var logoUrl = nothingStored ? null : await Look.LogoUrlAsync(Context.Request, Context.RequestAborted);
     var returnUrl = $"{Context.Request.PathBase}{Context.Request.Path}{Context.Request.QueryString}";
+    // An antiforgery token names the user of the page that shows the form, and is refused by a page that sees another. Where the user is
+    // the session's, the header posts to the account page, which sees the same one. Elsewhere, even in a signed-in browser, it shows no
+    // "Sign out", and its picker posts to a page that anyone may open. The error page may be outside the tenant, where neither answers.
+    var signedIn = !nothingStored && ServerSessions.HasAuthenticated(Context);
 }
 <!DOCTYPE html>
 <html lang="@language">
@@ -35,7 +39,7 @@
         <nav>
             @if (!nothingStored && PageLanguage.OffersPicker(Context))
             {
-                <form method="post" asp-area="@AuthServerDefaults.Area" asp-page="/Account/Language" class="languages" aria-label="@PageTexts.Layout_Language">
+                <form method="post" asp-area="@AuthServerDefaults.Area" asp-page="@(signedIn ? "/Index" : "/Account/Language")" asp-page-handler="@(signedIn ? "Language" : null)" class="languages" aria-label="@PageTexts.Layout_Language">
                     <input type="hidden" name="ReturnUrl" value="@returnUrl" />
                     @foreach (var option in tenant!.Languages)
                     {
@@ -50,13 +54,13 @@
                     }
                 </form>
             }
-            @if (User.Identity?.IsAuthenticated == true)
+            @if (signedIn)
             {
                 @if (User.IsAuthServerAdministrator())
                 {
                     <a asp-area="@AuthServerDefaults.Area" asp-page="/Admin/Index">@PageTexts.Layout_Administration</a>
                 }
-                <form method="post" asp-area="@AuthServerDefaults.Area" asp-page="/Account/Logout">
+                <form method="post" asp-area="@AuthServerDefaults.Area" asp-page="/Index" asp-page-handler="SignOut">
                     <button type="submit" class="link">@PageTexts.Layout_SignOut</button>
                 </form>
             }

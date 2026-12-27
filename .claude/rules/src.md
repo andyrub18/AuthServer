@@ -76,6 +76,12 @@ AuthServer can share a process, a DI container and a database with an app that h
   texts included, makes no request of its own, and posts through a form with the antiforgery token. A page works without it. Nothing
   runs it in CI: check a change to it in a real browser, with a virtual authenticator.
 - Every POST page keeps antiforgery (the Razor Pages default). Never `[IgnoreAntiforgeryToken]`.
+- An antiforgery token names the user of the page that shows the form. A page under a policy sees the session's user, and so does an
+  answer to the request that signed them in (new recovery codes). Any other page sees nobody, or the host app's user, even in a
+  signed-in browser. So a form that posts to another page posts to one that sees the same user, or gets 400: the header's forms go to
+  the account page's handlers where `ServerSessions.HasAuthenticated`, and the picker to `Account/Language` elsewhere. Never tell a
+  session by `User.Identity.IsAuthenticated` or a claim on a page anyone may open. Test such a form with `TestBrowser.PressAsync`,
+  which posts what the page shows to where the form says.
 - No account enumeration: an unknown email, a wrong password, a locked or unconfirmed account get the same answer, and
   "forgot password" always answers as if the account exists. At sign-in the answer comes after one password hash, whatever the account
   (two for text that NFC changes, see "Passwords"): a path that refuses without checking the user's own calls `CheckDecoy` (ADR-0023). Only the right password on an unconfirmed account gets
@@ -242,7 +248,7 @@ AuthServer can share a process, a DI container and a database with an app that h
   type, so labels are written in the views. Core's messages stay English, for the admin API and the console: a user page maps a
   failure's code to its own text, and Identity's errors by `IdentityError.Code` (`Texts.Describe`).
 - A page's language comes from `PageLanguage.ChooseAsync`, in ADR-0016's order, and only among the tenant's languages. The picker
-  (`Account/Language`) is a POST that keeps an enabled language's exact tag only, sets `AuthServer.Language` under the tenant's
+  (`PageLanguage.PickAsync`) is a POST that keeps an enabled language's exact tag only, sets `AuthServer.Language` under the tenant's
   path, saves a signed-in user's language (`AccountService.SetLanguageAsync`, which records `user.updated`) and returns to a
   local URL only.
 - Every email is one of `EmailMessages`' codes, composed by `EmailComposer.ComposeAsync`: in its recipient's language

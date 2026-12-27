@@ -587,6 +587,7 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         }));
 
         await base.SignInWithClaimsAsync(user, authenticationProperties, claims);
+        ServerSessions.HasSignedIn(Context);
     }
 
     /// <summary>
@@ -611,6 +612,7 @@ public sealed class AuthServerSignInManager : SignInManager<User>
             .Select(claim => new Claim(claim.Type, claim.Value, claim.ValueType))
             .ToList();
         await base.SignInWithClaimsAsync(user, current.Properties, kept);
+        ServerSessions.HasSignedIn(Context);
     }
 
     /// <summary>

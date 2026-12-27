@@ -4,6 +4,7 @@ using AuthServer.EntityFrameworkCore;
 using AuthServer.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -61,7 +62,7 @@ public sealed class EmbeddingRoutingTests(EmbeddingApp app) : IClassFixture<Embe
 }
 
 /// <summary>A host app built the way the README says to embed AuthServer, on the tests' database, with routes of its own.</summary>
-public sealed class EmbeddingApp(AuthServerFactory factory) : IAsyncLifetime
+public class EmbeddingApp(AuthServerFactory factory) : IAsyncLifetime
 {
     public const string Answer = "the app's own route";
 
@@ -70,6 +71,19 @@ public sealed class EmbeddingApp(AuthServerFactory factory) : IAsyncLifetime
     public HttpClient Client { get; private set; } = null!;
 
     public TestTenant Tenant => factory.Tenant;
+
+    /// <summary>A browser for this app, which keeps cookies.</summary>
+    public TestBrowser CreateBrowser()
+    {
+        var cookies = new CookieContainer();
+        var handler = new CookieContainerHandler(cookies) { InnerHandler = _app!.GetTestServer().CreateHandler() };
+        return new TestBrowser(new HttpClient(handler) { BaseAddress = Client.BaseAddress }, cookies);
+    }
+
+    /// <summary>What the app registers for itself, after AuthServer.</summary>
+    protected virtual void ConfigureServices(IServiceCollection services)
+    {
+    }
 
     public async ValueTask InitializeAsync()
     {
@@ -84,6 +98,7 @@ public sealed class EmbeddingApp(AuthServerFactory factory) : IAsyncLifetime
         builder.Services.AddDataProtection().SetApplicationName("AuthServer").PersistKeysToDbContext<AuthServerDbContext>();
         builder.Services.AddAuthServer(builder.Configuration.GetSection("AuthServer"));
         builder.Services.AddAuthServerEntityFrameworkCore(factory.AppConnectionString);
+        ConfigureServices(builder.Services);
 
         // A Web SDK app finds AuthServer's pages through the [ApplicationPart] the SDK generates; this test assembly isn't one.
         builder.Services.AddRazorPages().AddApplicationPart(typeof(AuthServerOptions).Assembly);
@@ -112,5 +127,6 @@ public sealed class EmbeddingApp(AuthServerFactory factory) : IAsyncLifetime
         Client?.Dispose();
         if (_app is not null)
             await _app.DisposeAsync();
+        GC.SuppressFinalize(this);
     }
 }

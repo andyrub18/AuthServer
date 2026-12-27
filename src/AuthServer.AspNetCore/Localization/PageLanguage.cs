@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Net.Http.Headers;
 using static OpenIddict.Abstractions.OpenIddictConstants;
+using SameSiteMode = Microsoft.AspNetCore.Http.SameSiteMode;
 
 namespace AuthServer.AspNetCore.Localization;
 
@@ -35,6 +36,38 @@ internal static class PageLanguage
     public static bool OffersPicker(HttpContext context) =>
         context.Items.ContainsKey(ItemKey) && context.RequestServices.GetRequiredService<ITenantContext>().Current?.Languages.Count > 1;
 
+    /// <summary>
+    /// Keeps the language picked on a page: in a cookie under the tenant's path, and as the signed-in user's own, for their emails.
+    /// Only a language the tenant enables, by its exact tag: anything else changes nothing. The caller answers with a redirect to
+    /// the page, by a local URL only.
+    /// </summary>
+    public static async Task PickAsync(HttpContext context, string? language)
+    {
+        // The page may be an emailed link's, whose URL holds its token: as on that page, nothing keeps or passes it on.
+        context.Response.Headers.CacheControl = "no-store";
+        context.Response.Headers["Referrer-Policy"] = "no-referrer";
+
+        var tenant = context.RequestServices.GetRequiredService<ITenantContext>().Current!;
+        if (language is null || !tenant.Languages.Contains(language, StringComparer.Ordinal))
+            return;
+
+        context.Response.Cookies.Append(CookieName, language, new CookieOptions
+        {
+            Path = $"{context.Request.PathBase}/",
+            Secure = true,
+            HttpOnly = true,
+            SameSite = SameSiteMode.Lax,
+            MaxAge = CookieLifetime,
+            // The person asked for it.
+            IsEssential = true,
+        });
+
+        // A failure (another change to the user at the same moment) leaves their saved language as it was: the cookie still
+        // holds the choice for pages, and the user can pick again.
+        if (await SignedInUserAsync(context) is { } user)
+            _ = await context.RequestServices.GetRequiredService<AccountService>().SetLanguageAsync(user, language);
+    }
+
     /// <param name="fromRequestOnly">Whether to skip the signed-in user's language, which the database holds.</param>
     public static async Task<string> ChooseAsync(HttpContext context, CurrentTenant tenant, bool fromRequestOnly = false)
     {
@@ -43,7 +76,7 @@ internal static class PageLanguage
 
         return Match(context.Request.Cookies[CookieName], tenant)
             ?? FromUiLocales(await ReturnUrlAsync(context.Request), context.Request.PathBase, tenant)
-            ?? (fromRequestOnly ? null : Match(await SignedInUserLanguageAsync(context), tenant))
+            ?? (fromRequestOnly ? null : Match((await SignedInUserAsync(context))?.Language, tenant))
             ?? FromAcceptLanguage(context.Request, tenant)
             ?? tenant.DefaultLanguage;
     }
@@ -104,14 +137,14 @@ internal static class PageLanguage
     }
 
     // Through the session's own scheme, since a page anyone may open has authenticated nobody: never the host app's sign-in.
-    private static async Task<string?> SignedInUserLanguageAsync(HttpContext context)
+    private static async Task<User?> SignedInUserAsync(HttpContext context)
     {
         var session = await context.AuthenticateAsync(AuthServerDefaults.AuthenticationScheme);
         if (!session.Succeeded)
             return null;
 
         var users = context.RequestServices.GetRequiredService<UserManager<User>>();
-        return (await users.GetUserAsync(session.Principal))?.Language;
+        return await users.GetUserAsync(session.Principal);
     }
 
     /// <summary>

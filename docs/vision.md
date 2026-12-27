@@ -302,9 +302,10 @@ Still open:
 - ~~A user could remove their only second factor where the tenant requires one~~ (from the same review): done
   ([ADR-0027](adr/0027-keeping-a-required-second-factor.md), 2026-12-27), as ADR-0021 has it for an authenticator app. Its follow-up:
   replacing a passkey in one step, with one password.
-- Found while building ADR-0026 (2026-12-26), older than it and not fixed: for a signed-in user, the page header's "Sign out" button
-  and language picker answer 400. The header's antiforgery token is made for the signed-in user, and the pages that receive it read
-  the request as anonymous. The sign-out page's own button works.
+- ~~For a signed-in user, the page header's "Sign out" button and language picker answered 400~~ (found while building ADR-0026,
+  older than it): fixed on 2026-12-27 (`PageHeaderTests`). The header's antiforgery token named the signed-in user, and the pages
+  that received it read the request as anonymous. Where the page sees the session's user, the header now posts to the account page.
+  Its follow-up: new recovery codes are shown once, and picking a language on that page leaves it. The user can make new codes.
 - ADR-0012's follow-up: the existing administrators hear of a new one, as a new email message (ADR-0016's follow-ups).
 - ADR-0013's follow-ups: end a user's earlier links only once the new email has gone (a failed attempt ends them today);
   tenant creation's answer when the first administrator's invitation can't be sent. Forgot password gives that administrator a
