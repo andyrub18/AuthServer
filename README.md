@@ -392,7 +392,9 @@ a browser only offers a passkey on the domain it was made for.
 
 - **Adding one:** on the account page, **Passkeys**. It asks for the password, and for a code when the user has an authenticator,
   then for a name. An email tells the user. A user can have 20. The page lists them, with when each was added and last used, and
-  removes them. Removing one asks for the password again and ends the user's other sessions.
+  removes them. Removing one asks for the password again and ends the user's other sessions. In a tenant that requires a second
+  factor, a user without an authenticator can't remove their only passkey: they add another one, or set up an authenticator, first
+  ([ADR-0027](docs/adr/0027-keeping-a-required-second-factor.md)).
 - **Signing in:** the sign-in page's **Sign in with a passkey**, or the browser's suggestion in the email field. It's a complete
   sign-in, with two factors: no code follows, also where the tenant requires a second factor.
 - **After a password:** where a code is asked, a passkey works instead. In a tenant that requires a second factor, a user with a
@@ -412,6 +414,9 @@ passkey. For a server that may move to another host, set `AuthServer:Passkeys:Do
 `example.com` lets a server move from `id.example.com` to `login.example.com`. All tenants share the domain, so a browser may offer
 a passkey from another tenant, which the server refuses; each passkey's label names its tenant. A server reached through an IP
 address has no passkeys.
+
+After a change of domain, the old passkeys no longer work, but still count as a second factor. Once users have added new ones, they
+should remove the old ones on their account page. An administrator's reset helps those who can't sign in any more.
 
 ## Languages, branding and email templates
 

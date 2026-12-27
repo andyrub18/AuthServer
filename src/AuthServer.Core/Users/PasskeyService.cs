@@ -1,6 +1,7 @@
 using AuthServer.Core.Audit;
 using AuthServer.Core.Email;
 using AuthServer.Core.Sessions;
+using AuthServer.Core.Tenancy;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
 
@@ -18,6 +19,18 @@ public enum PasskeyAddition
     AlreadyAdded,
 
     /// <summary>The user was disabled, or their security stamp changed, since the request read them: nothing was stored.</summary>
+    Stale,
+}
+
+/// <summary>How removing a passkey went (ADR-0026, ADR-0027).</summary>
+public enum PasskeyRemoval
+{
+    Removed,
+
+    /// <summary>The tenant requires a second factor, and the user has no other: nothing was removed.</summary>
+    OnlySecondFactor,
+
+    /// <summary>It's gone already, or the user changed since the caller read them: nothing was removed.</summary>
     Stale,
 }
 
@@ -47,6 +60,7 @@ public sealed partial class PasskeyService(
     IPasskeyStore passkeys,
     IUserLockStore locks,
     SessionService sessions,
+    ITenantContext tenantContext,
     IEmailSender emailSender,
     EmailComposer emailComposer,
     AuditService audit,
@@ -165,30 +179,42 @@ public sealed partial class PasskeyService(
     }
 
     /// <summary>
-    /// Removes one of the user's own passkeys: a lost device may have open sessions, so the stamp changes and every session but
-    /// <paramref name="keptSessionId"/> ends, with the user's grants and tokens. Records <c>user.passkey_removed</c>.
+    /// Whether a passkey of the user's is the only second factor they have, in a tenant that requires one (ADR-0027): they can't remove
+    /// it, or their password alone would do to set up an authenticator app.
     /// </summary>
-    /// <returns>Whether it was removed: false when it's gone, or when the user changed since the caller read them.</returns>
-    public async Task<bool> RemoveAsync(User user, Guid passkeyId, Guid keptSessionId)
+    public async Task<bool> IsOnlySecondFactorAsync(User user, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        return tenantContext.Current?.RequiresMfa == true && !user.TwoFactorEnabled && await CountAsync(user, cancellationToken) == 1;
+    }
+
+    /// <summary>
+    /// Removes one of the user's own passkeys, unless it's their only second factor where one is required (ADR-0027): a lost device may
+    /// have open sessions, so the stamp changes and every session but <paramref name="keptSessionId"/> ends, with the user's grants and
+    /// tokens. Records <c>user.passkey_removed</c>.
+    /// </summary>
+    public async Task<PasskeyRemoval> RemoveAsync(User user, Guid passkeyId, Guid keptSessionId)
     {
         ArgumentNullException.ThrowIfNull(user);
 
         var stamp = user.SecurityStamp;
-        var removed = await locks.RunLockedAsync(user, async () =>
+        var outcome = await locks.RunLockedAsync(user, async () =>
         {
             if (IsStale(user, stamp) || await passkeys.FindAsync(user.Id, passkeyId) is not { } passkey)
-                return false;
+                return PasskeyRemoval.Stale;
+            if (await IsOnlySecondFactorAsync(user))
+                return PasskeyRemoval.OnlySecondFactor;
 
             Saved(await userManager.RemovePasskeyAsync(user, passkey.CredentialId));
             Saved(await userManager.UpdateSecurityStampAsync(user));
-            return true;
+            return PasskeyRemoval.Removed;
         });
-        if (!removed)
-            return false;
+        if (outcome is not PasskeyRemoval.Removed)
+            return outcome;
 
         await sessions.EndOthersAsync(user, keptSessionId, SessionEndCauses.PasskeyRemoved);
         await RecordRemovedAsync(audit, user, passkeyId);
-        return true;
+        return outcome;
     }
 
     internal static Task RecordRemovedAsync(AuditService audit, User user, Guid passkeyId) =>

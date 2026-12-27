@@ -555,6 +555,9 @@
   <data name="PasskeyRemove_Hint" xml:space="preserve">
     <value>Tout lòt navigatè, ak aplikasyon ki rete konekte pou ou yo, ap dekonekte. Sa a ap rete konekte. Aparèy ou oswa jesyonè modpas ou toujou kenbe kle aksè a: efase l la tou.</value>
   </data>
+  <data name="PasskeyRemove_OnlySecondFactor" xml:space="preserve">
+    <value>Koneksyon an de etap obligatwa isit la, epi kle aksè sa a se sèl dezyèm etap ou genyen. Ajoute yon lòt kle aksè oswa konfigire yon aplikasyon otantifikasyon anvan, epi retire sa a apre.</value>
+  </data>
   <data name="PasskeyRemove_Submit" xml:space="preserve">
     <value>Retire kle aksè a</value>
   </data>

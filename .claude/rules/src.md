@@ -196,7 +196,10 @@ AuthServer can share a process, a DI container and a database with an app that h
   holds the user's security stamp, inside and never in the purpose, which Data Protection logs at Trace: the password asked before
   is worth nothing once the stamp changed. An answer works once: `PasskeyService.UseAsync` decides that while holding the user's row. A refused passkey never counts toward lockout or the
   100 wrong passwords, only toward the IP address's limit, and every refusal gets one answer. A user with a passkey has a second
-  factor: never offer them `LoginSetup` after a password, or a thief of the password sets up an authenticator of their own.
+  factor: never offer them `LoginSetup` after a password, or a thief of the password sets up an authenticator of their own. For the
+  same reason, where the tenant requires a second factor, nothing on the account pages removes a user's only one: the app never
+  (ADR-0021), a last passkey without an app neither ([ADR-0027](../../docs/adr/0027-keeping-a-required-second-factor.md),
+  `PasskeyService.IsOnlySecondFactorAsync`). Only an administrator's reset does.
   Passkeys live in `user_passkeys` through `IPasskeyStore`; events and URLs carry the row's id, never the credential id or the name.
 - A disabled user (`DisabledAt`) is refused in `AuthServerSignInManager.CanSignInAsync`, so every sign-in and refresh path refuses them.
   Disabling goes through `UserAdminService.DisableAsync`.

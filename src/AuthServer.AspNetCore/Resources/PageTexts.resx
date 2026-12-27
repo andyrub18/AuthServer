@@ -557,6 +557,9 @@
   <data name="PasskeyRemove_Hint" xml:space="preserve">
     <value>Every other browser, and the apps that stay signed in for you, will be signed out. This one stays signed in. Your device or password manager still keeps the passkey: delete it there too.</value>
   </data>
+  <data name="PasskeyRemove_OnlySecondFactor" xml:space="preserve">
+    <value>Two-step sign-in is required here, and this passkey is your only second step. Add another passkey or set up an authenticator app first, then remove this one.</value>
+  </data>
   <data name="PasskeyRemove_Submit" xml:space="preserve">
     <value>Remove the passkey</value>
   </data>
