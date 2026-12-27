@@ -32,6 +32,9 @@ public sealed record CurrentTenant(Guid Id, string Slug, string DisplayName, Sig
     /// <inheritdoc cref="Tenant.PasswordMinLength"/>
     public int PasswordMinLength { get; init; } = PasswordRules.DefaultMinLength;
 
+    /// <summary>The tenant's own settings. How long something lasts is <see cref="Tenancy.Lifetimes.InEffect"/>'s to say (ADR-0029).</summary>
+    public TenantLifetimes Lifetimes { get; init; } = new();
+
     /// <summary>The language of someone whose own is <paramref name="tag"/>: it when the tenant enables it, else the default.</summary>
     public string LanguageFor(string? tag) => Localization.Languages.Match(tag, Languages) ?? DefaultLanguage;
 
@@ -46,6 +49,7 @@ public sealed record CurrentTenant(Guid Id, string Slug, string DisplayName, Sig
             EmailSenderName = tenant.EmailSenderName,
             Mfa = tenant.Mfa,
             PasswordMinLength = tenant.PasswordMinLength,
+            Lifetimes = tenant.Lifetimes,
         };
     }
 }

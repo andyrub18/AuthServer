@@ -299,7 +299,7 @@ Tokens from one tenant don't validate at an app configured for another, and a cl
 - **Revocation** (`/t/<tenant>/connect/revoke`, RFC 7009): a client revokes only tokens issued to it. Revoking a refresh token,
   as when its user signs out, ends that sign-in's grant: its access tokens too. The user's other sign-ins, on other devices,
   keep working. Service clients revoke their own access tokens.
-  An access token that an API validates on its own keeps working until it expires (1 hour by default).
+  An access token that an API validates on its own keeps working until it expires (see "How long sessions and tokens last").
 - **Introspection** (`/t/<tenant>/connect/introspect`, RFC 7662), for an API that must see revocation at once:
   1. Create the API scope.
   2. Create an **API** client whose client id is that scope's API (its resource, or its name when it has none). It gets a secret.
@@ -310,6 +310,32 @@ Tokens from one tenant don't validate at an app configured for another, and a cl
 - A client's **home URL** (optional) is where emailed links offer to send people back to, after they set their password.
 - Send `ui_locales` (such as `ui_locales=ht fr`) in the authorization request to show the sign-in pages in your app's language.
   The discovery document lists the tenant's languages in `ui_locales_supported`.
+
+## How long sessions and tokens last
+
+Each tenant sets its own ([ADR-0029](docs/adr/0029-session-and-token-lifetimes-per-tenant.md)), on the console's **Tenant** page or with
+`PATCH /tenant`. What it doesn't set follows the server's configuration.
+
+| What | `PATCH /tenant` | Server setting | Default | From 5 minutes to |
+| --- | --- | --- | --- | --- |
+| A session, unused | `sessionIdleSeconds` | `SessionLifetime` | 8 hours | 30 days |
+| A session, at most, from its sign-in | `sessionMaxSeconds` | `SessionMaxLifetime` | 1 day | 30 days |
+| An access token, a user's or a service client's | `accessTokenSeconds` | `AccessTokenLifetime` | 1 hour | 1 day |
+| A refresh token, unused: each use gives a new one | `refreshTokenIdleSeconds` | `RefreshTokenLifetime` | 14 days | 90 days |
+| Refresh tokens, at most, from the user's sign-in | `refreshTokenMaxSeconds` | `RefreshTokenMaxLifetime` | 90 days | 365 days |
+
+- **They're in whole minutes** (the API's seconds are multiples of 60) and must fit together. An unused limit is at most its maximum, an
+  access token lasts at most as long as an unused refresh token, and a session's maximum is at most the refresh tokens'. Anything else
+  is refused, and stops the server's start when it's in its configuration.
+- **"Users sign in again at least every N"** is the two maximums. A session's covers sign-ins through AuthServer. An app with refresh
+  tokens goes on after it, until theirs: it then gets `invalid_grant` and sends the user to sign in. An access token issued just before
+  that ends with it.
+- **A shorter limit counts at once,** for sessions already open and refresh tokens already issued: those past it are refused. A longer
+  one counts for the sessions still open, and for refresh tokens from their next use. Access tokens already issued keep their expiry.
+- **Refused isn't revoked.** If the limit is made longer again, a refresh token works again until its own expiry, and so does a session
+  that nobody used meanwhile (one that was refused is gone). To end a user's for good, use **Sign out everywhere** on their page in the
+  console, or `POST /users/{id}/sessions/end`.
+- **Keep access tokens short.** An API that validates them on its own accepts one until it expires, even after the user is disabled.
 
 ## Passwords
 
@@ -530,8 +556,8 @@ A product's back end manages the tenant's users, clients and API scopes through 
 | `GET /tenants`, `GET /tenants/{id}` | Lists tenants by id (`limit`, `cursor`), reads one | `admin.tenants.manage` |
 | `POST /tenants` | Creates a tenant and invites its first administrator: `slug`, `displayName`, `signUp` (`closed` or `open`), `administrator` (`email`, `firstName`, `lastName`, `language`). Answers 201. If the invitation can't be sent, the answer is a 500 with no problem code, though the tenant and its administrator were created | `admin.tenants.manage` |
 | `PATCH /tenants/{id}` | Changes `displayName`, `signUp` or `status` (`active`, `suspended`) | `admin.tenants.manage` |
-| `GET /tenant` | The caller's tenant: `languages`, `defaultLanguage`, `accentColor`, `emailSenderName`, `hasLogo`, `mfa` and `passwordMinLength` | `admin.tenant.manage` |
-| `PATCH /tenant` | Changes `languages` (replaced whole), `defaultLanguage`, `accentColor` (`#RRGGBB`), `emailSenderName` (at most 64 characters), `mfa` (`optional` or `required`) or `passwordMinLength` (8 to 64, for new passwords), as a merge patch: `null` clears the color or the sender name. Answers the settings | `admin.tenant.manage` |
+| `GET /tenant` | The caller's tenant: `languages`, `defaultLanguage`, `accentColor`, `emailSenderName`, `hasLogo`, `mfa`, `passwordMinLength` and the five lifetimes (`null` for the server's; see "How long sessions and tokens last") | `admin.tenant.manage` |
+| `PATCH /tenant` | Changes `languages` (replaced whole), `defaultLanguage`, `accentColor` (`#RRGGBB`), `emailSenderName` (at most 64 characters), `mfa` (`optional` or `required`), `passwordMinLength` (8 to 64, for new passwords), or `sessionIdleSeconds`, `sessionMaxSeconds`, `accessTokenSeconds`, `refreshTokenIdleSeconds` and `refreshTokenMaxSeconds`, as a merge patch: `null` clears the color or the sender name, and puts a lifetime back to the server's. Answers the settings | `admin.tenant.manage` |
 | `PUT /tenant/logo`, `DELETE /tenant/logo` | Sets the logo, the image as the body with its `Content-Type` (`image/png`, `image/jpeg` or `image/webp`, at most 200 KB), or removes it. Answers 204 | `admin.tenant.manage` |
 | `GET /tenant/email-templates` | The tenant's own templates: `message`, `language`, `updatedAt`. Answers `{"items": [...]}` | `admin.tenant.manage` |
 | `GET /tenant/email-templates/{message}/{language}` | The template in effect: `subject`, `body`, and `custom` (whether it's the tenant's own) | `admin.tenant.manage` |
@@ -660,8 +686,8 @@ All settings live under `AuthServer` unless noted.
 | `Bootstrap:Email` / `Password` | The operators' first administrator, in the `system` tenant, created only when there is none. The password follows the rules in "Passwords", or startup stops. Remove both once you have an administrator. |
 | `Seed:Path` | A seed file, applied at startup: absolute, or relative to the content root. See "Seeding". |
 | `Smtp:Host`, `Port`, `Security`, `UserName`, `Password`, `FromAddress`, `FromName` | Outgoing email. `Security` is `StartTls`, `SslOnConnect` or `None`. A tenant's email sender name replaces `FromName` for its emails; the address stays `FromAddress`. |
-| `AccessTokenLifetime`, `RefreshTokenLifetime` | Defaults: 1 hour, 14 days. |
-| `SessionLifetime` | How long a session lasts unused, on the server and in its cookie. Default: 8 hours. |
+| `AccessTokenLifetime`, `RefreshTokenLifetime`, `RefreshTokenMaxLifetime` | How long an access token lasts, a refresh token unused, and refresh tokens at most from the user's sign-in, in tenants that don't set their own. Defaults: 1 hour, 14 days, 90 days. Bounds: "How long sessions and tokens last". Write a day as `1.00:00:00`: `24:00:00` means 24 days in .NET. |
+| `SessionLifetime`, `SessionMaxLifetime` | How long a session lasts unused, and at most from its sign-in, in tenants that don't set their own. Defaults: 8 hours, 1 day. Same bounds and notation. |
 | `EmailVerificationLifetime` | How long an email confirmation link works, and registration's link, which also sets the password. Default: 1 day. |
 | `InvitationLifetime`, `PasswordResetLifetime` | How long an invitation link and a link to set a new password work, unless the admin API asks for another lifetime. Links asked for with "Forgot your password?" work `PasswordResetLifetime`, whatever they do. Defaults: 7 days, 1 hour. At most 30 days. |
 | `EmailChangeLifetime` | How long a link that changes a user's email address works. Default: 1 day. At most 30 days. |

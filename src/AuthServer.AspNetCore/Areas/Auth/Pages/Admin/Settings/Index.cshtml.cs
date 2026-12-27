@@ -5,15 +5,16 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Settings;
 
 /// <summary>
-/// The tenant's languages and branding, for its administrators (ADR-0016), whether its users need a second factor (ADR-0021), and the
-/// length of their new passwords (ADR-0024): the same service as the admin API's <c>/tenant</c>. Its display name stays the operators'
-/// setting.
+/// The tenant's languages and branding, for its administrators (ADR-0016), whether its users need a second factor (ADR-0021), the
+/// length of their new passwords (ADR-0024), and how long their sessions and tokens last (ADR-0029): the same service as the admin API's
+/// <c>/tenant</c>. Its display name stays the operators' setting.
 /// </summary>
-public sealed class IndexModel(TenantSettingsService settings) : PageModel
+public sealed class IndexModel(TenantSettingsService settings, IOptions<LifetimeSettings> serverLifetimes) : PageModel
 {
     private static readonly Dictionary<string, string> Notices = new(StringComparer.Ordinal)
     {
@@ -30,10 +31,13 @@ public sealed class IndexModel(TenantSettingsService settings) : PageModel
     /// <summary>The logo's address, when there is one.</summary>
     public string? LogoUrl { get; private set; }
 
+    /// <summary>The server's lifetimes, which count where the tenant has none of its own.</summary>
+    public LifetimeSettings Server => serverLifetimes.Value;
+
     public async Task<IActionResult> OnGetAsync(string? done, CancellationToken cancellationToken)
     {
         var current = await settings.GetAsync(cancellationToken);
-        Input = InputModel.From(current);
+        Input = InputModel.From(current, Server);
         Notice = done is not null ? Notices.GetValueOrDefault(done) : null;
         LogoUrl = await Look.LogoUrlAsync(Request, cancellationToken);
         return Page();
@@ -47,7 +51,7 @@ public sealed class IndexModel(TenantSettingsService settings) : PageModel
 
         var result = await settings.UpdateAsync(
             new TenantSettingsChange(Input.Languages, Input.DefaultLanguage ?? string.Empty, Input.AccentColor ?? string.Empty,
-                Input.EmailSenderName ?? string.Empty, Input.Mfa, Input.PasswordMinLength),
+                Input.EmailSenderName ?? string.Empty, Input.Mfa, Input.PasswordMinLength, Input.ApplyTo),
             cancellationToken);
         if (result.Succeeded)
             return RedirectToPage(new { done = "saved" });
@@ -77,7 +81,7 @@ public sealed class IndexModel(TenantSettingsService settings) : PageModel
             ModelState.AddModelError(string.Empty, error);
 
         if (!keepInput)
-            Input = InputModel.From(await settings.GetAsync(cancellationToken));
+            Input = InputModel.From(await settings.GetAsync(cancellationToken), Server);
 
         LogoUrl = await Look.LogoUrlAsync(Request, cancellationToken);
         return Page();
@@ -102,8 +106,29 @@ public sealed class IndexModel(TenantSettingsService settings) : PageModel
         /// <summary>The fewest characters of a new password (ADR-0024). Null when the form didn't send it: it stays as it is.</summary>
         public int? PasswordMinLength { get; set; }
 
+        // The lifetimes (ADR-0029). Each is null when the form didn't send it: it stays as it is. Sent empty, it goes back to the server's.
+
+        public LifetimeInput? SessionIdle { get; set; }
+
+        public LifetimeInput? SessionMax { get; set; }
+
+        public LifetimeInput? AccessToken { get; set; }
+
+        public LifetimeInput? RefreshTokenIdle { get; set; }
+
+        public LifetimeInput? RefreshTokenMax { get; set; }
+
+        internal TenantLifetimes ApplyTo(TenantLifetimes own) => new()
+        {
+            SessionIdle = SessionIdle is { } sessionIdle ? sessionIdle.ToTimeSpan() : own.SessionIdle,
+            SessionMax = SessionMax is { } sessionMax ? sessionMax.ToTimeSpan() : own.SessionMax,
+            AccessToken = AccessToken is { } accessToken ? accessToken.ToTimeSpan() : own.AccessToken,
+            RefreshTokenIdle = RefreshTokenIdle is { } refreshTokenIdle ? refreshTokenIdle.ToTimeSpan() : own.RefreshTokenIdle,
+            RefreshTokenMax = RefreshTokenMax is { } refreshTokenMax ? refreshTokenMax.ToTimeSpan() : own.RefreshTokenMax,
+        };
+
         // Every field, wherever the form is drawn from the stored settings: one left out would be saved as its default.
-        internal static InputModel From(TenantSettings settings) => new()
+        internal static InputModel From(TenantSettings settings, LifetimeSettings server) => new()
         {
             Languages = [.. settings.Languages],
             DefaultLanguage = settings.DefaultLanguage,
@@ -111,6 +136,49 @@ public sealed class IndexModel(TenantSettingsService settings) : PageModel
             EmailSenderName = settings.EmailSenderName,
             Mfa = settings.Mfa,
             PasswordMinLength = settings.PasswordMinLength,
+            SessionIdle = LifetimeInput.From(settings.Lifetimes.SessionIdle, server.SessionIdle),
+            SessionMax = LifetimeInput.From(settings.Lifetimes.SessionMax, server.SessionMax),
+            AccessToken = LifetimeInput.From(settings.Lifetimes.AccessToken, server.AccessToken),
+            RefreshTokenIdle = LifetimeInput.From(settings.Lifetimes.RefreshTokenIdle, server.RefreshTokenIdle),
+            RefreshTokenMax = LifetimeInput.From(settings.Lifetimes.RefreshTokenMax, server.RefreshTokenMax),
+        };
+    }
+
+    public enum LifetimeUnit
+    {
+        Minutes,
+        Hours,
+        Days,
+    }
+
+    /// <summary>A lifetime as the form has it: a number, or none for the server's setting, and its unit.</summary>
+    public sealed class LifetimeInput
+    {
+        // More than any lifetime allowed, in any unit, and few enough for a TimeSpan: the service refuses the result.
+        private const int MostCounted = 1_000_000;
+
+        public int? Count { get; set; }
+
+        public LifetimeUnit Unit { get; set; }
+
+        internal TimeSpan? ToTimeSpan() => Count is not { } count ? null : Math.Clamp(count, 0, MostCounted) * LengthOf(Unit);
+
+        // In the largest unit that writes it whole. An empty one has the unit of the server's, which the field shows: a number typed
+        // over "14 days" is days.
+        internal static LifetimeInput From(TimeSpan? own, TimeSpan server)
+        {
+            var value = own ?? server;
+            var unit = value.Ticks % TimeSpan.TicksPerDay == 0 ? LifetimeUnit.Days
+                : value.Ticks % TimeSpan.TicksPerHour == 0 ? LifetimeUnit.Hours
+                : LifetimeUnit.Minutes;
+            return new() { Count = own is null ? null : (int)(value / LengthOf(unit)), Unit = unit };
+        }
+
+        private static TimeSpan LengthOf(LifetimeUnit unit) => unit switch
+        {
+            LifetimeUnit.Days => TimeSpan.FromDays(1),
+            LifetimeUnit.Hours => TimeSpan.FromHours(1),
+            _ => TimeSpan.FromMinutes(1),
         };
     }
 

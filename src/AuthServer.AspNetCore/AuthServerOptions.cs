@@ -8,12 +8,24 @@ public sealed class AuthServerOptions
 {
     public const string SectionName = "AuthServer";
 
+    // The five lifetimes a tenant can set for itself (ADR-0029). These count for those that don't, and must fit together.
+
+    /// <summary>How long an access token lasts, a user's or a service client's. From 5 minutes to 1 day.</summary>
     public TimeSpan AccessTokenLifetime { get; set; } = TimeSpan.FromHours(1);
 
+    /// <summary>How long a refresh token lasts without being used: each use gives a new one. From 5 minutes to 90 days.</summary>
     public TimeSpan RefreshTokenLifetime { get; set; } = TimeSpan.FromDays(14);
 
-    /// <summary>How long a sign-in session lasts without activity, on the server and in its cookie.</summary>
+    /// <summary>
+    /// How long an app can go on with refresh tokens, from the user's sign-in, before they must sign in again. From 5 minutes to 365 days.
+    /// </summary>
+    public TimeSpan RefreshTokenMaxLifetime { get; set; } = TimeSpan.FromDays(90);
+
+    /// <summary>How long a session lasts without being used. From 5 minutes to 30 days.</summary>
     public TimeSpan SessionLifetime { get; set; } = TimeSpan.FromHours(8);
+
+    /// <summary>How long a session lasts at most, from its sign-in, however much it's used. From 5 minutes to 30 days.</summary>
+    public TimeSpan SessionMaxLifetime { get; set; } = TimeSpan.FromDays(1);
 
     /// <summary>How long an email confirmation link works, and registration's link, which also sets the password (ADR-0019).</summary>
     public TimeSpan EmailVerificationLifetime { get; set; } = TimeSpan.FromDays(1);

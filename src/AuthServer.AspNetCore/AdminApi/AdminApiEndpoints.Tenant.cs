@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 namespace AuthServer.AspNetCore.AdminApi;
 
 /// <summary>
-/// The tenant's own languages, branding and email templates (ADR-0016), for its service clients: <c>admin.tenant.manage</c>, which
+/// The tenant's own settings, branding and email templates (ADR-0016), for its service clients: <c>admin.tenant.manage</c>, which
 /// the admin API never grants. Apart from <c>/tenants</c>, the operators' tenants.
 /// </summary>
 internal static partial class AdminApiEndpoints
@@ -30,7 +30,8 @@ internal static partial class AdminApiEndpoints
     private static async Task<IResult> GetTenantSettingsAsync([FromServices] TenantSettingsService settings, CancellationToken cancellationToken) =>
         AdminApiResults.Ok(TenantSettingsResponse.From(await settings.GetAsync(cancellationToken)));
 
-    // A merge patch: null clears the accent color or the sender name, back to AuthServer's own. The languages are replaced whole.
+    // A merge patch: null clears the accent color or the sender name, back to AuthServer's own, and a lifetime, back to the server's
+    // setting. The languages are replaced whole.
     private static async Task<IResult> UpdateTenantSettingsAsync(
         HttpContext context, [FromServices] TenantSettingsService settings, CancellationToken cancellationToken)
     {
@@ -57,7 +58,8 @@ internal static partial class AdminApiEndpoints
                 body.Has(nameof(TenantSettingsPatchRequest.AccentColor)) ? body.AccentColor ?? string.Empty : null,
                 body.Has(nameof(TenantSettingsPatchRequest.EmailSenderName)) ? body.EmailSenderName ?? string.Empty : null,
                 body.Mfa,
-                body.PasswordMinLength),
+                body.PasswordMinLength,
+                body.ApplyTo),
             cancellationToken);
         if (!result.Succeeded)
             return AdminApiResults.Problem(StatusCodes.Status400BadRequest, result);

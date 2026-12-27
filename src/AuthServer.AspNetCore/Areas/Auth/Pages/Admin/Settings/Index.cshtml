@@ -2,8 +2,19 @@
 @model AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Settings.IndexModel
 @using AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Settings
 @using AuthServer.Core.Users
+@using Microsoft.AspNetCore.Mvc.ViewFeatures
 @{
     ViewData["Title"] = "Tenant";
+}
+@functions {
+    private static string Describe(TimeSpan duration) => Durations.Describe(duration, Languages.English);
+
+    private ViewDataDictionary Field(string label, TimeSpan server, TimeSpan highest) => new(ViewData)
+    {
+        ["Label"] = label,
+        ["Server"] = Describe(server),
+        ["Highest"] = Describe(highest),
+    };
 }
 
 <section class="card">
@@ -56,6 +67,27 @@
             before keep working. Keep @PasswordRules.DefaultMinLength unless two-step sign-in is required for every user: a password that
             stands alone needs the length.</span>
         <span asp-validation-for="Input.PasswordMinLength" class="field-error"></span>
+
+        <h2>How long sessions and tokens last</h2>
+        <span class="hint">Each from @Describe(Lifetimes.Lowest), up to the limit shown. Leave one empty to follow the server's setting. A
+            shorter limit counts at once: a session or a refresh token past it is refused from its next use, yours included. Making it
+            longer again can bring them back: to end a user's for good, sign them out everywhere, on their page.</span>
+
+        <partial name="_Lifetime" for="Input.SessionIdle" view-data="@Field("A session, unused", Model.Server.SessionIdle, Lifetimes.HighestSession)" />
+        <span class="hint">A user who doesn't come back within this time signs in again.</span>
+
+        <partial name="_Lifetime" for="Input.SessionMax" view-data="@Field("A session, at most", Model.Server.SessionMax, Lifetimes.HighestSession)" />
+        <span class="hint">From the sign-in, however much it's used. Apps with refresh tokens go on: the last limit below is theirs.</span>
+
+        <partial name="_Lifetime" for="Input.AccessToken" view-data="@Field("An access token", Model.Server.AccessToken, Lifetimes.HighestAccessToken)" />
+        <span class="hint">Users' and service clients', for tokens issued from now on. An API that checks tokens on its own accepts one until it
+            expires, even after the user is disabled or signed out: keep it short.</span>
+
+        <partial name="_Lifetime" for="Input.RefreshTokenIdle" view-data="@Field("A refresh token, unused", Model.Server.RefreshTokenIdle, Lifetimes.HighestRefreshTokenIdle)" />
+        <span class="hint">An app that doesn't use it within this time loses it, and its user signs in again.</span>
+
+        <partial name="_Lifetime" for="Input.RefreshTokenMax" view-data="@Field("Refresh tokens, at most", Model.Server.RefreshTokenMax, Lifetimes.HighestRefreshTokenMax)" />
+        <span class="hint">From the user's sign-in: no app goes on for longer without them signing in again.</span>
 
         <div class="actions">
             <button type="submit">Save</button>

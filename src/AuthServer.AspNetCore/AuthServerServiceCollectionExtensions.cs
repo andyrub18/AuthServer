@@ -45,8 +45,10 @@ public static class AuthServerServiceCollectionExtensions
     public static IServiceCollection AddAuthServer(this IServiceCollection services, IConfiguration configuration)
     {
         var options = configuration.Get<AuthServerOptions>() ?? new AuthServerOptions();
-        if (options.SessionLifetime <= TimeSpan.Zero)
-            throw new InvalidOperationException("AuthServer:SessionLifetime must be positive.");
+        var lifetimes = new LifetimeSettings();
+        SetLifetimes(lifetimes, options);
+        if (lifetimes.Problems(LifetimeSettingNames) is [var lifetimeProblem, ..])
+            throw new InvalidOperationException(lifetimeProblem);
         foreach (var (name, lifetime) in new[]
                  {
                      (nameof(options.EmailVerificationLifetime), options.EmailVerificationLifetime),
@@ -82,7 +84,7 @@ public static class AuthServerServiceCollectionExtensions
         services.TryAddScoped<ITenantContext>(provider => provider.GetRequiredService<TenantContext>());
 
         AddIdentity(services);
-        AddSessionCookie(services, options);
+        AddSessionCookie(services);
         AddTwoFactorCookie(services);
         AddOpenIddictServer(services, options);
         services.AddAuthentication()
@@ -197,7 +199,7 @@ public static class AuthServerServiceCollectionExtensions
         services.AddHostedService<AuditSweeper>();
         services.TryAddScoped<TenantProvisioning>();
         services.TryAddTransient<StartupSeeder>();
-        services.Configure<SessionSettings>(sessions => sessions.Lifetime = options.SessionLifetime);
+        services.Configure<LifetimeSettings>(settings => SetLifetimes(settings, options));
         services.Configure<AuditSettings>(audit => audit.Retention = options.AuditRetention);
         services.Configure<ActionTokenSettings>(tokens =>
         {
@@ -265,7 +267,23 @@ public static class AuthServerServiceCollectionExtensions
         });
     }
 
-    private static void AddSessionCookie(IServiceCollection services, AuthServerOptions options)
+    private static readonly LifetimeNames LifetimeSettingNames = new(
+        $"{AuthServerOptions.SectionName}:{nameof(AuthServerOptions.SessionLifetime)}",
+        $"{AuthServerOptions.SectionName}:{nameof(AuthServerOptions.SessionMaxLifetime)}",
+        $"{AuthServerOptions.SectionName}:{nameof(AuthServerOptions.AccessTokenLifetime)}",
+        $"{AuthServerOptions.SectionName}:{nameof(AuthServerOptions.RefreshTokenLifetime)}",
+        $"{AuthServerOptions.SectionName}:{nameof(AuthServerOptions.RefreshTokenMaxLifetime)}");
+
+    private static void SetLifetimes(LifetimeSettings settings, AuthServerOptions options)
+    {
+        settings.SessionIdle = options.SessionLifetime;
+        settings.SessionMax = options.SessionMaxLifetime;
+        settings.AccessToken = options.AccessTokenLifetime;
+        settings.RefreshTokenIdle = options.RefreshTokenLifetime;
+        settings.RefreshTokenMax = options.RefreshTokenMaxLifetime;
+    }
+
+    private static void AddSessionCookie(IServiceCollection services)
     {
         services.AddAuthentication()
             .AddCookie(AuthServerDefaults.AuthenticationScheme, cookie =>
@@ -277,8 +295,10 @@ public static class AuthServerServiceCollectionExtensions
                 cookie.LoginPath = AuthServerDefaults.LoginPath;
                 cookie.LogoutPath = AuthServerDefaults.LogoutPath;
                 cookie.AccessDeniedPath = AuthServerDefaults.AccessDeniedPath;
-                cookie.ExpireTimeSpan = options.SessionLifetime;
-                cookie.SlidingExpiration = true;
+                // The session's row alone says when it ends, by its tenant's settings of the moment (ADR-0029). The cookie only has to
+                // outlast it: it can't learn of a setting that changes later, and is worth nothing without a live row.
+                cookie.ExpireTimeSpan = Lifetimes.HighestSession;
+                cookie.SlidingExpiration = false;
                 cookie.Events = new CookieAuthenticationEvents
                 {
                     OnValidatePrincipal = async context =>
@@ -314,16 +334,6 @@ public static class AuthServerServiceCollectionExtensions
                     // Outside a tenant there is no sign-in page to send anyone to: the protected page is simply not there.
                     OnRedirectToLogin = RedirectInsideTenant,
                     OnRedirectToAccessDenied = RedirectInsideTenant,
-                    OnSigningIn = context =>
-                    {
-                        if (context.Principal?.Identity is ClaimsIdentity identity && !identity.HasClaim(c => c.Type == Claims.AuthenticationTime))
-                        {
-                            var now = context.HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
-                            identity.AddClaim(AuthenticationTime.CreateClaim(now));
-                        }
-
-                        return Task.CompletedTask;
-                    },
                 };
             });
     }
@@ -405,6 +415,7 @@ public static class AuthServerServiceCollectionExtensions
                 server.RegisterScopes(Scopes.OpenId, Scopes.Email, Scopes.Profile, Scopes.OfflineAccess);
                 server.RegisterScopes([.. AdminScopes.All]);
 
+                // The token endpoint sets the tenant's own on each sign-in (ADR-0029), which wins over these.
                 server.SetAccessTokenLifetime(options.AccessTokenLifetime)
                     .SetRefreshTokenLifetime(options.RefreshTokenLifetime);
 

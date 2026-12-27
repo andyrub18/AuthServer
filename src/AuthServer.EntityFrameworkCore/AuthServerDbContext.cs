@@ -94,6 +94,15 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
             tenant.Property(t => t.DefaultLanguage).HasColumnType("text").HasDefaultValue(Languages.English);
             tenant.Property(t => t.AccentColor).HasColumnType("text");
             tenant.Property(t => t.EmailSenderName).HasColumnType("text");
+            // ADR-0029: null follows the server's settings.
+            tenant.ComplexProperty(t => t.Lifetimes, lifetimes =>
+            {
+                lifetimes.Property(l => l.SessionIdle).HasColumnName("session_idle");
+                lifetimes.Property(l => l.SessionMax).HasColumnName("session_max");
+                lifetimes.Property(l => l.AccessToken).HasColumnName("access_token_lifetime");
+                lifetimes.Property(l => l.RefreshTokenIdle).HasColumnName("refresh_token_idle");
+                lifetimes.Property(l => l.RefreshTokenMax).HasColumnName("refresh_token_max");
+            });
         });
 
         builder.Entity<TenantLogo>(logo =>

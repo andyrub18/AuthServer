@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
@@ -31,13 +32,17 @@ internal static class TokenEndpoint
         IOpenIddictApplicationManager applicationManager,
         IOpenIddictAuthorizationManager authorizationManager,
         IOpenIddictScopeManager scopeManager,
-        ITenantContext tenantContext)
+        ITenantContext tenantContext,
+        IOptions<LifetimeSettings> serverLifetimes,
+        TimeProvider timeProvider)
     {
         var request = context.GetOpenIddictServerRequest()
             ?? throw new InvalidOperationException("The OpenID Connect request cannot be retrieved.");
 
+        var lifetimes = Lifetimes.InEffect(tenantContext.Current, serverLifetimes.Value);
+
         if (request.IsClientCredentialsGrantType())
-            return await ClientCredentialsAsync(context, request, scopeManager);
+            return await ClientCredentialsAsync(context, request, scopeManager, lifetimes);
 
         if (!request.IsAuthorizationCodeGrantType() && !request.IsRefreshTokenGrantType())
             throw new InvalidOperationException("The specified grant type is not supported.");
@@ -59,6 +64,10 @@ internal static class TokenEndpoint
         if (MfaRequirement.AppliesTo(tenantContext.Current, user) && !AuthenticationMethods.IncludeSecondFactor(principal))
             return OpenIddictResults.Forbid(Errors.InvalidGrant, "A second factor is required: the user signs in again.");
 
+        // The tenant's limits of now (ADR-0029), whatever they were when the token was issued.
+        if (TokenLifetimes.For(principal, isRefresh: request.IsRefreshTokenGrantType(), lifetimes, timeProvider.GetUtcNow()) is not { } lasting)
+            return OpenIddictResults.Forbid(Errors.InvalidGrant, "The sign-in is too old, or was unused for too long: the user signs in again.");
+
         // An external-consent client's grants last only while the user's consent does: withdrawing it ends them (ADR-0005).
         var application = await applicationManager.FindByClientIdAsync(request.ClientId!, context.RequestAborted)
             ?? throw new InvalidOperationException("The client application cannot be found.");
@@ -69,6 +78,9 @@ internal static class TokenEndpoint
 
         var identity = new ClaimsIdentity(principal.Claims, TokenValidationParameters.DefaultAuthenticationType, Claims.Name, Claims.Role);
         await UserClaims.SetAsync(identity, user, userManager);
+        // Both each time: a refresh token carries what the one before it was given.
+        identity.SetAccessTokenLifetime(lasting.AccessToken);
+        identity.SetRefreshTokenLifetime(lasting.RefreshToken);
         identity.SetDestinations(ClaimDestinations.For);
 
         return Results.SignIn(new ClaimsPrincipal(identity), properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
@@ -76,7 +88,8 @@ internal static class TokenEndpoint
 
     // OpenIddict has authenticated the client with its secret and checked that it may use this grant and these scopes. No user is
     // involved: the token's subject is the client (RFC 9068), and it carries no profile.
-    private static async Task<IResult> ClientCredentialsAsync(HttpContext context, OpenIddictRequest request, IOpenIddictScopeManager scopeManager)
+    private static async Task<IResult> ClientCredentialsAsync(
+        HttpContext context, OpenIddictRequest request, IOpenIddictScopeManager scopeManager, Lifetimes lifetimes)
     {
         // ADR-0023: one budget with its admin API requests. Users' own token requests have no limit.
         if (!await context.RequestServices.GetRequiredService<RequestLimits>().MayServeClientAsync(request.ClientId!))
@@ -103,6 +116,7 @@ internal static class TokenEndpoint
         if (scopes.Any(AdminScopes.IsReserved))
             resources.Add(AdminScopes.Audience);
         identity.SetResources(resources);
+        identity.SetAccessTokenLifetime(lifetimes.AccessToken);
 
         identity.SetDestinations(ClaimDestinations.For);
         return Results.SignIn(new ClaimsPrincipal(identity), properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);

@@ -14,13 +14,11 @@ public sealed class Session : ITenantOwned
 
     public Guid UserId { get; set; }
 
-    /// <summary>When the user signed in: the session's <c>auth_time</c>.</summary>
+    /// <summary>When the user signed in: the session's <c>auth_time</c>, and what its maximum counts from (ADR-0029).</summary>
     public DateTimeOffset CreatedAt { get; set; }
 
+    /// <summary>When it was last used, to the minute (<see cref="SessionService.TouchInterval"/>). When it ends isn't stored: <see cref="SessionService.EndOf"/>.</summary>
     public DateTimeOffset LastSeenAt { get; set; }
-
-    /// <summary>When the session ends unless it's used before; each use moves it forward.</summary>
-    public DateTimeOffset ExpiresAt { get; set; }
 
     /// <summary>How the user signed in (<c>amr</c> values), such as <c>pwd</c>.</summary>
     public string[] AuthenticationMethods { get; set; } = [];
@@ -35,6 +33,12 @@ public sealed record SessionWithUser(Session Session, string? UserStamp, bool Us
     public override string ToString() => $"{nameof(SessionWithUser)} {{ SessionId = {Session.Id} }}";
 }
 
+/// <summary>
+/// What tells a live session from one past its limits at one moment, by the tenant's settings of that moment (ADR-0029): it was used
+/// after <paramref name="UsedAfter"/> and opened after <paramref name="OpenedAfter"/>.
+/// </summary>
+public readonly record struct SessionCutoffs(DateTimeOffset UsedAfter, DateTimeOffset OpenedAfter);
+
 /// <summary>The current tenant's sessions.</summary>
 public interface ISessionStore
 {
@@ -43,14 +47,14 @@ public interface ISessionStore
     /// <summary>The session, with what its user's row says now: the check every request makes reads both at once.</summary>
     Task<SessionWithUser?> FindWithUserAsync(Guid id, CancellationToken cancellationToken = default);
 
-    /// <summary>The user's sessions that haven't expired at <paramref name="now"/>, newest first.</summary>
-    Task<IReadOnlyList<Session>> ListActiveAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken = default);
+    /// <summary>The user's live sessions, newest first.</summary>
+    Task<IReadOnlyList<Session>> ListActiveAsync(Guid userId, SessionCutoffs cutoffs, CancellationToken cancellationToken = default);
 
-    /// <summary>How many sessions each of these users has that haven't expired at <paramref name="now"/>. Users with none are left out.</summary>
+    /// <summary>How many live sessions each of these users has. Users with none are left out.</summary>
     Task<IReadOnlyDictionary<Guid, int>> CountActiveAsync(
-        IReadOnlyCollection<Guid> userIds, DateTimeOffset now, CancellationToken cancellationToken = default);
+        IReadOnlyCollection<Guid> userIds, SessionCutoffs cutoffs, CancellationToken cancellationToken = default);
 
-    Task TouchAsync(Guid id, DateTimeOffset lastSeenAt, DateTimeOffset expiresAt, CancellationToken cancellationToken = default);
+    Task TouchAsync(Guid id, DateTimeOffset lastSeenAt, CancellationToken cancellationToken = default);
 
     Task DeleteAsync(Guid id, CancellationToken cancellationToken = default);
 
@@ -60,5 +64,6 @@ public interface ISessionStore
     /// <summary>Deletes every session of the user but one, and returns how many it deleted.</summary>
     Task<int> DeleteForUserExceptAsync(Guid userId, Guid keptId, CancellationToken cancellationToken = default);
 
-    Task DeleteExpiredForUserAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken = default);
+    /// <summary>Deletes the user's sessions that aren't live any more.</summary>
+    Task DeleteExpiredForUserAsync(Guid userId, SessionCutoffs cutoffs, CancellationToken cancellationToken = default);
 }

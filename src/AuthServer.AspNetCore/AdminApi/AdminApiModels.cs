@@ -59,8 +59,10 @@ internal sealed record UserResponse(
 internal sealed record SessionResponse(
     Guid Id, DateTimeOffset CreatedAt, DateTimeOffset LastSeenAt, DateTimeOffset ExpiresAt, IReadOnlyList<string> AuthenticationMethods)
 {
-    public static SessionResponse From(Session session) =>
-        new(session.Id, session.CreatedAt, session.LastSeenAt, session.ExpiresAt, session.AuthenticationMethods);
+    /// <param name="session">The session.</param>
+    /// <param name="end">When it ends unless it's used before, by the tenant's settings of now (ADR-0029).</param>
+    public static SessionResponse From(Session session, DateTimeOffset end) =>
+        new(session.Id, session.CreatedAt, session.LastSeenAt, end, session.AuthenticationMethods);
 }
 
 /// <summary>A list, in an object so it can gain paging members later without breaking anyone.</summary>
@@ -206,14 +208,18 @@ internal sealed record TenantResponse(
         tenant.Id, tenant.Slug, tenant.DisplayName, tenant.SignUp, tenant.Status, tenant.CreatedAt, TenantPaths.Issuer(request, tenant.Slug));
 }
 
-/// <summary>The tenant's own settings (ADR-0016).</summary>
+/// <summary>The tenant's own settings (ADR-0016). A lifetime (ADR-0029) is null when it follows the server's.</summary>
 internal sealed record TenantSettingsResponse(
     IReadOnlyList<string> Languages, string DefaultLanguage, string? AccentColor, string? EmailSenderName, bool HasLogo, MfaPolicy Mfa,
-    int PasswordMinLength)
+    int PasswordMinLength, int? SessionIdleSeconds, int? SessionMaxSeconds, int? AccessTokenSeconds, int? RefreshTokenIdleSeconds,
+    int? RefreshTokenMaxSeconds)
 {
     public static TenantSettingsResponse From(TenantSettings settings) => new(
         settings.Languages, settings.DefaultLanguage, settings.AccentColor, settings.EmailSenderName, settings.Logo is not null,
-        settings.Mfa, settings.PasswordMinLength);
+        settings.Mfa, settings.PasswordMinLength, Seconds(settings.Lifetimes.SessionIdle), Seconds(settings.Lifetimes.SessionMax),
+        Seconds(settings.Lifetimes.AccessToken), Seconds(settings.Lifetimes.RefreshTokenIdle), Seconds(settings.Lifetimes.RefreshTokenMax));
+
+    private static int? Seconds(TimeSpan? lifetime) => (int?)lifetime?.TotalSeconds;
 }
 
 internal sealed class TenantSettingsPatchRequest : MergePatch
@@ -231,6 +237,31 @@ internal sealed class TenantSettingsPatchRequest : MergePatch
 
     /// <summary>The fewest characters of a new password, from 8 to 64 (ADR-0024).</summary>
     public int? PasswordMinLength { get; set => field = Present(value); }
+
+    // The lifetimes (ADR-0029), in seconds, by whole minutes. Null goes back to the server's setting.
+
+    public int? SessionIdleSeconds { get; set => field = Present(value); }
+
+    public int? SessionMaxSeconds { get; set => field = Present(value); }
+
+    public int? AccessTokenSeconds { get; set => field = Present(value); }
+
+    public int? RefreshTokenIdleSeconds { get; set => field = Present(value); }
+
+    public int? RefreshTokenMaxSeconds { get; set => field = Present(value); }
+
+    /// <summary>The tenant's lifetimes with those the patch names changed.</summary>
+    public TenantLifetimes ApplyTo(TenantLifetimes own) => new()
+    {
+        SessionIdle = Patched(nameof(SessionIdleSeconds), SessionIdleSeconds, own.SessionIdle),
+        SessionMax = Patched(nameof(SessionMaxSeconds), SessionMaxSeconds, own.SessionMax),
+        AccessToken = Patched(nameof(AccessTokenSeconds), AccessTokenSeconds, own.AccessToken),
+        RefreshTokenIdle = Patched(nameof(RefreshTokenIdleSeconds), RefreshTokenIdleSeconds, own.RefreshTokenIdle),
+        RefreshTokenMax = Patched(nameof(RefreshTokenMaxSeconds), RefreshTokenMaxSeconds, own.RefreshTokenMax),
+    };
+
+    private TimeSpan? Patched(string member, int? seconds, TimeSpan? own) =>
+        !Has(member) ? own : seconds is { } value ? TimeSpan.FromSeconds(value) : null;
 }
 
 internal sealed record EmailTemplateRequest(string Subject, string Body);
