@@ -540,6 +540,9 @@ public sealed partial class AuditTests(AuthServerFactory factory)
 
         public Task<IReadOnlyList<AuditEvent>> ListAsync(AuditQuery query, CancellationToken cancellationToken = default) =>
             _store.ListAsync(query, cancellationToken);
+
+        public Task<int> DeleteBeforeAsync(DateTimeOffset cutoff, int limit, CancellationToken cancellationToken = default) =>
+            _store.DeleteBeforeAsync(cutoff, limit, cancellationToken);
     }
 
     private Task<List<AuditEvent>> EventsAboutAsync(User user) => factory.AuditEventsAboutAsync(factory.Tenant, AuditSubject.User(user.Id));

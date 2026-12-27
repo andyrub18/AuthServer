@@ -26,4 +26,10 @@ internal sealed class FakeAudit : IAuditStore, IAuditContext
 
     public Task<IReadOnlyList<AuditEvent>> ListAsync(AuditQuery query, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<AuditEvent>>([.. Events.OrderByDescending(e => e.Id).Take(query.Limit)]);
+
+    public Task<int> DeleteBeforeAsync(DateTimeOffset cutoff, int limit, CancellationToken cancellationToken = default)
+    {
+        var expired = Events.Where(e => e.OccurredAt < cutoff).OrderBy(e => e.OccurredAt).Take(limit).ToHashSet();
+        return Task.FromResult(Events.RemoveAll(expired.Contains));
+    }
 }

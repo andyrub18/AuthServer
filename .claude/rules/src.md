@@ -307,7 +307,9 @@ AuthServer can share a process, a DI container and a database with an app that h
 ## Audit events
 
 - [ADR-0006](../../docs/adr/0006-audit-events.md): `auth.audit_events`, append-only (triggers refuse `UPDATE`, `DELETE`, `TRUNCATE`).
-  Never write code that changes or deletes an event; the retention sweep (step 5) gets its own way through.
+  Never write code that changes or deletes an event. The one exception is the retention: `AuditSweeper` runs `AuditRetentionService`
+  soon after the start and then each hour, in every tenant, and `AuditStore.DeleteBeforeAsync` names its cutoff to the trigger for its own transaction
+  (`RowLevelSecurity.AuditSweepSetting`). Nothing else sets it.
 - A security or administration action records its event through `AuditService.RecordAsync`, in the Core service that does it
   (so the console and the admin API record the same thing), after the change and before the answer that reports it. A new action
   gets a code in `AuditActions` (and `All`) and a row in the ADR's catalog. Codes never change meaning.

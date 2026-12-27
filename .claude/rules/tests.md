@@ -40,6 +40,10 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
   them past the API; events of one request may share a millisecond, so compare sets, or order by `OccurredAt` across requests.
   Every test request comes from `AuthServerFactory.ClientAddress`, unless its browser was given another. Unit tests build services by hand with `FakeAudit`, which keeps
   events in memory.
+- Audit retention: an old event is written through `IAuditStore` with an id as old as itself (`Guid.CreateVersion7(occurredAt)`), in a
+  tenant of the test's own. What the server does each hour runs on a second server with a `HurriedClock`, whose long timers ring at
+  once. The factory sets the longest retention, so no server deletes a test's old events; that second server sweeps every tenant, so
+  give it 400 days or more, and other tests' events stay under 400 days old.
 - Emails that fail: `factory.Emails.Refuse(address)` makes every send to that address throw, with the address in the message, as
   a mail server's answer would, or the exception given (a `TaskCanceledException` for a timeout); use an address no other test
   sends to. Every caller of `ActionEmail.SendAsync`, `SendRegistrationAsync` and `SendEmailChangeAsync` has such a test,

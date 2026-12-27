@@ -1,3 +1,4 @@
+using AuthServer.Core.Audit;
 using AuthServer.Core.Email;
 
 namespace AuthServer.AspNetCore;
@@ -34,6 +35,12 @@ public sealed class AuthServerOptions
     /// from the sign-in page, an email change (ADR-0014). Zero turns it off; at most 1 day.
     /// </summary>
     public TimeSpan LinkRequestInterval { get; set; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// How long every tenant's audit events are kept (ADR-0006): older ones are deleted, every hour. From 1 day to 36,500 days (100
+    /// years).
+    /// </summary>
+    public TimeSpan AuditRetention { get; set; } = AuditSettings.DefaultRetention;
 
     /// <summary>
     /// The server's public address, such as <c>https://id.example.com</c> (with the host app's path base, if any). Emailed links are

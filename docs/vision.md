@@ -99,7 +99,7 @@ What it needs from an identity provider, and the generic feature that meets each
 | API scope | name, resources (audiences), description | OpenIddict's `scopes`, with `tenant_id` | 1 → 2 |
 | Authorization and token | OpenIddict's own records (refresh tokens, codes, grants) | OpenIddict's tables, with `tenant_id` | 1 → 2 |
 | Identity provider connection | kind, settings, email domains it serves, how accounts are linked or created | own table | 6 |
-| Audit event | time, action, outcome and reason, actor (user, client, operator, anonymous or system), subject, client, IP address, small non-personal data | own table `audit_events`, append-only ([ADR-0006](adr/0006-audit-events.md)) | 3 |
+| Audit event | time, action, outcome and reason, actor (user, client, operator, anonymous or system), subject, client, IP address, small non-personal data | own table `audit_events`, append-only until its retention ends ([ADR-0006](adr/0006-audit-events.md)) | 3; retention in 5 |
 | Email template | message (invitation, email check, password reset…), language, subject and body in plain text with placeholders; AuthServer renders the HTML | own table `email_templates`, with `tenant_id` ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)) | 4 (done) |
 
 ```mermaid
@@ -166,7 +166,8 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Accounts | MFA: TOTP with recovery codes, passkeys; required per tenant or per user | TOTP with recovery codes, required per tenant: done ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)). Passkeys, as a whole sign-in or after a password: done ([ADR-0026](adr/0026-passkeys.md)). A requirement per user: step 5 |
 | Tenants | Tenants as rows, a system tenant, isolation in the database (query filters and row-level security) | Done |
 | Tenants | Per-tenant settings: languages, password and MFA policy, session and token lifetimes | Steps 3–5 (languages done, [ADR-0016](adr/0016-localization-branding-and-email-templates.md); MFA policy done, [ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md); password length done, [ADR-0024](adr/0024-password-policy.md)) |
-| Branding | Per tenant: logo, accent color, email sender name, on pages and in emails. The name stays the operators' setting | Done ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)); more colors if tenants ask |
+| Branding | Per tenant: logo, accent color, email sender name, on pages and in emails. The name stays the operators' setting | Done ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)); more colors with themes, step 10 |
+| Branding | Themes: complete looks that operators define and pick for each tenant, such as one per product. A tenant keeps its own logo and accent color on top | Step 10, after the first version |
 | Email | One SMTP relay for the whole server. Each tenant may write its own template for each email and language, in plain text with placeholders; the server's defaults apply otherwise | Done ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)) |
 | Branding | Deeper changes: an embedding app overrides any page (a Razor Class Library rule) | Done, to document |
 | Localization | User pages in the first language the tenant enables among: the one picked on a page, `ui_locales`, the user's setting, `Accept-Language`, the tenant's default. Emails in the recipient's language. French, Haitian Creole and English shipped | Done ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)); the translations reviewed by a native speaker before a release |
@@ -177,7 +178,7 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Federation | SAML 2.0 to customers' identity providers | Step 8 |
 | Federation | LDAP and Active Directory | Step 9 |
 | Provisioning | SCIM 2.0 server, per tenant | Step 7 |
-| Security | Audit events for sign-ins, failures, account and admin changes, read in the console and the admin API | Done ([ADR-0006](adr/0006-audit-events.md)); retention with step 5 |
+| Security | Audit events for sign-ins, failures, account and admin changes, read in the console and the admin API, and kept a year by default | Done ([ADR-0006](adr/0006-audit-events.md)) |
 | Security | Rate limits per IP address, typed email address and service client: sign-in, forgot password, registration, client credentials and the admin API. One answer for every refused sign-in | Done ([ADR-0023](adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)). Users' token requests, introspection and revocation have none, on purpose |
 | Security | Rules for new passwords: a length per tenant, no common password, none of the user's own words. At most 100 wrong passwords in a row, then only a new one works | Done ([ADR-0024](adr/0024-password-policy.md)) |
 | Security | Signing keys per tenant | Done |
@@ -227,6 +228,7 @@ consumer's own server given by environment variables.
 ## 8. Roadmap
 
 The order, agreed on 2026-12-12: skeleton, tenancy, admin API, localization and branding, MFA, upstream OIDC, SCIM, SAML, LDAP.
+Themes were added at the end on 2026-12-27.
 
 | Step | Content | Exit test |
 | --- | --- | --- |
@@ -234,11 +236,14 @@ The order, agreed on 2026-12-12: skeleton, tenancy, admin API, localization and 
 | 2 | **Tenancy:** a spike on M1–M3, then an ADR, then tenants, the system tenant, the issuer and signing keys per tenant, `tenant_id` and row-level security on every table, uniqueness per tenant, sign-up setting. The Initial migration is rebuilt (no production data yet) | Done ([ADR-0001](adr/0001-tenancy-model.md), accepted 2026-12-12): 114 tests pass, including two tenants' users, clients, codes, refresh tokens and sessions refused across the boundary, and row-level security checked in SQL |
 | 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators. In progress: server-side sessions and stored action tokens are done ([ADR-0002](adr/0002-server-side-sessions.md), [ADR-0003](adr/0003-stored-action-tokens.md)); service clients, client credentials, the admin API's users endpoints and invitations are built ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); revocation and introspection, with API clients, are built ([ADR-0005](adr/0005-token-revocation-and-introspection.md)); audit events are built ([ADR-0006](adr/0006-audit-events.md)); the rest of the admin API, users, clients, API scopes and tenants, is built, with the console's matching pages ([ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)); the contract suite is built ([ADR-0008](adr/0008-contract-suite.md)); a container image, health endpoints and startup seeding are built, and CI runs the contract suite against the seeded image ([ADR-0009](adr/0009-container-image-and-seeding.md), [ADR-0010](adr/0010-seeding-and-tenants-changes.md)); safeguards against an administrator taking over another's account are built ([ADR-0011](adr/0011-administrator-takeover-safeguards.md), [ADR-0012](adr/0012-password-to-invite-an-administrator.md)); users' own account pages, forgot password, a new confirmation link and changing one's password and email address, are built ([ADR-0014](adr/0014-self-service-account-pages.md)) | SGC's port contract passes against AuthServer |
 | 4 | **Localization and branding:** resources for pages and emails in fr, ht, en; tenant languages; per-tenant branding; tenants' own email templates (an ADR first: the template engine must be sandboxed, since tenants write the text). Built ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)): no template engine, plain text with placeholders that AuthServer renders; a user's names only in an administrator's password link, to a confirmed address ([ADR-0017](adr/0017-names-only-to-proven-addresses.md), [ADR-0018](adr/0018-names-only-in-administrators-password-links.md)) | An invitation in Creole, in the tenant's look. Passes (`EmailLanguageTests`); the French and Creole texts await a native speaker's review before a release |
-| 5 | **MFA and hardening:** TOTP, recovery codes, passkeys, MFA policy, password policy, rate limiting. In progress: authenticator apps (TOTP), recovery codes and a tenant's requirement are built ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)); rate limits and one answer for every refused sign-in are built ([ADR-0023](adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)); the password policy is built ([ADR-0024](adr/0024-password-policy.md), amended by [ADR-0025](adr/0025-short-common-words-and-the-password-check.md)); passkeys are built ([ADR-0026](adr/0026-passkeys.md), amended by [ADR-0027](adr/0027-keeping-a-required-second-factor.md)). Left: a requirement per user, and the retention of audit events ([ADR-0006](adr/0006-audit-events.md)) | A tenant that requires MFA can't be entered without it. Passes for authenticator apps (`MfaRequirementTests`) and passkeys (`PasskeySecondStepTests`) |
+| 5 | **MFA and hardening:** TOTP, recovery codes, passkeys, MFA policy, password policy, rate limiting. In progress: authenticator apps (TOTP), recovery codes and a tenant's requirement are built ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)); rate limits and one answer for every refused sign-in are built ([ADR-0023](adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)); the password policy is built ([ADR-0024](adr/0024-password-policy.md), amended by [ADR-0025](adr/0025-short-common-words-and-the-password-check.md)); passkeys are built ([ADR-0026](adr/0026-passkeys.md), amended by [ADR-0027](adr/0027-keeping-a-required-second-factor.md)); the retention of audit events is built ([ADR-0006](adr/0006-audit-events.md)). Left: a requirement per user | A tenant that requires MFA can't be entered without it. Passes for authenticator apps (`MfaRequirementTests`) and passkeys (`PasskeySecondStepTests`) |
 | 6 | **Upstream OpenID Connect** per tenant: Entra ID, Google, generic; routing by email domain; linking rules | A tenant's users sign in with their Entra ID accounts |
 | 7 | **SCIM 2.0** (before SAML: enterprise buyers ask for SSO with SCIM) | Entra ID provisions and deprovisions users |
 | 8 | **SAML 2.0** to customers' identity providers | Sign-in through a SAML identity provider |
 | 9 | **LDAP / Active Directory** | Sign-in with a directory account |
+| 10 | **Themes** (an ADR first). *Proposed:* named looks that operators define (colors, font, corners, background, light and dark), one picked for each tenant, whose own logo and accent color still apply. Tenants write no CSS or HTML: on a sign-in page it could hide a warning or imitate other content | Two tenants of one server show two products' looks, on their pages and in their emails |
+
+**The first version doesn't wait for step 10.** It comes last because nothing depends on it, and it can move earlier if a product needs it.
 
 Across all steps: the OpenID Foundation's conformance suite (Basic OP, Config OP, RP-Initiated Logout) runs from step 2 on,
 and an outside security review comes before the first production use.
@@ -257,6 +262,10 @@ Decided with the project owner on 2026-12-14:
 
 - **Server-side sessions and stored action tokens** (M4, M5): [ADR-0002](adr/0002-server-side-sessions.md) and
   [ADR-0003](adr/0003-stored-action-tokens.md).
+
+Decided with the project owner on 2026-12-27:
+
+- **Themes are on the roadmap** (step 10), and the first version ships without them. What a theme holds is still *Proposed*.
 
 Still open:
 
@@ -365,8 +374,12 @@ Still open:
   link doesn't clear a lockout, so failed sign-ins on an
   unfinished registration or invitation can make its owner wait a few minutes: the page says so (ADR-0023). The console's "Send the
   invitation again" shows for a user who registered and was never invited.
-- ADR-0006's follow-ups: the audit retention setting (one year by default) and its sweep in step 5, which needs its own way past
-  the append-only trigger; an export or stream for a SIEM; a user's view of their recent sign-ins; new events as features land.
+- ADR-0006's follow-ups: an export or stream for a SIEM; a user's view of their recent sign-ins; new events as features land. The
+  retention setting and its sweep are done (2026-12-27): one setting for the whole server. A retention of a tenant's own, if
+  customers with different legal terms share a server, needs an ADR.
+- Found while planning themes (2026-12-27): an embedding app that replaces the pages' layout can't reuse the tenant's logo and accent
+  color, since `TenantLook` and the layout's other helpers are internal, and no test replaces a page. Themes' ADR (step 10) should
+  say what such an app may call.
 - ADR-0008's follow-ups: CI running the latest release's suite against the current code once releases exist; a package of the
   suite if consumers ask.
 - ADR-0009's follow-ups: publish the image to GitHub Container Registry with the first release (version tags, an SBOM, a
@@ -435,6 +448,7 @@ Still open:
 - ADR-0001's other follow-ups: key rotation, a host name per tenant, Identity's `user_logins` key made per tenant before step 6,
   and optionally a separate migrations role.
 - Sweeps for expired sessions, spent action tokens (with their pending addresses, ADR-0014), and OpenIddict's old and revoked
-  tokens and authorizations. Under row-level security each runs tenant by tenant (ADR-0002, ADR-0003).
+  tokens and authorizations. Under row-level security each runs tenant by tenant (ADR-0002, ADR-0003), as the audit events' does
+  (`AuditSweeper`).
 - Embedding: `AddIdentityCore` configures the app-wide `IdentityOptions` (lockout, confirmed email, unique email). A host app that
   uses Identity itself shares them, and `PasswordHasherOptions` (iterations). Password rules are no longer shared (ADR-0024). The security stamp validators and their options are no longer shared (ADR-0002).

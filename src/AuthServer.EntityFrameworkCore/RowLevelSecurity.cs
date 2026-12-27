@@ -16,6 +16,12 @@ internal static class RowLevelSecurity
 
     public const string PolicyName = "tenant_isolation";
 
+    /// <summary>
+    /// The transaction setting that <c>auth.audit_events</c>' append-only trigger reads: a delete passes only for events older than
+    /// this time (ADR-0006). Only the retention sweep sets it, for its own transaction (<see cref="AuditStore"/>).
+    /// </summary>
+    public const string AuditSweepSetting = "authserver.audit_sweep_before";
+
     /// <summary>Enables and forces row-level security on a tenant-owned table, with its one policy. Call it in the migration that creates the table.</summary>
     public static void EnableTenantRls(this MigrationBuilder migration, string table) => migration.Sql($"""
         ALTER TABLE {AuthServerDbContext.Schema}.{table} ENABLE ROW LEVEL SECURITY;
