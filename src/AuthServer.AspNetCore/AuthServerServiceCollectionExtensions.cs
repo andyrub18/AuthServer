@@ -25,6 +25,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
 using OpenIddict.Server;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -429,7 +430,8 @@ public static class AuthServerServiceCollectionExtensions
                 break;
 
             case CredentialsMode.Ephemeral:
-                server.AddEphemeralEncryptionKey();
+                // Tests only: AES, since an RSA key (4096 bits) takes seconds to make, at each start.
+                server.AddEphemeralEncryptionKey(SecurityAlgorithms.Aes256KW);
                 break;
 
             default:
@@ -438,8 +440,8 @@ public static class AuthServerServiceCollectionExtensions
         }
 
         // Tenants sign with their own keys. OpenIddict still wants a default signing key: this one is never published,
-        // and nothing is signed without a tenant.
-        server.AddEphemeralSigningKey();
+        // and nothing is signed without a tenant. An elliptic curve key, since an RSA one takes seconds to make, at each start.
+        server.AddEphemeralSigningKey(SecurityAlgorithms.EcdsaSha256);
     }
 
     private static X509Certificate2 LoadCertificate(CertificateOptions? certificate)
