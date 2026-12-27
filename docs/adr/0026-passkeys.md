@@ -1,6 +1,6 @@
 # ADR-0026: Passkeys
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [ADR-0027](0027-keeping-a-required-second-factor.md)
 - **Date:** 2026-12-26
 - **Deciders:** Project owner
 - **Related:** amends [ADR-0021](0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md) (who sets up an authenticator at
