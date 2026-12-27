@@ -31,6 +31,24 @@ public sealed partial class TestBrowser(HttpClient http, CookieContainer cookies
         return await Http.PostAsync(postUrl, content, Cancellation);
     }
 
+    /// <summary>
+    /// Presses a button of <paramref name="page"/>, a page this browser loaded: posts the form that holds the button to the form's own
+    /// address, with its hidden fields. For a form that posts to another page, whose address the page chooses.
+    /// </summary>
+    public Task<HttpResponseMessage> PressAsync(string page, string button)
+    {
+        var (form, pressed) = Assert.Single(
+            from found in Forms().Matches(page)
+            from candidate in Buttons().Matches(found.Groups["content"].Value)
+            where WebUtility.HtmlDecode(candidate.Groups["text"].Value).Trim() == button
+            select (found, candidate));
+
+        var fields = HiddenFields().Matches(form.Groups["content"].Value).Select(field => field.Value).Append(pressed.Groups["tag"].Value)
+            .Select(tag => KeyValuePair.Create(Attribute(tag, "name"), Attribute(tag, "value")))
+            .Where(field => field.Key is not null);
+        return Http.PostAsync(Attribute(form.Groups["tag"].Value, "action"), new FormUrlEncodedContent(fields!), Cancellation);
+    }
+
     /// <summary>Posts a file as a <c>multipart/form-data</c> form does, with the antiforgery token from the form on <paramref name="pageUrl"/>.</summary>
     public async Task<HttpResponseMessage> PostFileWithTokenFromAsync(
         string pageUrl, string postUrl, string field, string fileName, string contentType, byte[] file)
@@ -62,6 +80,18 @@ public sealed partial class TestBrowser(HttpClient http, CookieContainer cookies
         Assert.True(token.Success, $"No form found on {pageUrl}.");
         return WebUtility.HtmlDecode(token.Groups[1].Value);
     }
+
+    private static string? Attribute(string tag, string name) =>
+        Regex.Match(tag, $"\\s{name}=\"([^\"]*)\"") is { Success: true } match ? WebUtility.HtmlDecode(match.Groups[1].Value) : null;
+
+    [GeneratedRegex("(?<tag><form[^>]*>)(?<content>.*?)</form>", RegexOptions.Singleline)]
+    private static partial Regex Forms();
+
+    [GeneratedRegex("(?<tag><button[^>]*>)(?<text>[^<]*)</button>")]
+    private static partial Regex Buttons();
+
+    [GeneratedRegex("<input[^>]*type=\"hidden\"[^>]*>")]
+    private static partial Regex HiddenFields();
 
     [GeneratedRegex("name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"")]
     private static partial Regex AntiforgeryToken();

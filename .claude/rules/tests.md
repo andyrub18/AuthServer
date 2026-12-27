@@ -24,6 +24,7 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
 - Tests run in parallel against the same database. Each test creates its own data through `TestData`
   (`CreateUserAsync`, `CreateClientAsync`, `CreateApiScopeAsync`, `Unique(...)`) and never relies on rows another test made.
 - Drive pages as a browser does with `TestBrowser`: it keeps cookies, doesn't follow redirects, and posts forms with their antiforgery token.
+  `PressAsync` presses a button of a loaded page: use it for a form that posts to another page.
 - Drive the admin API with `AdminApi` and a service client's token (`CreateServiceClientAsync`, then `Oidc.ClientCredentialsAsync`).
   Check a failure's status and its problem `code` (`AdminApi.ProblemCodeAsync`). Emailed links: `factory.LinkSentTo(email)` and `TestData.SecretOf`.
 - Revocation and introspection: `Oidc.RevokeAsync`, and `Oidc.IntrospectAsync` with an API client (`CreateApiClientAsync` for an API scope's name).
