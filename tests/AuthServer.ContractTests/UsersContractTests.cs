@@ -29,6 +29,7 @@ public sealed class UsersContractTests(ContractServer server)
         Assert.Equal(JsonValueKind.String, user.GetProperty("createdAt").ValueKind);
         Assert.Equal(JsonValueKind.Null, user.GetProperty("disabledAt").ValueKind);
         Assert.False(user.GetProperty("mfaEnabled").GetBoolean());
+        Assert.False(user.GetProperty("mfaRequired").GetBoolean());
         Assert.Equal(0, user.GetProperty("passkeyCount").GetInt32());
     }
 
@@ -43,6 +44,28 @@ public sealed class UsersContractTests(ContractServer server)
 
         Consumer.NoContent(reset);
         Assert.False((await Consumer.JsonAsync(read, HttpStatusCode.OK)).GetProperty("mfaEnabled").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_second_factor_is_required_of_one_user_until_it_no_longer_is()
+    {
+        await using var cleanup = _consumer.Cleanup();
+
+        using var created = await _consumer.AdminAsync(HttpMethod.Post, "users", new { email = Consumer.NewEmail(), mfaRequired = true });
+        var user = await Consumer.JsonAsync(created, HttpStatusCode.Created);
+        var id = cleanup.User(user.GetProperty("id").GetGuid());
+        using var reset = await _consumer.AdminAsync(HttpMethod.Post, $"users/{id}/mfa/reset");
+        using var renamed = await _consumer.AdminAsync(HttpMethod.Patch, $"users/{id}", Consumer.MergePatch("{\"firstName\":\"Grace\"}"));
+        using var cleared = await _consumer.AdminAsync(HttpMethod.Patch, $"users/{id}", Consumer.MergePatch("{\"mfaRequired\":null}"));
+        using var lifted = await _consumer.AdminAsync(HttpMethod.Patch, $"users/{id}", Consumer.MergePatch("{\"mfaRequired\":false}"));
+        using var read = await _consumer.AdminAsync(HttpMethod.Get, $"users/{id}");
+
+        Assert.True(user.GetProperty("mfaRequired").GetBoolean());
+        Consumer.NoContent(reset);
+        Assert.True((await Consumer.JsonAsync(renamed, HttpStatusCode.OK)).GetProperty("mfaRequired").GetBoolean());
+        await Consumer.ProblemAsync(cleared, HttpStatusCode.BadRequest, "validation_failed");
+        Assert.False((await Consumer.JsonAsync(lifted, HttpStatusCode.OK)).GetProperty("mfaRequired").GetBoolean());
+        Assert.False((await Consumer.JsonAsync(read, HttpStatusCode.OK)).GetProperty("mfaRequired").GetBoolean());
     }
 
     [Fact]

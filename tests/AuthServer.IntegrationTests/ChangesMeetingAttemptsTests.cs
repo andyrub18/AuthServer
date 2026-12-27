@@ -1,11 +1,14 @@
 using System.Net;
+using AuthServer.Core;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Users;
+using AuthServer.EntityFrameworkCore;
 using AuthServer.IntegrationTests.Infrastructure;
 using AuthServer.Testing;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace AuthServer.IntegrationTests;
@@ -156,7 +159,7 @@ public sealed class ChangesMeetingAttemptsTests(AuthServerFactory factory)
         var reset = await PrepareAsync(factory.Tenant, user, Change.ResetPassword);
 
         IReadOnlyList<string>? codes = ["not asked yet"];
-        bool? removed = null;
+        AuthenticatorRemoval? removed = null;
         AuthenticatorSetup? setup = null;
         await factory.QueueOnUserAsync(user.Id, reset,
             () => AsReadBeforeAsync(async (authenticators, read) => codes = await authenticators.NewRecoveryCodesAsync(read)),
@@ -168,7 +171,7 @@ public sealed class ChangesMeetingAttemptsTests(AuthServerFactory factory)
             }));
 
         Assert.Null(codes);
-        Assert.False(removed);
+        Assert.Equal(AuthenticatorRemoval.Stale, removed);
         Assert.Equal(SetupOutcome.Stale, setup!.Outcome);
         Assert.Empty(setup.RecoveryCodes);
         Assert.True((await StoredAsync(user)).TwoFactorEnabled);
@@ -264,6 +267,75 @@ public sealed class ChangesMeetingAttemptsTests(AuthServerFactory factory)
         Assert.Single(await EventsAsync(factory.Tenant, user), e => e.Action == AuditActions.UserDisabled);
     }
 
+    // As disabling is: a protection that someone guessing passwords could put off would be a weak one.
+    [Fact]
+    public async Task Requiring_a_second_factor_takes_effect_although_a_wrong_password_was_counted_meanwhile()
+    {
+        var user = await factory.CreateUserAsync(factory.Tenant);
+        using var browser = factory.CreateBrowser();
+
+        await factory.QueueOnUserAsync(user.Id,
+            () => browser.TypePasswordAsync(factory.Tenant, user.Email!, Wrong),
+            () => factory.RequireMfaOfAsync(factory.Tenant, user.Id));
+
+        var stored = await StoredAsync(user);
+        Assert.Equal((true, 1), (stored.MfaRequired, stored.AccessFailedCount));
+    }
+
+    [Fact]
+    public async Task Two_changes_to_a_user_at_once_are_both_kept()
+    {
+        var user = await factory.CreateUserAsync(factory.Tenant);
+
+        AdminResult<User>? renamed = null;
+        await factory.QueueOnUserAsync(user.Id,
+            () => factory.RequireMfaOfAsync(factory.Tenant, user.Id),
+            async () => renamed = await UpdateAsync(user, new UserChanges(Email: user.Email, FirstName: "Grace")));
+
+        Assert.True(renamed!.Succeeded);
+        var stored = await StoredAsync(user);
+        Assert.Equal(("Grace", true), (stored.FirstName, stored.MfaRequired));
+        // Each event says what its own request changed, and nothing of the other's.
+        Assert.Equal(["first_name", "mfa_required"], (await EventsAsync(factory.Tenant, user))
+            .Where(e => e.Action == AuditActions.UserUpdated).Select(e => AuditService.DataOf(e)["fields"]).Order());
+    }
+
+    // The console's form always sends the address it was opened with.
+    [Fact]
+    public async Task Names_saved_with_an_address_that_has_just_changed_are_refused_and_the_new_address_stays()
+    {
+        var user = await factory.CreateUserAsync(factory.Tenant);
+        var secret = await IssueAsync(factory.Tenant, user, ActionPurpose.EmailChange);
+        var newEmail = Assert.Single(await factory.LinksOfAsync(factory.Tenant, user.Id)).NewEmail;
+
+        AdminResult<User>? renamed = null;
+        await factory.QueueOnUserAsync(user.Id,
+            () => UseLinkAsync(factory.Tenant, secret),
+            async () => renamed = await UpdateAsync(user, new UserChanges(Email: user.Email, FirstName: "Grace")));
+
+        Assert.Equal(UserAdminService.Invalid.Code, renamed!.Code);
+        var stored = await StoredAsync(user);
+        Assert.Equal((newEmail, "Ada"), (stored.Email, stored.FirstName));
+    }
+
+    [Fact]
+    public async Task Changes_that_waited_while_the_user_was_erased_write_nothing_back()
+    {
+        var user = await factory.CreateUserAsync(factory.Tenant);
+
+        AdminResult<User>? changed = null;
+        await factory.QueueOnUserAsync(user.Id,
+            () => factory.UseAsync<IUserErasureStore, bool>(factory.Tenant, erasure => erasure.EraseAsync(user.Id, TimeProvider.System.GetUtcNow(), Cancellation)),
+            async () => changed = await UpdateAsync(user, new UserChanges(FirstName: "Grace", MfaRequired: true)));
+
+        Assert.Equal(UserAdminService.Invalid.Code, changed!.Code);
+        var row = await factory.UseAsync<AuthServerDbContext, User>(factory.Tenant, db =>
+            db.Users.IgnoreQueryFilters([AuthServerDbContext.ErasedUsersFilter]).AsNoTracking().SingleAsync(u => u.Id == user.Id, Cancellation));
+        Assert.Equal(("", null, false), (row.FirstName, row.Email, row.MfaRequired));
+        Assert.NotNull(row.DeletedAt);
+        Assert.DoesNotContain(await EventsAsync(factory.Tenant, user), e => e.Action == AuditActions.UserUpdated);
+    }
+
     [Fact]
     public async Task Disabling_a_user_is_finished_although_its_caller_hung_up_once_it_was_saved()
     {
@@ -346,6 +418,10 @@ public sealed class ChangesMeetingAttemptsTests(AuthServerFactory factory)
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.StartsWith(factory.Tenant.Url("Auth/Account/Login"), Oidc.PathOf(response.Headers.Location!), StringComparison.Ordinal);
     }
+
+    private Task<AdminResult<User>> UpdateAsync(User user, UserChanges changes) =>
+        factory.UseAsync<UserAdminService, AdminResult<User>>(factory.Tenant, async users =>
+            await users.UpdateAsync((await users.FindAsync(user.Id))!, changes, Cancellation));
 
     private async Task<User> StoredAsync(User user) => (await factory.StoredUserAsync(factory.Tenant, user.Id))!;
 

@@ -28,6 +28,14 @@
         <dd>@(Model.MfaEnabled ? "On: an authenticator app and recovery codes" : "Off")</dd>
         <dt>Passkeys</dt>
         <dd>@Model.Passkeys</dd>
+        <dt>Second factor</dt>
+        <dd>@((Model.TenantRequiresMfa, Model.UserRequiresMfa) switch
+        {
+            (true, true) => "Required by the tenant, and by this user's own setting",
+            (true, false) => "Required by the tenant",
+            (false, true) => "Required by this user's own setting",
+            _ => "Not required",
+        })</dd>
         <dt>Administrator</dt>
         <dd>@(Model.Administrator ? "Yes, of this tenant" : "No")</dd>
         <dt>Created</dt>
@@ -182,14 +190,58 @@
     </p>
 </section>
 
+@if (!Model.IsSelf)
+{
+    <section class="card">
+        <h2>Require two-step sign-in</h2>
+        <form method="post" asp-page-handler="@(Model.UserRequiresMfa ? "StopRequiringMfa" : "RequireMfa")" asp-route-id="@Model.Id" class="stacked">
+            @if (Model.UserRequiresMfa)
+            {
+                <p class="hint">This user signs in with a second factor, and can't remove their last one. No longer requiring it ends no
+                    session.
+                    @if (Model.TenantRequiresMfa)
+                    {
+                        <text>The tenant requires it of every user too, so nothing changes for them while it does.</text>
+                    }
+                </p>
+            }
+            else
+            {
+                <p class="hint">For a user whose account matters more than most. Without an authenticator app or a passkey, they set up an
+                    app at their next sign-in. Where they signed in with their password alone, they sign in again.
+                    @if (Model.TenantRequiresMfa)
+                    {
+                        <text>The tenant requires it of every user already: this keeps it for this user if that changes.</text>
+                    }
+                    If their password may be known to someone else, send them a link to set a new one first: the password is what lets them
+                    set up the app.</p>
+            }
+            @if (Model.AsksPassword)
+            {
+                <label for="password-require-mfa">Your password</label>
+                <input id="password-require-mfa" name="YourPassword" type="password" autocomplete="current-password" />
+                @if (Model.AsksCode)
+                {
+                    <label for="code-require-mfa">Code from your authenticator app, or a recovery code</label>
+                    <input id="code-require-mfa" name="YourCode" autocomplete="one-time-code" />
+                }
+                <span class="hint">This user administers the tenant: changing this asks for your own password.</span>
+            }
+            <div class="actions">
+                <button type="submit" class="secondary">@(Model.UserRequiresMfa ? "No longer require it" : "Require two-step sign-in")</button>
+            </div>
+        </form>
+    </section>
+}
+
 @if ((Model.MfaEnabled || Model.Passkeys > 0) && !Model.IsSelf)
 {
     <section class="card">
-        <h2>Two-step sign-in</h2>
+        <h2>Remove two-step sign-in</h2>
         <form method="post" asp-page-handler="RemoveMfa" asp-route-id="@Model.Id" class="stacked">
             <p class="hint">For a user who lost their phone and their recovery codes. Their authenticator app, recovery codes and passkeys
-                are all removed, their sessions end and their tokens are revoked. If the tenant requires two-step sign-in, they set up an
-                app at their next sign-in.</p>
+                are all removed, their sessions end and their tokens are revoked. If two-step sign-in is required of them, by the tenant or
+                by their own setting, it still is: they set up an app at their next sign-in.</p>
             @if (Model.AsksPassword)
             {
                 <label for="password-mfa">Your password</label>

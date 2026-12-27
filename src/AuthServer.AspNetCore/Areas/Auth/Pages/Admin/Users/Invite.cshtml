@@ -41,6 +41,10 @@
             <label class="checkbox"><input asp-for="Input.Administrator" /> Administrator of this tenant</label>
             <span class="hint">They get an email with a link to choose their password. The link works for a limited time.</span>
 
+            <label class="checkbox"><input asp-for="Input.MfaRequired" /> Require two-step sign-in</label>
+            <span class="hint">They set up an authenticator app at their first sign-in, even if the tenant doesn't require one of every
+                user.</span>
+
             <label for="password-invite">Your password</label>
             <input id="password-invite" name="YourPassword" type="password" autocomplete="current-password" />
             @if (Model.AsksCode)

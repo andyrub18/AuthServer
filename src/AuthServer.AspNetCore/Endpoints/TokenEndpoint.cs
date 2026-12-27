@@ -54,9 +54,10 @@ internal static class TokenEndpoint
         if (principal.GetClaim(UserClaims.SecurityStamp) != await userManager.GetSecurityStampAsync(user))
             return OpenIddictResults.Forbid(Errors.InvalidGrant, "The token is no longer valid.");
 
-        // A tenant that requires a second factor refuses tokens from a sign-in without one, those from before it did (ADR-0021).
-        if (tenantContext.Current?.RequiresMfa == true && !AuthenticationMethods.IncludeSecondFactor(principal))
-            return OpenIddictResults.Forbid(Errors.InvalidGrant, "The tenant requires a second factor: the user signs in again.");
+        // A user who needs a second factor, by their tenant's requirement (ADR-0021) or their own (ADR-0028), gets no tokens from a
+        // sign-in without one, such as those from before it was required.
+        if (MfaRequirement.AppliesTo(tenantContext.Current, user) && !AuthenticationMethods.IncludeSecondFactor(principal))
+            return OpenIddictResults.Forbid(Errors.InvalidGrant, "A second factor is required: the user signs in again.");
 
         // An external-consent client's grants last only while the user's consent does: withdrawing it ends them (ADR-0005).
         var application = await applicationManager.FindByClientIdAsync(request.ClientId!, context.RequestAborted)

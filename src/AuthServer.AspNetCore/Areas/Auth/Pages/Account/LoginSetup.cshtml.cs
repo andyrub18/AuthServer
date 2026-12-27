@@ -8,8 +8,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace AuthServer.AspNetCore.Areas.Auth.Pages.Account;
 
 /// <summary>
-/// Setting up an authenticator app at sign-in (ADR-0021), for a user without one in a tenant that requires it: after the right
-/// password, under the step's own cookie. A code from the new key stores it and opens the session; the recovery codes are shown
+/// Setting up an authenticator app at sign-in (ADR-0021), for a user who needs one (<see cref="MfaRequirement"/>) and has none: after
+/// the right password, under the step's own cookie. A code from the new key stores it and opens the session; the recovery codes are shown
 /// once, then the user continues. A user who has a passkey never sets one up here: they use the passkey (ADR-0026), or someone who
 /// only knows the password could set up their own app.
 /// No cache keeps its answers: each may show a key or recovery codes.
@@ -50,7 +50,7 @@ public sealed class LoginSetupModel(
 
     public async Task<IActionResult> OnGetAsync()
     {
-        if (await signInManager.GetTwoFactorUserAsync() is not { } pending || tenantContext.Current?.RequiresMfa != true)
+        if (await signInManager.GetTwoFactorUserAsync() is not { } pending || !MfaRequirement.AppliesTo(tenantContext.Current, pending.User))
             return RedirectToPage("./Login", new { ReturnUrl = LocalReturnUrl });
         if (await HasSecondFactorAsync(pending.User))
             return RedirectToPage("./LoginCode", new { ReturnUrl = LocalReturnUrl });

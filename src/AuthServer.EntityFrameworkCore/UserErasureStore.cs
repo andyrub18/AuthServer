@@ -65,6 +65,7 @@ internal sealed class UserErasureStore(AuthServerDbContext db) : IUserErasureSto
             .SetProperty(user => user.AccessFailedCount, 0)
             .SetProperty(user => user.FailedPasswords, 0)
             .SetProperty(user => user.TwoFactorEnabled, false)
+            .SetProperty(user => user.MfaRequired, false)
             .SetProperty(user => user.SecurityStamp, securityStamp)
             .SetProperty(user => user.ConcurrencyStamp, concurrencyStamp)
             .SetProperty(user => user.DeletedAt, erasedAt), cancellationToken);

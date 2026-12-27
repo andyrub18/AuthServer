@@ -293,16 +293,16 @@ public static class AuthServerServiceCollectionExtensions
                         }
 
                         // The session must still exist on the server (ADR-0002): ended there, the cookie stops working at once.
-                        if (!await ServerSessions.ValidateAsync(context))
+                        if (await ServerSessions.ValidateAsync(context) is not { } session)
                         {
                             context.RejectPrincipal();
                             await context.HttpContext.SignOutAsync(AuthServerDefaults.AuthenticationScheme);
                             return;
                         }
 
-                        // A tenant that requires a second factor accepts no session opened without one (ADR-0021): those
-                        // opened before it required one end at their next request.
-                        if (tenant.RequiresMfa && !AuthenticationMethods.IncludeSecondFactor(context.Principal))
+                        // A user who needs a second factor, by their tenant's requirement (ADR-0021) or their own (ADR-0028), has no
+                        // session opened without one: those opened before it was required end at their next request.
+                        if (MfaRequirement.AppliesTo(tenant, session.UserMfaRequired) && !AuthenticationMethods.IncludeSecondFactor(context.Principal))
                         {
                             await EndRefusedSessionAsync(context, SessionEndCauses.MfaRequired);
                             return;

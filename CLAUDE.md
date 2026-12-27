@@ -15,13 +15,13 @@ Step 3's exit test is left: the first consumer's port contract run against AuthS
 in English, French and Haitian Creole, each tenant's languages, look and email templates (ADR-0016), with a user's names only
 in an administrator's password link, to a confirmed address (ADR-0017, ADR-0018); the French and Creole texts await a native
 speaker's review before a release. Registration asks for no password: its emailed link confirms the address and sets the
-password (ADR-0019), and seeding refuses a password without a verified address (ADR-0020). Step 5 is under way: authenticator
-apps with recovery codes, sign-in's second step and a tenant's requirement are built (ADR-0021), passwords or codes sent
-at once each count toward lockout (ADR-0022), and rate limits per IP address, typed email address and service client are built, with
-one answer for every refused sign-in (ADR-0023), and so is the password policy: a length per tenant, a built-in list of common
-passwords, and a password blocked after 100 wrong ones in a row (ADR-0024, amended by ADR-0025). Passkeys, as a
-whole sign-in or after a password, are built too (ADR-0026, amended by ADR-0027), and audit events are
-kept for a year by default (ADR-0006); a requirement per user is left. See `docs/vision.md`, section 8.
+password (ADR-0019), and seeding refuses a password without a verified address (ADR-0020). Step 5 is built: authenticator
+apps with recovery codes, sign-in's second step and a tenant's requirement (ADR-0021), passwords or codes sent
+at once each counting toward lockout (ADR-0022), rate limits per IP address, typed email address and service client, with
+one answer for every refused sign-in (ADR-0023), the password policy: a length per tenant, a built-in list of common
+passwords, and a password blocked after 100 wrong ones in a row (ADR-0024, amended by ADR-0025), passkeys, as a
+whole sign-in or after a password (ADR-0026, amended by ADR-0027), a second factor required of one user (ADR-0028), and audit
+events kept for a year by default (ADR-0006). See `docs/vision.md`, section 8.
 
 ## Read before working
 

@@ -38,20 +38,20 @@ internal static class ServerSessions
     public static void HasSignedIn(HttpContext context) => context.Items[SignedInKey] = context.User;
 
     /// <summary>
-    /// Whether the cookie's session still exists on the server, belongs to the cookie's user, hasn't expired, and the cookie
-    /// carries the user's current security stamp.
+    /// The cookie's session, if it still exists on the server, belongs to the cookie's user, hasn't expired, and the cookie carries
+    /// the user's current security stamp; null otherwise.
     /// </summary>
-    public static async Task<bool> ValidateAsync(CookieValidatePrincipalContext context)
+    public static async Task<SessionWithUser?> ValidateAsync(CookieValidatePrincipalContext context)
     {
         var services = context.HttpContext.RequestServices;
         var userManager = services.GetRequiredService<UserManager<User>>();
         if (context.Principal is not { } principal
             || SessionId(principal) is not { } sessionId
             || !Guid.TryParse(userManager.GetUserId(principal), out var userId))
-            return false;
+            return null;
 
         var stamp = principal.FindFirst(userManager.Options.ClaimsIdentity.SecurityStampClaimType)?.Value;
         var sessions = services.GetRequiredService<SessionService>();
-        return await sessions.ValidateAsync(sessionId, userId, stamp, context.HttpContext.RequestAborted) is not null;
+        return await sessions.ValidateAsync(sessionId, userId, stamp, context.HttpContext.RequestAborted);
     }
 }

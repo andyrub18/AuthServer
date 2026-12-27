@@ -62,12 +62,19 @@ public static class AuditActions
     public const string UserSignedOut = "user.signed_out";
     public const string UserSessionsEnded = "user.sessions_ended";
     public const string UserRegistered = "user.registered";
+
+    /// <summary>An administrator or a client created the user. <c>data</c>: <c>mfa_required</c>, <c>true</c>, when it was asked of them (ADR-0028).</summary>
     public const string UserCreated = "user.created";
     public const string UserDisabled = "user.disabled";
     public const string UserEnabled = "user.enabled";
     public const string UserLinkIssued = "user.link_issued";
     public const string UserEmailVerified = "user.email_verified";
     public const string UserPasswordSet = "user.password_set";
+
+    /// <summary>
+    /// <c>data</c>: <c>fields</c>, the members that changed; <c>mfa_required</c> (<c>true</c>, <c>false</c>), what it now is when it's one
+    /// of them (ADR-0028); and with a new address, <c>notice</c>.
+    /// </summary>
     public const string UserUpdated = "user.updated";
     public const string UserDeleted = "user.deleted";
     public const string UserReauthenticationFailed = "user.reauthentication_failed";

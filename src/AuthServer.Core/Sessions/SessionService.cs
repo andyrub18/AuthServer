@@ -53,7 +53,10 @@ public static class SessionEndCauses
     /// <summary>The user removed one of their passkeys: every session but the one they removed it in (ADR-0026).</summary>
     public const string PasskeyRemoved = "passkey_removed";
 
-    /// <summary>The tenant requires a second factor, and the session was opened without one (ADR-0021).</summary>
+    /// <summary>
+    /// The user needs a second factor, by the tenant's requirement (ADR-0021) or their own (ADR-0028), and the session was opened
+    /// without one.
+    /// </summary>
     public const string MfaRequired = "mfa_required";
 }
 
@@ -93,7 +96,8 @@ public sealed class SessionService(
 
     /// <summary>
     /// The session named by a cookie, if it's still the user's, hasn't expired, and the cookie carries the user's current security
-    /// stamp; null otherwise. A live session slides forward.
+    /// stamp; null otherwise. A live session slides forward. It comes with the user's own requirement of a second factor (ADR-0028),
+    /// read with it: the caller, who knows how the session was opened, refuses one that lacks it (<see cref="EndRefusedAsync"/>).
     /// </summary>
     /// <remarks>
     /// The stamp is compared on every request, not only at the stamp check's interval: a password change keeps the browser's
@@ -101,14 +105,14 @@ public sealed class SessionService(
     /// A cookie with another stamp ends its session, as the stamp check does (ADR-0002): someone holds a copy, or the session
     /// outlived a change that should have ended it. The browser that changed the password then signs in again.
     /// </remarks>
-    public async Task<Session?> ValidateAsync(Guid sessionId, Guid userId, string? cookieStamp, CancellationToken cancellationToken = default)
+    public async Task<SessionWithUser?> ValidateAsync(Guid sessionId, Guid userId, string? cookieStamp, CancellationToken cancellationToken = default)
     {
-        var found = await sessions.FindWithStampAsync(sessionId, cancellationToken);
+        var found = await sessions.FindWithUserAsync(sessionId, cancellationToken);
         var now = timeProvider.GetUtcNow();
-        if (found is not var (session, userStamp) || !IsLive(session, userId, now))
+        if (found is not { Session: var session } || !IsLive(session, userId, now))
             return null;
 
-        if (!string.Equals(cookieStamp, userStamp, StringComparison.Ordinal))
+        if (!string.Equals(cookieStamp, found.UserStamp, StringComparison.Ordinal))
         {
             await sessions.DeleteAsync(session.Id, cancellationToken);
             return null;
@@ -121,7 +125,7 @@ public sealed class SessionService(
             await sessions.TouchAsync(session.Id, session.LastSeenAt, session.ExpiresAt, cancellationToken);
         }
 
-        return session;
+        return found;
     }
 
     public Task<IReadOnlyList<Session>> ListActiveAsync(Guid userId, CancellationToken cancellationToken = default) =>
@@ -134,7 +138,7 @@ public sealed class SessionService(
     public Task EndAsync(Guid sessionId, CancellationToken cancellationToken = default) => sessions.DeleteAsync(sessionId, cancellationToken);
 
     /// <summary>
-    /// Ends one session the server refuses (ADR-0021: opened without a second factor in a tenant that requires one), and records
+    /// Ends one session the server refuses (ADR-0021: opened without the second factor its user needs), and records
     /// <c>user.sessions_ended</c> with <paramref name="cause"/>, by the system. The user's refresh tokens are refused on their own.
     /// </summary>
     public async Task EndRefusedAsync(Guid userId, Guid sessionId, string cause)

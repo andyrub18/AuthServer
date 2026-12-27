@@ -53,7 +53,8 @@ public sealed class InviteModel(
         }
 
         var created = await users.CreateAsync(
-            new NewUser(Input.Email, Input.FirstName, Input.LastName, IsAdministrator: Input.Administrator), cancellationToken);
+            new NewUser(Input.Email, Input.FirstName, Input.LastName, IsAdministrator: Input.Administrator, MfaRequired: Input.MfaRequired),
+            cancellationToken);
         if (!created.Succeeded)
         {
             foreach (var error in created.Errors)
@@ -100,5 +101,8 @@ public sealed class InviteModel(
 
         /// <summary>Administers this tenant in this console.</summary>
         public bool Administrator { get; set; }
+
+        /// <summary>The user needs a second factor, whatever the tenant requires (ADR-0028).</summary>
+        public bool MfaRequired { get; set; }
     }
 }

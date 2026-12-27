@@ -24,7 +24,7 @@ public sealed class UserRulesTests
     public async Task A_password_for_an_unverified_address_is_refused_before_anything_is_looked_up()
     {
         // ADR-0020: nothing but the reader's rule should reach here; no service is needed to refuse it.
-        var users = new UserAdminService(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!);
+        var users = new UserAdminService(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!);
 
         await Assert.ThrowsAsync<ArgumentException>(() => users.CreateWithPasswordAsync(
             new NewUser("ada@example.test", null, null), "Seed-Passw0rd", emailConfirmed: false, TestContext.Current.CancellationToken));

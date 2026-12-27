@@ -10,7 +10,8 @@ and logout, plus admin pages for clients, API scopes and users. Users reset a fo
 their own password and email address. Sessions live on the server: users see theirs and can sign out everywhere, and
 administrators can end a user's sessions. Products' back ends manage their users, clients and API scopes through an admin API,
 as service clients, and the operators' service clients manage tenants.
-Users can sign in with a passkey, or add an authenticator app, with recovery codes, and a tenant can require a second factor.
+Users can sign in with a passkey, or add an authenticator app, with recovery codes. A second factor can be required of all
+of a tenant's users, or of one of them.
 New passwords are checked against a list of common ones, and each tenant sets their shortest length. Failed sign-ins are limited
 per account and per IP address.
 Each tenant keeps an append-only record of sign-ins, failures and changes, which its administrators read.
@@ -344,8 +345,9 @@ The list comes from two public ones, with their licenses beside it
 
 ## Two-step sign-in
 
-Users can add an authenticator app to their account, and a tenant can require one
-([ADR-0021](docs/adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)).
+Users can add an authenticator app to their account. A second factor can be required of all of a tenant's users
+([ADR-0021](docs/adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)), or of one user
+([ADR-0028](docs/adr/0028-requiring-a-second-factor-for-one-user.md)).
 
 - **Setting up:** on the account page, **Two-step sign-in**. Any authenticator app that scans a QR code works (TOTP: 6 digits,
   every 30 seconds). The page also shows the key as text. Setting up asks for the password and a code from the app. The user then
@@ -364,9 +366,17 @@ Users can add an authenticator app to their account, and a tenant can require on
   sign-in, sessions opened with a password alone end at their next request, the refresh tokens of those sign-ins get
   `invalid_grant`, and `prompt=none` gets `login_required`. Users can replace their authenticator, not remove it. Back to
   `optional` ends nothing.
+- **A requirement for one user:** `mfaRequired`, false by default, does the same for that user alone, whatever the tenant's `mfa`.
+  False doesn't exempt them from the tenant's. A product's back end sets it with `POST /users` or `PATCH /users/{id}`, such as for the
+  people its own roles make sensitive: AuthServer can't see those roles, so set it to false when someone loses the role. In the
+  console, it's on the user's page and when inviting someone. For another administrator the page asks for one's own password, and
+  nobody changes their own. Turning it on leaves the sessions that had a second factor.
+  - The password is what lets a user set up their first authenticator. If someone else may know it, also send the user a
+    `set_password` link.
+  - The user isn't told by email: they're asked to sign in again at their next request.
 - **A lost phone and lost recovery codes:** an administrator removes the authenticator, on the console's user page or with
   `POST /users/{id}/mfa/reset`. That removes the user's passkeys too, ends their sessions and revokes their tokens. They then sign
-  in with their password, and set up a new authenticator if the tenant requires a second factor.
+  in with their password, and set up a new authenticator if a second factor is required of them: a reset doesn't change that.
 - **What apps see:** the ID token's `amr`, always a JSON array. Refreshed ID tokens keep the sign-in's. Access tokens and userinfo
   don't carry it. `acr` and `acr_values` aren't supported.
 
@@ -392,18 +402,19 @@ a browser only offers a passkey on the domain it was made for.
 
 - **Adding one:** on the account page, **Passkeys**. It asks for the password, and for a code when the user has an authenticator,
   then for a name. An email tells the user. A user can have 20. The page lists them, with when each was added and last used, and
-  removes them. Removing one asks for the password again and ends the user's other sessions. In a tenant that requires a second
-  factor, a user without an authenticator can't remove their only passkey: they add another one, or set up an authenticator, first
+  removes them. Removing one asks for the password again and ends the user's other sessions. Where a second factor is required, by
+  the tenant or of this user, a user without an authenticator can't remove their only passkey: they add another one, or set up an
+  authenticator, first
   ([ADR-0027](docs/adr/0027-keeping-a-required-second-factor.md)).
 - **Signing in:** the sign-in page's **Sign in with a passkey**, or the browser's suggestion in the email field. It's a complete
-  sign-in, with two factors: no code follows, also where the tenant requires a second factor.
-- **After a password:** where a code is asked, a passkey works instead. In a tenant that requires a second factor, a user with a
-  passkey and no authenticator is asked for the passkey. Where the tenant doesn't, the password alone still works for them.
+  sign-in, with two factors: no code follows, also where a second factor is required.
+- **After a password:** where a code is asked, a passkey works instead. Where a second factor is required, a user with a
+  passkey and no authenticator is asked for the passkey. Where it isn't, the password alone still works for them.
 - **The password stays:** every user keeps one, and a new password keeps the passkeys. The page shown after an emailed link sets a
   password says so when the user has any, since someone else could have added one.
 - **Lockout:** a refused passkey never counts toward it, and a passkey still works while the account is locked out or its password
   is blocked. Refusals do count toward `RateLimits:FailedSignInsPerIp`. Disabling a user stops their passkeys too.
-- **Losing them:** the password still works. In a tenant that requires a second factor, a user without an authenticator then needs
+- **Losing them:** the password still works. Where a second factor is required, a user without an authenticator then needs
   an administrator's reset (see "Two-step sign-in").
 - **Browsers:** Chrome or Edge 129, Firefox 119, Safari 18.4, or later. In an older one, or without JavaScript, the sign-in page
   hides the button and works as before. The pages' one script is a static file, `js/passkeys.js`, which a
@@ -499,14 +510,14 @@ A product's back end manages the tenant's users, clients and API scopes through 
 
 | Method and path | Does | Scope |
 | --- | --- | --- |
-| `POST /users` | Creates a user without a password: `email`, `firstName`, `lastName`, `language` (`fr`, `en-US`…), optional `id`. Answers 201 | manage |
+| `POST /users` | Creates a user without a password: `email`, `firstName`, `lastName`, `language` (`fr`, `en-US`…), `mfaRequired` (default `false`), optional `id`. Answers 201 | manage |
 | `GET /users/{id}` | Reads a user | read |
 | `POST /users/lookup` | Finds a user by exact email, sent in the body (`{"email": "..."}`) so it stays out of URLs. Answers `{"items": [...]}` | read |
 | `POST /users/search` | Lists users, oldest first. Optional, in the body: `query` (up to 100 characters, matched anywhere in the email address or names, ignoring case), `status`, `limit` (1 to 200, default 50) and `cursor` (the previous answer's `next`). Answers `{"items": [...], "next": ...}` | read |
-| `PATCH /users/{id}` | Changes `firstName`, `lastName`, `language` or `email` (JSON merge patch: `null` clears a name or the language). Answers the user | manage |
+| `PATCH /users/{id}` | Changes `firstName`, `lastName`, `language`, `email` or `mfaRequired` (JSON merge patch: `null` clears a name or the language, and nothing else). Answers the user | manage |
 | `DELETE /users/{id}` | Erases the user. Answers 204 | manage |
 | `POST /users/{id}/disable`, `/enable` | Disabling refuses sign-in, ends sessions, revokes tokens and voids links. Enabling restores sign-in only | manage |
-| `POST /users/{id}/mfa/reset` | Removes the user's authenticator app, recovery codes and passkeys, which ends their sessions and revokes their tokens. 204, also when they had none | manage |
+| `POST /users/{id}/mfa/reset` | Removes the user's authenticator app, recovery codes and passkeys, which ends their sessions and revokes their tokens. `mfaRequired` stays as it was. 204, also when they had none | manage |
 | `GET /users/{id}/sessions`, `POST /users/{id}/sessions/end` | Lists the user's sessions; ends them all and revokes the user's tokens | read, manage |
 | `GET /audit-events` | The tenant's audit events, newest first. Optional: `userId`, `action` (an event code), `since` (ISO 8601), `limit` (1 to 200, default 50) and `cursor` (the previous answer's `next`). Answers `{"items": [...], "next": ...}` | `admin.audit.read` |
 | `POST /users/{id}/action-email` | Emails a link. `actions`: `["verify_email", "set_password"]` (an invitation), `["set_password"]` or `["verify_email"]`. `["set_password"]` sends `password_reset`, the one email that may greet by name, without the wait between links users ask for: never send it for an anonymous "forgot password" request, which belongs on AuthServer's own page. Optional: `clientId` and one of its `redirectUri`s (else its home URL) to return to afterwards, and `lifetimeSeconds` (up to 30 days). 204, or 503 `email.not_sent` if the email can't be sent: calling again sends a new link | manage |
@@ -528,7 +539,8 @@ A product's back end manages the tenant's users, clients and API scopes through 
 | `DELETE /tenant/email-templates/{message}/{language}` | Goes back to AuthServer's template. Answers 204 | `admin.tenant.manage` |
 
 Users have a `status`: `invited` (no password yet: invited, or registered without having used the link), `active` or
-`disabled`, `mfaEnabled`, whether they have an authenticator app, and `passkeyCount`, how many passkeys. The audit events tell
+`disabled`, `mfaEnabled`, whether they have an authenticator app, `mfaRequired`, whether a second factor is required of them (the
+user's own setting, not the tenant's `mfa`), and `passkeyCount`, how many passkeys. The audit events tell
 an invitation (`user.created`) from a registration (`user.registered`). Errors are problem details (RFC 9457) with a stable `code`, such as `user.email_taken` (with the existing user's `userId`), `user.not_found`, `validation_failed` or
 `email.not_sent`.
 A client that sends too many requests, 1,200 a minute by default with its token requests included, gets a 429 with the code
