@@ -14,7 +14,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using Testcontainers.PostgreSql;
+using Xunit.Sdk;
+using Xunit.v3;
 
+// Every test runs in parallel, those of one class too: each makes its own data.
+[assembly: Parallelization(Mode = ParallelMode.All)]
 [assembly: AssemblyFixture(typeof(AuthServer.IntegrationTests.Infrastructure.AuthServerFactory))]
 
 namespace AuthServer.IntegrationTests.Infrastructure;
@@ -88,11 +92,26 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
     {
         ArgumentNullException.ThrowIfNull(host);
         var cookies = new CookieContainer();
-        var http = host.CreateDefaultClient(new Uri("https://localhost"), new CookieContainerHandler(cookies));
+        HttpClient http;
+        // Tests share hosts, and a host lists its clients without a lock of its own. The first client also starts it: once.
+        lock (host)
+            http = host.CreateDefaultClient(new Uri("https://localhost"), new CookieContainerHandler(cookies));
         if (address is not null)
             http.DefaultRequestHeaders.Add(TestAddressHeader, address);
         return new TestBrowser(http, cookies);
     }
+
+    /// <summary>
+    /// A second server on the same database, with settings or services of its own. The base class lists the servers it makes, to
+    /// dispose of them, without a lock of its own: two tests at once could lose one, or break the list.
+    /// </summary>
+    public new WebApplicationFactory<Program> WithWebHostBuilder(Action<IWebHostBuilder> configuration)
+    {
+        lock (_making)
+            return base.WithWebHostBuilder(configuration);
+    }
+
+    private readonly Lock _making = new();
 
     /// <summary>
     /// A second server on the same database with some of ADR-0023's limits on, which this one has off: each setting is a name under

@@ -37,6 +37,7 @@ public sealed class TenancyTests(AuthServerFactory factory)
 
         // One key each, the tenant's own: the server's fallback key is never published.
         Assert.NotEqual(Assert.Single(mine.SigningKeys).KeyId, Assert.Single(theirs.SigningKeys).KeyId);
+        Assert.Equal(["RS256"], mine.IdTokenSigningAlgValuesSupported);
     }
 
     [Fact]
