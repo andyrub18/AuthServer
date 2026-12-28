@@ -112,7 +112,7 @@ public sealed class ExternalLoginService(
                 return (true, AuditReasons.ProviderRequired, false);
 
             // An administrator changed their address since (ADR-0007): confirmed, if it's the one the provider vouches for. Otherwise they
-            // confirm it with a link, as after the right password.
+            // confirm it with a link, as after the right password, which an administrator sends when their directory changed it (ADR-0033).
             var confirms = !user.EmailConfirmed && IsAddressOf(user, identity.TrustedEmail);
             if (!user.EmailConfirmed && !confirms)
                 return (true, AuditReasons.EmailUnconfirmed, false);

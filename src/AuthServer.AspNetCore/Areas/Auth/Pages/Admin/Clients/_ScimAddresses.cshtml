@@ -1,0 +1,17 @@
+@using AuthServer.AspNetCore.Scim
+@using Microsoft.Extensions.Options
+@inject ITenantContext Tenants
+@inject IOptions<AuthServerOptions> Options
+@{
+    // What a directory's own console asks for (ADR-0032).
+    var root = TenantPaths.PublicRoot(Context.Request, Tenants.Current!.Slug, Options.Value.PublicOrigin);
+}
+
+<p>A directory, such as Entra ID, provisions this tenant's users with this client. Copy these addresses into it, with the client id and
+    the secret.</p>
+<dl class="details">
+    <dt>SCIM address</dt>
+    <dd><code id="scim-url">@ScimEndpoints.RootUnder(root)</code></dd>
+    <dt>Token endpoint</dt>
+    <dd><code id="token-endpoint">@(root)/connect/token</code></dd>
+</dl>

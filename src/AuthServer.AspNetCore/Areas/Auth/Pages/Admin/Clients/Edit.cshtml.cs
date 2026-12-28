@@ -19,6 +19,9 @@ public sealed class EditModel(ClientService clients, ScopeService scopes) : Page
 
     public IReadOnlyList<ScopeSummary> AvailableScopes { get; private set; } = [];
 
+    /// <summary>The client may provision the tenant's users with SCIM (ADR-0032): its page shows the addresses that a directory asks for.</summary>
+    public bool HoldsScim { get; private set; }
+
     /// <summary>Set when this change gave the client its first admin scope, which replaced its secret (ADR-0007). Shown once.</summary>
     public string? NewSecret { get; private set; }
 
@@ -54,6 +57,7 @@ public sealed class EditModel(ClientService clients, ScopeService scopes) : Page
         if (result.Succeeded)
         {
             NewSecret = result.Value;
+            HoldsScim = Input.Scopes.Contains(AdminScopes.ScimManage);
             // The answer shows the new secret: no cache keeps it.
             Response.Headers.CacheControl = "no-store";
             return Page();
@@ -72,6 +76,7 @@ public sealed class EditModel(ClientService clients, ScopeService scopes) : Page
         Id = client.Id;
         ClientId = client.ClientId;
         Type = client.Type;
+        HoldsScim = client.ApiScopes.Contains(AdminScopes.ScimManage);
         AvailableScopes = await scopes.ListAsync(cancellationToken);
 
         if (populateInput)

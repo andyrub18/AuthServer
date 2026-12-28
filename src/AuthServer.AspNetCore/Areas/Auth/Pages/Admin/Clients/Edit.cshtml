@@ -17,6 +17,10 @@
         <p>The client now holds admin API scopes, so its secret was replaced: a secret known before can't call the admin API.
             Copy the new secret now. It is stored hashed and can't be shown again.</p>
         <code class="secret" id="client-secret">@secret</code>
+        @if (Model.HoldsScim)
+        {
+            <partial name="_ScimAddresses" />
+        }
         <p><a asp-page="./Index">Back to clients</a></p>
     }
     else
@@ -54,6 +58,14 @@
 
 @if (Model.NewSecret is null)
 {
+    @if (Model.HoldsScim)
+    {
+        <section class="card">
+            <h2>Provisioning with SCIM</h2>
+            <partial name="_ScimAddresses" />
+        </section>
+    }
+
     <section class="card">
         <h2>Secret and deletion</h2>
         <div class="actions">

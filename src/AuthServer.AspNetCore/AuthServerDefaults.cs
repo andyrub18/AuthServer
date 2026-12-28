@@ -46,6 +46,9 @@ public static class AuthServerDefaults
     /// <summary>The admin API's connections to identity providers: <c>admin.connections.manage</c> (ADR-0030).</summary>
     public const string AdminConnectionsManagePolicy = "AuthServer.AdminApi.ConnectionsManage";
 
+    /// <summary>The SCIM endpoint, for a tenant's directory: <c>admin.scim.manage</c> (ADR-0032).</summary>
+    public const string ScimManagePolicy = "AuthServer.AdminApi.ScimManage";
+
     /// <summary>The Razor Pages area holding the server's pages, and the first segment of their URLs.</summary>
     public const string Area = "Auth";
 

@@ -15,6 +15,7 @@ using AuthServer.Core.ApiScopes;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Clients;
 using AuthServer.Core.Connections;
+using AuthServer.Core.Directories;
 using AuthServer.Core.Email;
 using AuthServer.Core.Seeding;
 using AuthServer.Core.Sessions;
@@ -139,7 +140,11 @@ public static class AuthServerServiceCollectionExtensions
             .AddPolicy(AuthServerDefaults.AdminConnectionsManagePolicy, policy => policy
                 .AddAuthenticationSchemes(AuthServerDefaults.AdminApiAuthenticationScheme)
                 .RequireAuthenticatedUser()
-                .RequireAssertion(context => context.User.HasScope(AdminScopes.ConnectionsManage)));
+                .RequireAssertion(context => context.User.HasScope(AdminScopes.ConnectionsManage)))
+            .AddPolicy(AuthServerDefaults.ScimManagePolicy, policy => policy
+                .AddAuthenticationSchemes(AuthServerDefaults.AdminApiAuthenticationScheme)
+                .RequireAuthenticatedUser()
+                .RequireAssertion(context => context.User.HasScope(AdminScopes.ScimManage)));
 
         services.AddRazorPages(pages =>
         {
@@ -199,6 +204,7 @@ public static class AuthServerServiceCollectionExtensions
         services.TryAddScoped<PasskeyCeremonies>();
         services.TryAddScoped<ConnectionService>();
         services.TryAddScoped<ExternalLoginService>();
+        services.TryAddScoped<DirectoryService>();
         // Calls to tenants' identity providers (ADR-0030): the handler is under a key of AuthServer's own.
         services.TryAddKeyedSingleton<HttpMessageHandler>(
             UpstreamBackchannel.HandlerKey, (_, _) => PublicNetwork.CreateHandler(options.Connections.AllowPrivateNetworks));

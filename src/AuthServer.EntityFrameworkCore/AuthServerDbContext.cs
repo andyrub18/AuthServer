@@ -3,6 +3,7 @@ using System.Reflection;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Connections;
+using AuthServer.Core.Directories;
 using AuthServer.Core.Email;
 using AuthServer.Core.Keys;
 using AuthServer.Core.Localization;
@@ -68,6 +69,8 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
     public DbSet<ConnectionDomain> ConnectionDomains => Set<ConnectionDomain>();
 
     public DbSet<ExternalLogin> ExternalLogins => Set<ExternalLogin>();
+
+    public DbSet<DirectoryLink> DirectoryLinks => Set<DirectoryLink>();
 
     /// <summary>The tenant the query filters and the connection's row-level security setting use. None matches no row.</summary>
     internal Guid? CurrentTenantId => tenantContext.Current?.Id;
@@ -189,6 +192,22 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
             login.Property(l => l.Subject).HasMaxLength(ExternalLoginService.MaxSubjectLength);
             login.HasIndex(l => new { l.TenantId, l.ConnectionId, l.Subject }).IsUnique();
             login.HasIndex(l => new { l.TenantId, l.ConnectionId, l.UserId }).IsUnique();
+        });
+
+        // ADR-0032: one row a user at most. Deleting the client leaves its users, for the next directory to take over.
+        builder.Entity<DirectoryLink>(link =>
+        {
+            link.ToTable("directory_links");
+            link.HasKey(l => l.UserId);
+            link.Property(l => l.UserId).ValueGeneratedNever();
+            link.HasOne<User>().WithOne().HasForeignKey<DirectoryLink>(l => l.UserId).OnDelete(DeleteBehavior.Cascade);
+            link.HasOne<AuthServerApplication>().WithMany().HasForeignKey(l => l.ClientId).OnDelete(DeleteBehavior.SetNull);
+            link.Property(l => l.UserName).HasMaxLength(DirectoryService.MaxUserNameLength);
+            // Identity normalizes to Unicode's composed form, which is longer for a few characters, never more than three times.
+            link.Property(l => l.NormalizedUserName).HasMaxLength(3 * DirectoryService.MaxUserNameLength);
+            link.Property(l => l.ExternalId).HasMaxLength(DirectoryService.MaxExternalIdLength);
+            link.HasIndex(l => new { l.TenantId, l.NormalizedUserName }).IsUnique();
+            link.HasIndex(l => new { l.ClientId, l.ExternalId });
         });
 
         builder.Entity<AuthServerApplication>(application =>

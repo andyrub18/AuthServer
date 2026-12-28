@@ -17,6 +17,7 @@ internal sealed class TenantResolutionMiddleware(RequestDelegate next)
     [
         new("/connect"),
         new("/api/admin"),
+        new("/scim"),
         new(AuthServerDefaults.HomePath),
         new("/.well-known/openid-configuration"),
         new("/.well-known/jwks"),

@@ -21,7 +21,7 @@ Pages and emails speak English, French and Haitian Creole, in each tenant's look
 One server hosts many tenants, each a separate identity provider with its own issuer, users, clients and signing key.
 It runs from a container image, and a seed file can create tenants, clients and users at startup, as test and development
 environments need.
-Provisioning users from a directory (SCIM) is next.
+A tenant's directory, such as Entra ID, can create, change and disable its users with SCIM.
 
 ## Layout
 
@@ -83,7 +83,8 @@ Users manage their own account at `/t/<tenant>/Auth` ([ADR-0014](docs/adr/0014-s
 - **Forgot your password?**, on the sign-in page, gives every address the same answer, whether an account has it or not.
   A verified address gets a link to set a new password; an unverified one, or an invited user's, gets the link that also
   confirms it. Either works for `PasswordResetLifetime` (1 hour). The link is issued during the request, and its email sent
-  in the background: emails still waiting when the server stops are lost, and the user asks again.
+  in the background: emails still waiting when the server stops are lost, and the user asks again. A user whose address a directory gave,
+  and nobody has proven, gets no email (see "Provisioning users from a directory (SCIM)").
 - **Create an account**, where the tenant opened sign-up, asks for the user's names and email address, not a password
   ([ADR-0019](docs/adr/0019-registration-sets-the-password-through-its-link.md)). The emailed link confirms the address and
   sets the password, so only whoever holds the inbox ever chooses one. It works for `EmailVerificationLifetime` (1 day); until
@@ -91,7 +92,7 @@ Users manage their own account at `/t/<tenant>/Auth` ([ADR-0014](docs/adr/0014-s
   sends a link that does the same; the page says when the email couldn't be sent. An address already taken is said, with a
   link to "Forgot your password?".
 - Signing in with the right password to an account whose address isn't confirmed, such as one an administrator changed,
-  sends a new confirmation link.
+  sends a new confirmation link, unless the user's directory gave the address: then the page tells them to ask their administrator.
 - **Change your password** asks for the current one. Every other browser, and the apps that stay signed in for the user, are
   signed out; this browser stays signed in. A copy of its cookie taken before the change stops working at once: using it
   ends this browser's session too, and the user signs in again.
@@ -513,7 +514,7 @@ connection's domains, administrators apart. List only domains that belong to the
   user's sessions and their apps' refresh tokens. Someone still at the provider is linked again at their next sign-in: disable the user to keep them out.
 - **Names and addresses aren't updated** from the provider at later sign-ins.
 - **Someone who leaves the organization** keeps the sessions and refresh tokens they have until those end (see "How long sessions and tokens
-  last"): disable the user here too, or shorten the tenant's limits.
+  last"): have the directory disable them here too (see "Provisioning users from a directory (SCIM)"), or do it yourself.
 - **A user without a password** can't use the account pages that ask for it: a new address, a passkey, an authenticator app.
   "Forgot your password?" gives them one, unless `required` is on.
 
@@ -535,6 +536,86 @@ seconds and 1 MB. **It never calls a private or local address,** checked when it
 provider's address, and could otherwise reach your internal network. For a provider on your own network, set
 `AuthServer:Connections:AllowPrivateNetworks` to `true`, if you trust every tenant's administrators with that. The provider's tokens
 aren't kept, and its client secret is encrypted with Data Protection and never shown again.
+
+## Provisioning users from a directory (SCIM)
+
+A tenant's directory can create, change and disable its users here with SCIM 2.0
+([ADR-0032](docs/adr/0032-provisioning-users-with-scim.md)), at `https://<server>/t/<tenant>/scim/v2`. Someone who leaves the organization is
+then out without anyone here thinking of it: their sessions and refresh tokens end as soon as the directory says so, about every 40
+minutes for Entra ID. Access tokens already issued work until they expire.
+
+It goes well with sign-in through the same directory (above): leave `createUsers` off on the connection, and only the people that the
+directory sends get in.
+
+### Set it up with Entra ID
+
+1. In the console's **Clients**, create a client of type **Service** with the scope `admin.scim.manage` alone. The next page shows its
+   secret, once, and the two addresses to copy. Give each directory a client of its own.
+2. In the Entra admin center, **Enterprise apps**, **New application**, **Create your own application**, then "Integrate any other
+   application you don't find in the gallery". In its **Provisioning**, make a configuration with OAuth 2.0 client credentials:
+
+   | Entra's field | Value |
+   | --- | --- |
+   | Tenant URL | The SCIM address: `https://<server>/t/<tenant>/scim/v2` |
+   | Token endpoint | `https://<server>/t/<tenant>/connect/token` |
+   | Client ID, Client Secret | The client's |
+   | How credentials are sent, if it asks | Header or Body, not Both: OAuth 2.0 allows one at a time |
+   | OAuth 2.0 scopes, if it asks | `admin.scim.manage`. Without a scope, the client gets that one |
+
+3. **Test Connection**, then in the attribute mappings:
+   - turn off the mapping of groups, which AuthServer doesn't take;
+   - if people's user principal names differ from their email addresses, and some of them already have an account here, match on
+     `emails[type eq "work"].value` as well as on `userName`. Otherwise Entra doesn't find them, and creating them answers 409.
+4. Assign the people to provision, try one with **Provision on demand**, then start the provisioning.
+
+Another directory works the same way if it signs in with OAuth 2.0 client credentials. Okta doesn't yet: it needs a long-lived token, which
+AuthServer doesn't have.
+
+### What the directory changes
+
+| The directory sends | AuthServer |
+| --- | --- |
+| A new user | Creates them without a password, and sends no email. Their address is unproven until they sign in through the tenant's provider, or use an invitation that you send |
+| `userName` | Keeps it as sent, unique in the tenant. It isn't used to sign in. For a user whom no directory manages, it's their email address |
+| `emails` | Keeps one: the primary address, else the work one, else the first. Without any, `userName` if it's an address. A new one ends the user's sessions, and a proven old one is told |
+| `name`, `preferredLanguage` | Keeps the first and last names, and the language |
+| `externalId` | Keeps it, and shows it only to the client that sent it |
+| `active: false` | Disables the user: sessions and refresh tokens end, and links stop working |
+| `active: true` | Enables the user, if the directory disabled them. Someone whom an administrator or a back end disabled stays disabled |
+| `DELETE` | Erases the user, for good. Entra sends it 30 days after someone's deletion there |
+| Groups, a password, a job title and the rest | Ignores them, and keeps nothing |
+
+- **Administrators are left alone.** The directory reads them, and any change answers 403. **When an administrator leaves, disable them in the
+  console yourself.** Entra's provisioning log shows the refused change.
+- **A user belongs to the client that creates or first changes them.** Another client's change answers 403. Deleting the client keeps its
+  users, and the next directory to change one takes them over.
+- **An address from the directory gets no link that its user asks for** until it's proven
+  ([ADR-0033](docs/adr/0033-links-to-an-address-that-a-directory-set.md)): "Forgot your password?" sends nothing, and signing in tells them to ask
+  their administrator. Otherwise, whoever got hold of the client's secret could move a user's address to one of theirs, and take the account
+  over. The tenant's provider proves the address at the next sign-in. **In a tenant without one, send a link yourself,** from the
+  console's user page or with `POST /users/{id}/action-email`, to each user that the directory creates and after each address that it changes.
+  Check the address first, and don't have a back end invite every new user by itself: it would let in anyone that the secret's holder creates.
+- **Keep the client's secret as you would an administrator's password.** Whoever has it can create, disable, rename and erase the tenant's users,
+  administrators apart. If they also have an account at one of the tenant's sign-in providers, they can give a user their own address there,
+  sign in, and take that user's account over, unless the user is already linked to that same provider. A proven old address gets an
+  email about the change. Replace the secret in the console if it may have leaked.
+- **The console's user page** names the client that manages the user, and says whether it disabled them. **Keep disabled** makes that an
+  administrator's decision, which the directory can't undo. What you change on such a user may be overwritten at the directory's next change.
+- **An address with a character that user names don't allow,** such as an apostrophe, is refused (400), as it is everywhere here.
+- **A `userName` or an address that another user has** answers 409. That includes an account made here whose address is the `userName` of a
+  user of the directory: until one of the two changes, the directory can't change, disable or delete that account.
+- **A mistake in the directory reaches here.** Unassigning everyone disables everyone, and assigning them again undoes that. A deletion can't
+  be undone: turn on Entra's prevention of accidental deletions.
+
+### What the endpoint speaks
+
+`GET`, `POST`, `PUT`, `PATCH` and `DELETE` on `/Users`, and `/ServiceProviderConfig`, `/ResourceTypes` and `/Schemas`. Filters take `eq`, joined by
+`and`, on `id`, `userName`, `externalId` and the email address; any other answers 400 `invalidFilter`. Pages hold 200 users at most
+(`startIndex`, `count`). A request's body has 256 KB at most (413). There are no groups, bulk requests, sorting or ETags. Errors are SCIM's
+own. The client's requests count in its budget (1,200 a minute by default), and the scope opens nothing in the admin API.
+
+**The directory puts people's user names in its URLs** (`?filter=userName eq "…"`), as the standard has it. AuthServer never logs them. Leave
+the query string out of your proxy's logs and your tracing, and keep `Microsoft.AspNetCore` logging at `Warning`.
 
 ## Languages, branding and email templates
 
@@ -605,6 +686,7 @@ A product's back end manages the tenant's users, clients and API scopes through 
    | `admin.clients.manage` | The tenant's clients and API scopes, except clients that hold an admin scope |
    | `admin.tenant.manage` | The tenant's own languages, branding and email templates |
    | `admin.connections.manage` | The tenant's connections to its own sign-in providers. A client that has it can let a provider sign in as any of the tenant's users, administrators apart |
+   | `admin.scim.manage` | The tenant's users with SCIM, for a directory, and nothing in this API. See "Provisioning users from a directory (SCIM)" |
    | `admin.tenants.manage` | Tenants. Only in the `system` tenant, for the operators' automation |
 
 2. Get a token with the client credentials grant:
@@ -721,7 +803,7 @@ secrets generated for the run, and runs the contract suite against it.
 
 `tests/AuthServer.ContractTests` checks what a product relies on, over HTTP only ([ADR-0008](docs/adr/0008-contract-suite.md)):
 discovery and signing keys, client credentials, revocation and introspection, every admin API endpoint with its status codes,
-problem codes and the members products read, and the audit events of its own calls. It reads the members it needs and ignores the
+problem codes and the members products read, SCIM with the requests that directories send, and the audit events of its own calls. It reads the members it needs and ignores the
 others, so a server that only adds passes. `dotnet test` runs it against the real host, started in-process.
 
 To check a server of yours, run it from a checkout of the version you deploy. To check that an upgrade changes nothing your
@@ -739,7 +821,7 @@ dotnet test --project tests/AuthServer.ContractTests
 | --- | --- |
 | `AUTHSERVER_CONTRACT_URL` | The server's address. Without it, the suite starts its own server. |
 | `AUTHSERVER_CONTRACT_TENANT` | A tenant for the suite alone. Required with the URL; `system` is refused. |
-| `AUTHSERVER_CONTRACT_CLIENT_ID`, `AUTHSERVER_CONTRACT_CLIENT_SECRET` | A service client of that tenant with `admin.users.manage`, `admin.audit.read`, `admin.clients.manage`, `admin.tenant.manage` and `admin.connections.manage`, made in its console or by a seed file such as [deploy/seed/contract-suite.json](deploy/seed/contract-suite.json). |
+| `AUTHSERVER_CONTRACT_CLIENT_ID`, `AUTHSERVER_CONTRACT_CLIENT_SECRET` | A service client of that tenant with `admin.users.manage`, `admin.audit.read`, `admin.clients.manage`, `admin.tenant.manage`, `admin.connections.manage` and `admin.scim.manage`, made in its console or by a seed file such as [deploy/seed/contract-suite.json](deploy/seed/contract-suite.json). |
 | `AUTHSERVER_CONTRACT_OPERATOR_CLIENT_ID`, `AUTHSERVER_CONTRACT_OPERATOR_CLIENT_SECRET` | Optional: a service client of the `system` tenant with `admin.tenants.manage`. Without it, the tenants tests are skipped. |
 
 - **Use a staging server and a tenant of its own.** The suite creates users at `example.test` addresses, and clients and API scopes
@@ -845,7 +927,7 @@ app.MapAuthServer();
 The server registers only named schemes and policies, never the app's defaults. Its URLs live under `/t/<tenant>`
 (pages under `/Auth`, endpoints under `/connect`) and its tables in the `auth` schema, so it can share a process and a
 database with an app that has its own sign-in. `UseAuthServerTenancy()` handles only `/t/…`: the app's other requests
-pass through untouched. Outside a tenant, the server's endpoints (`/connect`, `/api/admin`) and pages (`/Auth`) step aside for the
+pass through untouched. Outside a tenant, the server's endpoints (`/connect`, `/api/admin`, `/scim`) and pages (`/Auth`) step aside for the
 app's own routes on the same paths; only the error page stays, for the app's exception handler. Inside a tenant, none of the app's
 routes answer, its catch-alls and fallbacks included.
 The admin API reads its own JSON, with its own serializer options, and authenticates with the named scheme `AuthServer.AdminApi`. Call `UseRouting()`,
@@ -886,7 +968,8 @@ AuthServer's database context tries an operation again when PostgreSQL refuses i
 serialization failure or a deadlock). So don't call AuthServer's services inside a transaction of your own on `AuthServerDbContext`,
 or inside a `TransactionScope`: EF Core refuses a retrying strategy's operations there.
 
-Emailed links carry their secret in the URL, and so do sign-in providers' answers (a code that works once). Keep `Microsoft.AspNetCore` logging at `Warning` (the standalone server's
+Emailed links carry their secret in the URL, and so do sign-in providers' answers (a code that works once). A directory's SCIM requests have
+people's user names in theirs. Keep `Microsoft.AspNetCore` logging at `Warning` (the standalone server's
 default): at `Information`, ASP.NET Core logs every request's URL. HTTP logging, tracing and proxies that record full URLs
 would keep them as well.
 

@@ -1,6 +1,7 @@
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Connections;
+using AuthServer.Core.Directories;
 using AuthServer.Core.Email;
 using AuthServer.Core.Keys;
 using AuthServer.Core.Sessions;
@@ -52,6 +53,7 @@ public static class AuthServerEntityFrameworkCoreExtensions
         services.TryAddScoped<IPasskeyStore, PasskeyStore>();
         services.TryAddScoped<IConnectionStore, ConnectionStore>();
         services.TryAddScoped<IExternalLoginStore, ExternalLoginStore>();
+        services.TryAddScoped<IDirectoryStore, DirectoryStore>();
         services.AddHostedService<DatabaseRoleCheck>();
 
         return services;

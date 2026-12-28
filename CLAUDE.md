@@ -23,7 +23,9 @@ passwords, and a password blocked after 100 wrong ones in a row (ADR-0024, amend
 whole sign-in or after a password (ADR-0026, amended by ADR-0027), a second factor required of one user (ADR-0028), audit
 events kept for a year by default (ADR-0006), and each tenant's session and token lifetimes, with a maximum from the sign-in for
 both (ADR-0029). Step 6 is built: sign-in through a tenant's own OpenID Connect provider, Entra ID, Google or any other, chosen by
-email domain (ADR-0030, amended by ADR-0031); its exit test, by hand with a real Entra directory and a real Google Workspace, is left. See `docs/vision.md`, section 8.
+email domain (ADR-0030, amended by ADR-0031); its exit test, by hand with a real Entra directory and a real Google Workspace, is left.
+Step 7 is built for users: a tenant's directory creates, changes and disables them with SCIM 2.0 (ADR-0032, amended by ADR-0033); its exit test, by hand with a
+real Entra directory, is left. See `docs/vision.md`, section 8.
 
 ## Read before working
 
@@ -37,12 +39,14 @@ email domain (ADR-0030, amended by ADR-0031); its exit test, by hand with a real
 ```text
 AuthServer.slnx                    the solution. Directory.Build.props (net10.0, nullable, warnings as errors), Directory.Packages.props (versions)
 src/AuthServer.Core                tenants, users, sessions, action tokens, clients, API scopes, signing keys, connections to identity providers
-                                   (Connections/), email (templates, renderer, texts in Resources/), languages, branding. No ASP.NET Core, no EF Core
+                                   (Connections/), users that a directory provisions (Directories/), email (templates, renderer, texts in
+                                   Resources/), languages, branding. No ASP.NET Core, no EF Core
 src/AuthServer.EntityFrameworkCore AuthServerDbContext (schema `auth`, tenant filters, row-level security), Migrations/
 src/AuthServer.AspNetCore          OpenIddict server, tenant resolution (/t/{slug}) and per-tenant keys, session cookie, endpoints (/connect),
                                    sign-in through tenants' own providers (Upstream/),
-                                   admin API (/api/admin/v1), rate limits (RateLimiting/), Razor pages (Area "Auth", /Auth) and their texts (Resources/), the page
-                                   language (Localization/), AddAuthServer/UseAuthServerTenancy/MapAuthServer
+                                   SCIM for tenants' directories (/scim/v2, Scim/), admin API (/api/admin/v1), rate limits (RateLimiting/),
+                                   Razor pages (Area "Auth", /Auth) and their texts (Resources/), the page language (Localization/),
+                                   AddAuthServer/UseAuthServerTenancy/MapAuthServer
 src/AuthServer.Host                the standalone server: Program.cs and configuration only
 tests/AuthServer.Tests             unit tests
 tests/AuthServer.IntegrationTests  the real Host on a PostgreSQL container (Testcontainers)
@@ -77,7 +81,7 @@ Dockerfile                         the standalone server's image (ADR-0009); dep
    never in a token or a userinfo answer, and the admin API neither sets nor returns it (it only refuses to change administrators, ADR-0004).
 4. **Embeddable.** Named schemes and policies only, never the host app's defaults: no `AddIdentity`, no default scheme, no app-wide
    middleware, filters, Data Protection, CORS, cookie policy or JSON options. URLs under `/t/{slug}` (pages `/Auth`, endpoints `/connect`,
-   admin API `/api/admin`), tables in `auth`.
+   admin API `/api/admin`, SCIM `/scim`), tables in `auth`.
 5. **Tenant-scoped** (ADR-0001). Every table but `tenants` and `data_protection_keys` implements `ITenantOwned`, gets the query filter, and
    gets `EnableTenantRls` in its migration. The tenant comes only from the URL (`/t/{slug}`), never from a form, a claim or a client id.
    Uniqueness is per tenant. The server's database role is never a superuser or `BYPASSRLS`.

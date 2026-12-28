@@ -18,7 +18,7 @@
 }
 
 <label>Admin API</label>
-<span class="hint">For service clients only: what the client's back end may do in this tenant. Users manage includes users read; audit read reads the audit events; clients manage manages clients and API scopes, except clients holding admin scopes; tenant manage changes this tenant's languages, branding and email templates; connections manage manages its sign-in providers, which can sign in as its users.</span>
+<span class="hint">For service clients only: what the client's back end may do in this tenant. Users manage includes users read; audit read reads the audit events; clients manage manages clients and API scopes, except clients holding admin scopes; tenant manage changes this tenant's languages, branding and email templates; connections manage manages its sign-in providers, which can sign in as its users; scim manage is for a directory such as Entra ID, which creates, changes, disables and erases this tenant's users with SCIM, and opens nothing else.</span>
 @* Tenants manage only in the operators' tenant, where its clients act on the other tenants (ADR-0007). *@
 @foreach (var scope in AdminScopes.All.Where(scope => scope != AdminScopes.TenantsManage || Tenants.Current?.IsSystem == true))
 {

@@ -18,6 +18,10 @@
             <p>Copy the client secret now. It is stored hashed and can't be shown again.</p>
             <code class="secret" id="client-secret">@secret</code>
         }
+        @if (Model.Input.Scopes.Contains(AdminScopes.ScimManage))
+        {
+            <partial name="_ScimAddresses" />
+        }
         <p><a asp-page="./Index">Back to clients</a></p>
     }
     else

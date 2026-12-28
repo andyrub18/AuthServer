@@ -340,6 +340,62 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                     b.ToTable("external_logins", "auth");
                 });
 
+            modelBuilder.Entity("AuthServer.Core.Directories.DirectoryLink", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid?>("ClientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("client_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("DisabledByDirectory")
+                        .HasColumnType("boolean")
+                        .HasColumnName("disabled_by_directory");
+
+                    b.Property<string>("ExternalId")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("external_id");
+
+                    b.Property<string>("NormalizedUserName")
+                        .IsRequired()
+                        .HasMaxLength(768)
+                        .HasColumnType("character varying(768)")
+                        .HasColumnName("normalized_user_name");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("UserName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("user_name");
+
+                    b.HasKey("UserId")
+                        .HasName("pk_directory_links");
+
+                    b.HasIndex("ClientId", "ExternalId")
+                        .HasDatabaseName("ix_directory_links_client_id_external_id");
+
+                    b.HasIndex("TenantId", "NormalizedUserName")
+                        .IsUnique()
+                        .HasDatabaseName("ix_directory_links_tenant_id_normalized_user_name");
+
+                    b.ToTable("directory_links", "auth");
+                });
+
             modelBuilder.Entity("AuthServer.Core.Email.EmailTemplate", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1302,6 +1358,29 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_external_logins_users_user_id");
+                });
+
+            modelBuilder.Entity("AuthServer.Core.Directories.DirectoryLink", b =>
+                {
+                    b.HasOne("AuthServer.EntityFrameworkCore.AuthServerApplication", null)
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_directory_links_open_iddict_applications_client_id");
+
+                    b.HasOne("AuthServer.Core.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_directory_links_tenants_tenant_id");
+
+                    b.HasOne("AuthServer.Core.Users.User", null)
+                        .WithOne()
+                        .HasForeignKey("AuthServer.Core.Directories.DirectoryLink", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_directory_links_users_user_id");
                 });
 
             modelBuilder.Entity("AuthServer.Core.Email.EmailTemplate", b =>

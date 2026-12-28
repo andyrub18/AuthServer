@@ -111,6 +111,9 @@
   <data name="Login_ConfirmLinkNotSent" xml:space="preserve">
     <value>Confirmez votre adresse e-mail avant de vous connecter. Nous n'avons pas pu envoyer de nouveau lien : réessayez dans quelques minutes.</value>
   </data>
+  <data name="Login_ConfirmAskAdministrator" xml:space="preserve">
+    <value>Votre organisation a changé votre adresse e-mail, et elle n'est pas encore confirmée. Demandez à votre administrateur de vous envoyer un lien.</value>
+  </data>
   <data name="Register_Title" xml:space="preserve">
     <value>Créer un compte</value>
   </data>

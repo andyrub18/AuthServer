@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.RegularExpressions;
 using AuthServer.Core.Audit;
+using AuthServer.Core.Directories;
 using AuthServer.Core.Email;
 using AuthServer.Core.Sessions;
 using Microsoft.AspNetCore.Identity;
@@ -43,6 +44,7 @@ public sealed partial class UserAdminService(
     IOpenIddictAuthorizationManager authorizations,
     IOpenIddictTokenManager tokens,
     IUserErasureStore erasure,
+    IDirectoryStore directories,
     AuditService audit,
     IEmailSender emailSender,
     EmailComposer emailComposer,
@@ -80,7 +82,7 @@ public sealed partial class UserAdminService(
 
     /// <summary>Creates a user with no password: they set one through an invitation.</summary>
     public Task<AdminResult<User>> CreateAsync(NewUser input, CancellationToken cancellationToken = default) =>
-        CreateAsync(input, password: null, emailConfirmed: false, cancellationToken);
+        CreateAsync(input, password: null, emailConfirmed: false, prepare: null, cancellationToken);
 
     /// <summary>
     /// Seeding (ADR-0009): creates a user with the password a seed file gives, under the password rules (ADR-0024), and with their address
@@ -92,7 +94,7 @@ public sealed partial class UserAdminService(
     {
         if (password is not null && !emailConfirmed)
             throw new ArgumentException("A seeded password needs a verified address (ADR-0020).", nameof(emailConfirmed));
-        return CreateAsync(input, password, emailConfirmed, cancellationToken);
+        return CreateAsync(input, password, emailConfirmed, prepare: null, cancellationToken);
     }
 
     /// <summary>
@@ -100,7 +102,34 @@ public sealed partial class UserAdminService(
     /// confirmed: the caller checked that the provider vouches for it, and links them to it next.
     /// </summary>
     internal Task<AdminResult<User>> CreateFromProviderAsync(NewUser input) =>
-        CreateAsync(input, password: null, emailConfirmed: true, CancellationToken.None);
+        CreateAsync(input, password: null, emailConfirmed: true, prepare: null, CancellationToken.None);
+
+    /// <summary>
+    /// Creates a user for the tenant's directory (ADR-0032), with their link to it, in one save: with no password, and with an address
+    /// that nothing proves yet. Not <paramref name="active"/>: disabled from the start, by the directory. Only
+    /// <see cref="DirectoryService"/> calls it, once it has checked what the directory sent.
+    /// </summary>
+    internal async Task<AdminResult<User>> CreateFromDirectoryAsync(
+        NewUser input, DirectoryLink link, bool active, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await CreateAsync(input, password: null, emailConfirmed: false, prepare: user =>
+            {
+                link.UserId = user.Id;
+                link.DisabledByDirectory = !active;
+                user.DisabledAt = active ? null : user.CreatedAt;
+                directories.AddWithNextSave(link);
+            }, cancellationToken);
+            if (result.Succeeded && !active)
+                await audit.RecordAsync(new AuditRecord(AuditActions.UserDisabled, AuditSubject.User(result.Value!.Id)));
+            return result;
+        }
+        finally
+        {
+            directories.Forget(link);
+        }
+    }
 
     /// <summary>What the password rules (ADR-0024) say of <paramref name="password"/> for this new user, as error codes.</summary>
     internal async Task<IReadOnlyList<string>> PasswordErrorsAsync(NewUser input, string password)
@@ -119,7 +148,9 @@ public sealed partial class UserAdminService(
         return codes;
     }
 
-    private async Task<AdminResult<User>> CreateAsync(NewUser input, string? password, bool emailConfirmed, CancellationToken cancellationToken)
+    // prepare changes the new user, or adds what goes with them, right before their one save.
+    private async Task<AdminResult<User>> CreateAsync(
+        NewUser input, string? password, bool emailConfirmed, Action<User>? prepare, CancellationToken cancellationToken)
     {
         var email = input.Email?.Trim() ?? string.Empty;
         var errors = Check(input);
@@ -147,6 +178,8 @@ public sealed partial class UserAdminService(
         if (input.Id is { } givenId)
             user.Id = givenId;
 
+        cancellationToken.ThrowIfCancellationRequested();
+        prepare?.Invoke(user);
         var result = password is null ? await userManager.CreateAsync(user) : await userManager.CreateAsync(user, password);
         if (result.Succeeded)
         {
@@ -160,6 +193,8 @@ public sealed partial class UserAdminService(
         // see: an id taken in another tenant, or a user created by another request in between.
         if (result.Errors.Any(error => error.Code == DuplicateIdErrorCode))
             return AdminResult<User>.Failure(IdTaken);
+        if (result.Errors.Any(error => error.Code == DirectoryService.DuplicateUserNameErrorCode))
+            return AdminResult<User>.Failure(DirectoryService.UserNameTaken);
 
         var passwordErrors = result.Errors.Where(error => error.Code.StartsWith("Password", StringComparison.Ordinal)).Select(error => error.Code);
         if (passwordErrors.Any())
@@ -397,35 +432,82 @@ public sealed partial class UserAdminService(
 
     /// <summary>
     /// Refuses the user at sign-in from now on, ends their sessions, revokes their tokens, and voids their pending links (their security
-    /// stamp changes). Disabling a disabled user ends whatever they still have.
+    /// stamp changes). Disabling a disabled user ends whatever they still have. A user whom their directory had disabled counts as
+    /// disabled by the caller from then on: the directory no longer enables them (ADR-0032).
     /// </summary>
-    public async Task DisableAsync(User user, CancellationToken cancellationToken = default)
+    public Task DisableAsync(User user, CancellationToken cancellationToken = default) =>
+        DisableAsync(user, byDirectory: false, cancellationToken);
+
+    /// <summary>
+    /// The same for the user's directory (ADR-0032). It may enable them again, unless someone else had disabled them before.
+    /// </summary>
+    internal Task DisableFromDirectoryAsync(User user, CancellationToken cancellationToken) =>
+        DisableAsync(user, byDirectory: true, cancellationToken);
+
+    private async Task DisableAsync(User user, bool byDirectory, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(user);
 
-        // Saves DisabledAt with the new stamp, deletes the sessions and revokes the tokens.
-        var wasDisabled = false;
-        await sessions.EndAllAsync(user, SessionEndCauses.Disabled, current =>
+        // Saves DisabledAt with the new stamp and who disabled them, deletes the sessions and revokes the tokens.
+        var changed = false;
+        await sessions.EndAllAsync(user, SessionEndCauses.Disabled, async current =>
         {
-            wasDisabled = current.DisabledAt is not null;
+            changed = current.DisabledAt is null;
             current.DisabledAt ??= timeProvider.GetUtcNow();
+            if (!byDirectory)
+                changed |= await directories.SetDisabledByDirectoryAsync(current.Id, false, CancellationToken.None);
+            else if (changed)
+                await directories.SetDisabledByDirectoryAsync(current.Id, true, CancellationToken.None);
         }, cancellationToken);
-        if (!wasDisabled)
+        if (changed)
             await audit.RecordAsync(new AuditRecord(AuditActions.UserDisabled, AuditSubject.User(user.Id)));
     }
 
     /// <summary>Lets the user sign in again. What disabling ended stays ended: their old links don't come back.</summary>
-    public async Task<AdminResult> EnableAsync(User user)
+    public Task<AdminResult> EnableAsync(User user) => EnableAsync(user, byDirectory: false);
+
+    /// <summary>
+    /// The same for the user's directory (ADR-0032), when it's the one that disabled them. A user whom an administrator or a back end
+    /// disabled stays so, which isn't a failure: <see cref="User.DisabledAt"/> tells.
+    /// </summary>
+    internal Task<AdminResult> EnableFromDirectoryAsync(User user) => EnableAsync(user, byDirectory: true);
+
+    private async Task<AdminResult> EnableAsync(User user, bool byDirectory)
     {
+        ArgumentNullException.ThrowIfNull(user);
         if (user.DisabledAt is null)
             return AdminResult.Success();
 
-        user.DisabledAt = null;
-        var result = await userManager.UpdateAsync(user);
+        // Holding the user's row: an administrator who disables them at this moment comes before, and is seen, or after, and wins.
+        var enabled = false;
+        var result = await locks.RunLockedAsync(user, async () =>
+        {
+            enabled = false;
+            if (user.DeletedAt is not null)
+                return IdentityResult.Failed();
+            if (user.DisabledAt is not { } disabledAt)
+                return IdentityResult.Success;
+            if (byDirectory && await directories.FindAsync(user.Id) is not { DisabledByDirectory: true })
+                return IdentityResult.Success;
+
+            user.DisabledAt = null;
+            var saved = await userManager.UpdateAsync(user);
+            if (!saved.Succeeded)
+            {
+                // The user stays tracked: put it back, so no later save in this scope enables them.
+                user.DisabledAt = disabledAt;
+                return saved;
+            }
+
+            await directories.SetDisabledByDirectoryAsync(user.Id, false);
+            enabled = true;
+            return saved;
+        }, CancellationToken.None);
         if (!result.Succeeded)
             return AdminResult.Failure(Invalid, "The user couldn't be updated. Try again.");
 
-        await audit.RecordAsync(new AuditRecord(AuditActions.UserEnabled, AuditSubject.User(user.Id)));
+        if (enabled)
+            await audit.RecordAsync(new AuditRecord(AuditActions.UserEnabled, AuditSubject.User(user.Id)));
         return AdminResult.Success();
     }
 
@@ -435,14 +517,13 @@ public sealed partial class UserAdminService(
 
         if (string.IsNullOrEmpty(email))
             errors.Add("An email address is required.");
-        else if (!new EmailAddressAttribute().IsValid(email))
-            // Identity's own check, made before anything is stored.
+        else if (!IsEmailAddress(email))
             errors.Add("The email address is not valid.");
 
         if (firstName?.Trim().Length > MaxNameLength || lastName?.Trim().Length > MaxNameLength)
             errors.Add($"Names are at most {MaxNameLength} characters long.");
 
-        if (!string.IsNullOrWhiteSpace(language) && (language.Trim().Length > MaxLanguageLength || !LanguageTag().IsMatch(language.Trim())))
+        if (!string.IsNullOrWhiteSpace(language) && !IsLanguageTag(language.Trim()))
             errors.Add("The language must be a language tag such as 'fr', 'ht' or 'en-US'.");
 
         if (id == Guid.Empty)
@@ -450,6 +531,12 @@ public sealed partial class UserAdminService(
 
         return errors;
     }
+
+    /// <summary>Identity's own check, made before anything is stored.</summary>
+    internal static bool IsEmailAddress(string email) => new EmailAddressAttribute().IsValid(email);
+
+    /// <summary>Whether <paramref name="language"/> has the shape of a language tag, such as <c>fr</c> or <c>en-US</c>.</summary>
+    public static bool IsLanguageTag(string language) => language.Length <= MaxLanguageLength && LanguageTag().IsMatch(language);
 
     private IEnumerable<string> UserNameErrors(string email) => UserNameErrors(userManager, email);
 

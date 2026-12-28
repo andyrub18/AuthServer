@@ -15,6 +15,9 @@ public sealed class DeleteModel(ClientService clients) : PageModel
 
     public ClientType Type { get; private set; }
 
+    /// <summary>The client may provision the tenant's users with SCIM (ADR-0032): they stay without it.</summary>
+    public bool HoldsScim { get; private set; }
+
     public async Task<IActionResult> OnGetAsync(string id, CancellationToken cancellationToken) =>
         await LoadAsync(id, cancellationToken) ? Page() : NotFound();
 
@@ -41,6 +44,7 @@ public sealed class DeleteModel(ClientService clients) : PageModel
         ClientId = client.ClientId;
         DisplayName = client.DisplayName;
         Type = client.Type;
+        HoldsScim = client.ApiScopes.Contains(AdminScopes.ScimManage);
         return true;
     }
 }

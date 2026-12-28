@@ -1,6 +1,7 @@
 using AuthServer.AspNetCore;
 using AuthServer.AspNetCore.AdminApi;
 using AuthServer.AspNetCore.Endpoints;
+using AuthServer.AspNetCore.Scim;
 using AuthServer.AspNetCore.Tenancy;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Seeding;
@@ -19,8 +20,8 @@ namespace Microsoft.AspNetCore.Builder;
 public static class AuthServerApplicationExtensions
 {
     /// <summary>
-    /// Maps the OpenID Connect endpoints under <c>/connect</c> and the admin API under <c>/api/admin/v1</c>, reached inside a tenant
-    /// (<c>/t/{slug}/connect/…</c>). The pages are Razor Pages in the <c>Auth</c> area, mapped by the host's own <c>MapRazorPages()</c>.
+    /// Maps the OpenID Connect endpoints under <c>/connect</c>, the admin API under <c>/api/admin/v1</c> and SCIM under <c>/scim/v2</c>,
+    /// reached inside a tenant (<c>/t/{slug}/connect/…</c>). The pages are Razor Pages in the <c>Auth</c> area, mapped by the host's own <c>MapRazorPages()</c>.
     /// </summary>
     public static IEndpointRouteBuilder MapAuthServer(this IEndpointRouteBuilder endpoints)
     {
@@ -35,6 +36,7 @@ public static class AuthServerApplicationExtensions
         connect.MapGet("upstream/{id:guid}/callback", UpstreamCallbackEndpoint.HandleAsync);
 
         AdminApiEndpoints.Map(endpoints);
+        ScimEndpoints.Map(endpoints);
         return endpoints;
     }
 

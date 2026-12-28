@@ -183,7 +183,8 @@ AuthServer can share a process, a DI container and a database with an app that h
   address with the address held in `action_tokens.new_email`; the address switches only when the link is used, and is refused
   then if another user took it. `PurposeFor` never returns `EmailChange`: administrators change addresses directly (ADR-0007).
   A link a user asks for (forgot password, a new confirmation link, an email change) waits `LinkRequestInterval` since the
-  user's last link of that purpose (`ActionTokenService.MayRequestAsync`); links administrators send don't.
+  user's last link of that purpose (`ActionTokenService.MayRequestAsync`, which also refuses an unproven address that a directory gave,
+  ADR-0033); links administrators send don't.
 - **Two-step sign-in** ([ADR-0021](../../docs/adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)):
   after the right password, a user with an authenticator app, or one who needs a second factor, gets no session.
   `AuthServerSignInManager.SignInOrTwoFactorAsync` signs in `AuthServerDefaults.TwoFactorScheme` instead (5 minutes, not
@@ -245,7 +246,7 @@ AuthServer can share a process, a DI container and a database with an app that h
 - **A lockout protects the password alone.** `IsAllowedAsync(user, signIn)`, at the authorization and token endpoints, looks at it only for
   a sign-in that a password opened (`AuthenticationMethods.IncludePassword`): a passkey's or a provider's goes on (ADR-0026, ADR-0030).
 - A disabled user (`DisabledAt`) is refused in `AuthServerSignInManager.CanSignInAsync`, so every sign-in and refresh path refuses them.
-  Disabling goes through `UserAdminService.DisableAsync`.
+  Disabling goes through `UserAdminService.DisableAsync`, or `DisableFromDirectoryAsync` for a directory (see "SCIM").
 - **Console pages** (`Admin/`) call the same Core services as the admin API, without its limits on administrators and admin
   scopes (`forAdminApi: false`). They find records only through the current tenant's services and answer 404 otherwise. Search
   terms are posted, never put in a URL. After an action, a page redirects with a fixed `done` code that it maps to its own text.
@@ -317,7 +318,7 @@ AuthServer can share a process, a DI container and a database with an app that h
   client-credentials tokens. Authentication is the `AuthServer.AdminApi` scheme: the bearer header only, validated by OpenIddict's
   `ValidateTokenContext` with the tenant's server options. Never OpenIddict's validation package: it holds one set of keys.
 - Each endpoint requires the policy of its scope (`AdminUsersReadPolicy`, `AdminUsersManagePolicy`, `AdminAuditReadPolicy`,
-  `AdminClientsManagePolicy`, `AdminTenantManagePolicy`, `AdminConnectionsManagePolicy`, `AdminTenantsManagePolicy`). A change needs manage. A new scope goes into `AdminScopes`, is registered
+  `AdminClientsManagePolicy`, `AdminTenantManagePolicy`, `AdminConnectionsManagePolicy`, `AdminTenantsManagePolicy`; SCIM's is `ScimManagePolicy`). A change needs manage. A new scope goes into `AdminScopes`, is registered
   with OpenIddict, and gets its policy. `admin.tenants.manage` lives in the operators' tenant only: `ClientService` grants it nowhere
   else, and its policy checks the tenant too ([ADR-0007](../../docs/adr/0007-admin-api-users-clients-scopes-tenants.md)).
   `admin.tenant.manage` (no "s") is any tenant's own languages, branding and email templates (ADR-0016), reserved like the others.
@@ -332,6 +333,27 @@ AuthServer can share a process, a DI container and a database with an app that h
 - `PATCH` bodies are JSON merge patches: a `MergePatch` class whose setters record the members present, so `null` (clear) and
   absent (leave) differ. Lists are replaced whole. Search terms travel in a POST body, never a query string.
 - Paths use OpenIddict's ids for clients and scopes, `{id:guid}`: client ids and scope names may hold awkward characters.
+
+## SCIM
+
+- [ADR-0032](../../docs/adr/0032-provisioning-users-with-scim.md): `/t/{slug}/scim/v2`, in `AspNetCore/Scim`, for a tenant's directory. It signs
+  in as the admin API's callers do, with `admin.scim.manage` (`ScimManagePolicy`), which opens nothing else, and shares the service client's
+  budget. A token request without a scope gets that scope alone, when the client holds it: never another as a default.
+- `DirectoryService` does the work, on top of `UserAdminService`: never change a user from an endpoint, nor around it. It checks the whole
+  change before it saves any of it, and leaves administrators and another client's users alone (403). An answer never says more than
+  `admin.users.read` would, and shows `externalId` only to the client that sent it.
+- **Who disabled a user** is `DirectoryLink.DisabledByDirectory`: true only when the directory did. The directory enables only those
+  (`EnableFromDirectoryAsync`), and an administrator's or a back end's `DisableAsync` takes the decision over. Each decides while holding the
+  user's row. A new way to disable or enable a user goes through these methods.
+- An address from a directory is never proven, and a directory never sets a password or causes an invitation. While nobody has proven it, a
+  user with a `DirectoryLink` gets no link that they ask for themselves
+  ([ADR-0033](../../docs/adr/0033-links-to-an-address-that-a-directory-set.md)): whoever holds the directory's secret could be reading that inbox.
+  `ActionTokenService.WaitsForAdministratorAsync` says so, and `MayRequestAsync` refuses: a new link that a user can ask for goes through
+  `MayRequestAsync`, and never sends one after it said no. Links that administrators and back ends send don't ask.
+- What it reads is lenient where Entra or Okta need it (`ScimPath`, `ScimUserReader`): names in any case, `"False"`, unknown attributes ignored.
+  A filter it can't apply is refused, never ignored: a directory would take the wrong user for a match. An error names the attribute,
+  never the value. Its JSON and its errors are its own (`ScimJson`, `ScimResults`), the 401, 403, 404 and 429 included.
+- Its URLs hold user names, as the standard has it: never log a SCIM request's query or path parameters but the user's id.
 
 ## Erased users
 

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using AuthServer.Core.Directories;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
@@ -251,6 +252,8 @@ internal sealed partial class AuthServerUserStore(
         "ix_users_tenant_id_normalized_email" => nameof(IdentityErrorDescriber.DuplicateEmail),
         "ix_users_tenant_id_normalized_user_name" => nameof(IdentityErrorDescriber.DuplicateUserName),
         "ix_user_passkeys_tenant_id_credential_id" => PasskeyService.DuplicateErrorCode,
+        // Saved with a user that a directory creates (ADR-0032).
+        DirectoryStore.UserNameIndex => DirectoryService.DuplicateUserNameErrorCode,
         _ => null,
     };
 
