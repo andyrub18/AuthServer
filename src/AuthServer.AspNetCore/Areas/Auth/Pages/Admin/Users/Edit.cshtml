@@ -17,7 +17,7 @@
         <dt>Email</dt>
         <dd>@Model.Email</dd>
         <dt>Status</dt>
-        <dd>@Model.Status</dd>
+        <dd>@Model.Status@(Model.DisabledByDirectory ? ", by their directory" : "")</dd>
         <dt>Email confirmed</dt>
         <dd>@(Model.EmailConfirmed ? "Yes" : "No")</dd>
         <dt>Locked out</dt>
@@ -30,6 +30,13 @@
         <dd>@Model.Passkeys</dd>
         <dt>Sign-in providers</dt>
         <dd>@(Model.ExternalLogins.Count == 0 ? "None" : string.Join(", ", Model.ExternalLogins.Select(login => login.ConnectionName)))</dd>
+        <dt>Directory</dt>
+        <dd id="directory">@((Model.Provisioned, Model.Directory) switch
+        {
+            (true, { } client) => $"Managed by the client {client}, with SCIM",
+            (true, null) => "None now: the client that managed them was deleted. The next directory to change them takes them over",
+            _ => "None",
+        })</dd>
         <dt>Second factor</dt>
         <dd>@((Model.TenantRequiresMfa, Model.UserRequiresMfa) switch
         {
@@ -88,6 +95,11 @@
                 language don't.</span>
         }
 
+        @if (Model.Directory is not null)
+        {
+            <span class="hint">This user's directory manages them: what you change here may be overwritten the next time it changes them.</span>
+        }
+
         <div class="actions">
             <button type="submit">Save</button>
             <a asp-page="./Index">Back to users</a>
@@ -117,6 +129,11 @@
                     the address was verified, such as a seeded one, may not be its owner's, and verifying alone would keep it.</text>
             }
         </p>
+        @if (Model.Provisioned && !Model.EmailConfirmed)
+        {
+            <p class="notice" id="address-unproven">This user's directory manages them, and nobody has proven their address, so they can't ask for a link
+                themselves. Check that the address is theirs, then send them one here. Signing in through the tenant's provider proves it too.</p>
+        }
         <form method="post" asp-page-handler="SendLink" asp-route-id="@Model.Id" class="stacked">
             @if (Model.AsksPassword)
             {
@@ -156,6 +173,12 @@
             <form method="post" asp-page-handler="Enable" asp-route-id="@Model.Id" class="inline-block">
                 <button type="submit" class="secondary">Enable</button>
             </form>
+            @if (Model.DisabledByDirectory)
+            {
+                <form method="post" asp-page-handler="Disable" asp-route-id="@Model.Id" class="inline-block">
+                    <button type="submit" class="danger">Keep disabled</button>
+                </form>
+            }
         }
         else if (!Model.IsSelf)
         {
@@ -181,6 +204,10 @@
     <p class="hint">
         Signing out everywhere ends the user's sessions and revokes their tokens. Disabling also refuses them at sign-in until they are
         enabled again. Erasing removes their personal data for good.
+        @if (Model.DisabledByDirectory)
+        {
+            <text>Their directory disabled this user, and may enable them again. "Keep disabled" leaves that to an administrator.</text>
+        }
         @if (Model.IsSelf)
         {
             <text>You can't disable or erase your own account: another administrator can.</text>

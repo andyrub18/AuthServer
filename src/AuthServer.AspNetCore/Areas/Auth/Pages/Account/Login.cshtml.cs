@@ -204,6 +204,7 @@ public sealed class LoginModel(
         {
             ConfirmationLinkOutcome.Sent => Resources.PageTexts.Login_ConfirmNewLinkSent,
             ConfirmationLinkOutcome.SentBefore => Resources.PageTexts.Login_ConfirmLinkInEmail,
+            ConfirmationLinkOutcome.AdministratorSends => Resources.PageTexts.Login_ConfirmAskAdministrator,
             _ => Resources.PageTexts.Login_ConfirmLinkNotSent,
         };
 

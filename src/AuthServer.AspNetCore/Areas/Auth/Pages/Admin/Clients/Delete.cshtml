@@ -17,6 +17,11 @@
     </dl>
     <p>Deleting the client can't be undone. Its grants and tokens are deleted with it: no one signs in through it any more, and the
         tokens it holds stop working at once.</p>
+    @if (Model.HoldsScim)
+    {
+        <p>The users that a directory provisions with this client stay, as they are now: from then on, nothing disables those who leave.
+            The next directory to change them takes them over.</p>
+    }
     <form method="post" class="stacked">
         <div class="actions">
             <button type="submit" class="danger">Delete the client</button>

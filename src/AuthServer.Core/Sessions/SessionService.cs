@@ -169,8 +169,11 @@ public sealed class SessionService(
     public Task<int> EndAllAsync(User user, string cause, CancellationToken cancellationToken = default) =>
         EndAllAsync(user, cause, change: null, cancellationToken);
 
-    /// <summary>The same, saving <paramref name="change"/> with the new stamp. It may run more than once: it only changes the user.</summary>
-    internal async Task<int> EndAllAsync(User user, string cause, Action<User>? change, CancellationToken cancellationToken)
+    /// <summary>
+    /// The same, saving <paramref name="change"/> with the new stamp, in the transaction that holds the user's row. It may run more than
+    /// once: it changes nothing outside the user and the database.
+    /// </summary>
+    internal async Task<int> EndAllAsync(User user, string cause, Func<User, Task>? change, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentException.ThrowIfNullOrEmpty(cause);
@@ -180,7 +183,8 @@ public sealed class SessionService(
         // password counted since (ADR-0022) would fail this save on the concurrency stamp, leaving their change half done.
         await locks.RunLockedAsync(user, async () =>
         {
-            change?.Invoke(user);
+            if (change is not null)
+                await change(user);
             var result = await userManager.UpdateSecurityStampAsync(user);
             return result.Succeeded
                 ? result

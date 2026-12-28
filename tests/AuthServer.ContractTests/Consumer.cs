@@ -24,6 +24,7 @@ public sealed partial class Consumer(ContractServer server)
     public const string TenantsManage = "admin.tenants.manage";
     public const string TenantManage = "admin.tenant.manage";
     public const string ConnectionsManage = "admin.connections.manage";
+    public const string ScimManage = "admin.scim.manage";
 
     private const string AllScopes = $"{UsersManage} {AuditRead} {ClientsManage}";
 
@@ -88,15 +89,24 @@ public sealed partial class Consumer(ContractServer server)
         return await server.Http.SendAsync(request, Cancellation);
     }
 
+    /// <summary>Calls the tenant's SCIM endpoint (ADR-0032) as a directory does, with the suite's token for it, or <paramref name="token"/>.</summary>
+    public async Task<HttpResponseMessage> ScimAsync(HttpMethod method, string path, string? json = null, string? token = null)
+    {
+        using var request = new HttpRequestMessage(method, server.Url($"scim/v2/{path}"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token ?? await AdminTokenAsync(ScimManage));
+        request.Content = json is null ? null : new StringContent(json, Encoding.UTF8, "application/scim+json");
+        return await server.Http.SendAsync(request, Cancellation);
+    }
+
     /// <summary>A JSON merge patch body (RFC 7396).</summary>
     public static StringContent MergePatch(string json) => new(json, Encoding.UTF8, "application/merge-patch+json");
 
     /// <summary>Checks the status and that the answer is JSON, never cached, and returns its body.</summary>
-    public static async Task<JsonElement> JsonAsync(HttpResponseMessage response, HttpStatusCode expected)
+    public static async Task<JsonElement> JsonAsync(HttpResponseMessage response, HttpStatusCode expected, string contentType = "application/json")
     {
         var text = await response.Content.ReadAsStringAsync(Cancellation);
         Assert.True(response.StatusCode == expected, $"Expected {(int)expected}, got {(int)response.StatusCode}: {Shown(text)}");
-        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(contentType, response.Content.Headers.ContentType?.MediaType);
         return JsonDocument.Parse(text).RootElement.Clone();
     }
 

@@ -1,5 +1,6 @@
 using AuthServer.Core.Audit;
 using AuthServer.Core.Connections;
+using AuthServer.Core.Directories;
 using AuthServer.Core.Email;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Users;
@@ -47,6 +48,7 @@ public sealed class ActionTokenService(
     UserManager<User> userManager,
     SessionService sessions,
     ConnectionService connections,
+    IDirectoryStore directories,
     AuditService audit,
     IEmailSender emailSender,
     EmailComposer emailComposer,
@@ -150,17 +152,32 @@ public sealed class ActionTokenService(
 
     /// <summary>
     /// Whether the user may ask for a link of this purpose now (ADR-0014): their latest one, used or not, was issued at least
-    /// <see cref="ActionTokenSettings.LinkRequestInterval"/> ago. Links that administrators send don't ask.
+    /// <see cref="ActionTokenSettings.LinkRequestInterval"/> ago, and their address isn't one that only others can prove
+    /// (<see cref="WaitsForAdministratorAsync"/>). Links that administrators send don't ask.
     /// </summary>
     public async Task<bool> MayRequestAsync(User user, ActionPurpose purpose, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(user);
+        if (await WaitsForAdministratorAsync(user, cancellationToken))
+            return false;
+
         var interval = settings.Value.LinkRequestInterval;
         if (interval <= TimeSpan.Zero)
             return true;
 
         var latest = await tokens.LatestCreatedAtAsync(user.Id, purpose, cancellationToken);
         return latest is null || timeProvider.GetUtcNow() - latest.Value >= interval;
+    }
+
+    /// <summary>
+    /// Whether the user gets no link that they ask for themselves (ADR-0033): a directory manages them, and nobody has proven their address,
+    /// which the directory may have chosen. A link sent there would let whoever holds the directory's secret in as the user. An
+    /// administrator or a back end sends one, or the tenant's provider proves the address.
+    /// </summary>
+    public async Task<bool> WaitsForAdministratorAsync(User user, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        return !user.EmailConfirmed && await directories.FindAsync(user.Id, cancellationToken) is not null;
     }
 
     /// <summary>

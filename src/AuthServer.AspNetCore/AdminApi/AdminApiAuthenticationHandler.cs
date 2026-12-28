@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using AuthServer.AspNetCore.Scim;
 using AuthServer.AspNetCore.Tenancy;
 using AuthServer.Core.Clients;
 using Microsoft.AspNetCore.Authentication;
@@ -18,6 +19,7 @@ namespace AuthServer.AspNetCore.AdminApi;
 /// The admin API's bearer tokens (ADR-0004): access tokens this tenant issued to a service client for the admin API's audience.
 /// OpenIddict validates them, with the tenant's own keys and issuer, and checks their entry in the token store, so a revoked
 /// token or a deleted client's stops working. Only the Authorization header is read: never a cookie, a query string or a form.
+/// The SCIM endpoint's tokens are checked here too (ADR-0032), and refused there in SCIM's words.
 /// </summary>
 internal sealed class AdminApiAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
@@ -77,7 +79,9 @@ internal sealed class AdminApiAuthenticationHandler(
         // Every answer of the admin API, refusals included (ADR-0007): the endpoints' own filter never runs for these.
         Response.Headers.CacheControl = "no-store";
         Response.Headers.Append(HeaderNames.WWWAuthenticate, result.Failure is null ? "Bearer" : "Bearer error=\"invalid_token\"");
-        await AdminApiResults.Problem(StatusCodes.Status401Unauthorized, "unauthorized", "A valid bearer access token for the admin API is required.")
+        await (ScimEndpointMetadata.IsOn(Context)
+            ? ScimResults.Error(StatusCodes.Status401Unauthorized, "A valid bearer access token from this tenant is required.")
+            : AdminApiResults.Problem(StatusCodes.Status401Unauthorized, "unauthorized", "A valid bearer access token for the admin API is required."))
             .ExecuteAsync(Context);
     }
 
@@ -91,7 +95,9 @@ internal sealed class AdminApiAuthenticationHandler(
 
         Response.Headers.CacheControl = "no-store";
         Response.Headers.Append(HeaderNames.WWWAuthenticate, "Bearer error=\"insufficient_scope\"");
-        await AdminApiResults.Problem(StatusCodes.Status403Forbidden, "insufficient_scope", "The access token lacks the scope this operation needs.")
+        await (ScimEndpointMetadata.IsOn(Context)
+            ? ScimResults.Error(StatusCodes.Status403Forbidden, $"The access token lacks the scope {AdminScopes.ScimManage}.")
+            : AdminApiResults.Problem(StatusCodes.Status403Forbidden, "insufficient_scope", "The access token lacks the scope this operation needs."))
             .ExecuteAsync(Context);
     }
 }

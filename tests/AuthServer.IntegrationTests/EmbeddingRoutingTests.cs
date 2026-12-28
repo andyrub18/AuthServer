@@ -19,6 +19,7 @@ public sealed class EmbeddingRoutingTests(EmbeddingApp app) : IClassFixture<Embe
 {
     [Theory]
     [InlineData("GET", "/api/admin/reports")]
+    [InlineData("GET", "/scim/v2/Users")]
     [InlineData("POST", "/connect/token")]
     [InlineData("GET", "/Auth/help")]
     [InlineData("GET", "/somewhere/else")]
@@ -32,6 +33,7 @@ public sealed class EmbeddingRoutingTests(EmbeddingApp app) : IClassFixture<Embe
 
     [Theory]
     [InlineData("api/admin/reports")]
+    [InlineData("scim/reports")]
     [InlineData("Auth/help")]
     [InlineData("Auth/no-such-page")]
     [InlineData("connect/no-such-endpoint")]
@@ -112,6 +114,8 @@ public class EmbeddingApp(AuthServerFactory factory) : IAsyncLifetime
         app.MapAuthServer();
 
         app.MapGet("/api/admin/reports", () => Answer);
+        app.MapGet("/scim/v2/Users", () => Answer);
+        app.MapGet("/scim/reports", () => Answer);
         app.MapPost("/connect/token", () => Answer);
         app.MapGet("/Auth/help", () => Answer);
         app.MapFallback(() => Answer);

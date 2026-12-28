@@ -62,7 +62,7 @@ What it needs from an identity provider, and the generic feature that meets each
 | **SaaS:** each tenant's invitation and sign-in pages in its own branding (Keycloak's shared realm can't do this) | Per-tenant branding | 4 |
 | MFA, brute-force protection, password policy | MFA step (authenticator apps and a tenant's requirement done, [ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md); passkeys done, [ADR-0026](adr/0026-passkeys.md); a requirement for one user done, [ADR-0028](adr/0028-requiring-a-second-factor-for-one-user.md)), lockout and rate limits (done, [ADR-0023](adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)), password policy with a length per tenant (done, [ADR-0024](adr/0024-password-policy.md)) | 5 |
 | Per-customer SSO (Entra ID, Google Workspace), then SAML and LDAP/AD | Upstream identity providers per tenant (OpenID Connect built, [ADR-0030](adr/0030-upstream-openid-connect-per-tenant.md)) | 6–9 |
-| SCIM provisioning, and directory groups the app maps to its own roles | SCIM, with groups as identity data | 7 |
+| SCIM provisioning, and directory groups the app maps to its own roles | SCIM: users built ([ADR-0032](adr/0032-provisioning-users-with-scim.md)); groups, as identity data, are a follow-up (M7) | 7 |
 | Machine access for its public API | Client credentials, per tenant | 3 |
 
 ## 5. Domain model (Proposed)
@@ -76,6 +76,7 @@ What it needs from an identity provider, and the generic feature that meets each
 | **User** | A person in one tenant. Their id is the `sub` of their tokens. The same email in two tenants is two users |
 | **Credential** | Something a user proves: a password, a TOTP app, a passkey, recovery codes |
 | **External login** | A link from a user to an account at an upstream identity provider (the connection, and the provider's id for the person) |
+| **Directory link** | What a tenant's directory says of a user it provisions with SCIM: its name and id for them, the service client that manages them, and whether it disabled them |
 | **Session** | A user's signed-in state on one browser, kept on the server so it can be listed and ended |
 | **Action token** | A single-use link sent by email: an invitation, an email check, a password reset |
 | **Client** | An app registered in a tenant: web (confidential), SPA or native (public), service (machine), or API (a resource server that introspects the tokens sent to it) |
@@ -93,6 +94,7 @@ What it needs from an identity provider, and the generic feature that meets each
 | User | email (unique in its tenant), email verified, names, language, status (invited, active, disabled; derived from the password, the external logins and `disabled_at`), password hash, wrong passwords in a row, security stamp, lockout, whether a second factor is required of them, created and last sign-in times, administrator flag | Identity's `users`, with `tenant_id` | 1 → 2; language and status in 3 ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); `failed_passwords` in 5 ([ADR-0024](adr/0024-password-policy.md)), and `mfa_required` ([ADR-0028](adr/0028-requiring-a-second-factor-for-one-user.md)) |
 | Credential | TOTP key and recovery codes; passkeys | Identity's `user_tokens`, the key encrypted with Data Protection and the codes hashed ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)); passkeys in a table of AuthServer's own, `user_passkeys`, with `tenant_id`: public key, counter, name, when added and last used ([ADR-0026](adr/0026-passkeys.md)) | 5 (done) |
 | External login | provider connection, upstream subject, when linked and last used | own table `external_logins`, with `tenant_id`; Identity's `user_logins` stays unused ([ADR-0030](adr/0030-upstream-openid-connect-per-tenant.md)) | 6 (done) |
+| Directory link | the user, the service client that manages them (empty once it's deleted), the directory's `userName` (unique in the tenant) and `externalId`, whether the directory disabled the user, dates | own table `directory_links`, with `tenant_id` ([ADR-0032](adr/0032-provisioning-users-with-scim.md)) | 7 (done) |
 | Session | user, created (`auth_time`), last seen, how they authenticated (`amr`); its id is the `sid` claim. When it ends is computed from its tenant's limits, not stored | own table, with `tenant_id` ([ADR-0002](adr/0002-server-side-sessions.md), amended by [ADR-0029](adr/0029-session-and-token-lifetimes-per-tenant.md)) | 3 (done) |
 | Action token | user, purpose, the actions it performs, the client to return to (with invitations), the pending address (with email changes), a hash of the token, expiry, used time | own table, with `tenant_id` ([ADR-0003](adr/0003-stored-action-tokens.md), [ADR-0014](adr/0014-self-service-account-pages.md)) | 3 (done: email confirmation, invitations, resets by administrators, forgot password, email changes) |
 | Client | client id (unique in its tenant), kind, secret hash, redirect and sign-out URIs, home URL, allowed scopes and grants, lifetime overrides | OpenIddict's `applications`, with `tenant_id` | 1 → 2 |
@@ -112,6 +114,8 @@ erDiagram
   TENANT ||--o{ EMAIL_TEMPLATE : writes
   USER ||--o{ CREDENTIAL : proves
   USER ||--o{ EXTERNAL_LOGIN : links
+  USER ||--o| DIRECTORY_LINK : "provisioned as"
+  CLIENT ||--o{ DIRECTORY_LINK : manages
   USER ||--o{ SESSION : opens
   USER ||--o{ ACTION_TOKEN : receives
   IDP_CONNECTION ||--o{ EXTERNAL_LOGIN : vouches
@@ -159,7 +163,7 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Accounts | Disabling and enabling users | Done (admin API) |
 | Accounts | Changing a user's names, language and email, and erasing a user, by administrators (the id stays taken) | Done (admin API and console, [ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)) |
 | Accounts | Safeguards on administrators' changes: a verified old address is told when someone else changes it; one's own password is asked again to change another administrator's address, send them a link, disable or erase them, or to invite an administrator | Done ([ADR-0011](adr/0011-administrator-takeover-safeguards.md), [ADR-0012](adr/0012-password-to-invite-an-administrator.md)) |
-| Accounts | Forgot password; changing one's own password and email | Done ([ADR-0014](adr/0014-self-service-account-pages.md)) |
+| Accounts | Forgot password; changing one's own password and email | Done ([ADR-0014](adr/0014-self-service-account-pages.md)). Not for an unproven address that a directory gave ([ADR-0033](adr/0033-links-to-an-address-that-a-directory-set.md)) |
 | Accounts | Account page: sessions with "sign out everywhere" | Done |
 | Accounts | Account page: profile, password, MFA | Steps 3–5 (password and email address done, [ADR-0014](adr/0014-self-service-account-pages.md); authenticator apps done, [ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md); passkeys done, [ADR-0026](adr/0026-passkeys.md)) |
 | Accounts | Resending the confirmation email, for an expired link | Done: the sign-in page sends a new link once the password is right ([ADR-0014](adr/0014-self-service-account-pages.md)) |
@@ -177,7 +181,9 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Federation | Upstream OpenID Connect per tenant (Entra ID, Google, any OIDC), chosen by email domain. Users linked by their address within those domains, administrators only by themselves; creating users, making it the only way in, and trusting its second factor are off by default | Built ([ADR-0030](adr/0030-upstream-openid-connect-per-tenant.md)); to be tried with a real Entra directory and a real Google Workspace |
 | Federation | SAML 2.0 to customers' identity providers | Step 8 |
 | Federation | LDAP and Active Directory | Step 9 |
-| Provisioning | SCIM 2.0 server, per tenant | Step 7 |
+| Provisioning | SCIM 2.0 server for users, per tenant: a directory creates, changes, disables and erases them, administrators apart. It enables only those it disabled. An address it gives gets no link that its user asks for, until it's proven | Built ([ADR-0032](adr/0032-provisioning-users-with-scim.md), amended by [ADR-0033](adr/0033-links-to-an-address-that-a-directory-set.md)); to be tried with a real Entra directory |
+| Provisioning | Groups from a directory, as identity data (M7) | Later, with an ADR first |
+| Provisioning | A long-lived token for directories without client credentials, such as Okta | Later |
 | Security | Audit events for sign-ins, failures, account and admin changes, read in the console and the admin API, and kept a year by default | Done ([ADR-0006](adr/0006-audit-events.md)) |
 | Security | Rate limits per IP address, typed email address and service client: sign-in, forgot password, registration, client credentials and the admin API. One answer for every refused sign-in | Done ([ADR-0023](adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)). Users' token requests, introspection and revocation have none, on purpose |
 | Security | Rules for new passwords: a length per tenant, no common password, none of the user's own words. At most 100 wrong passwords in a row, then only a new one works | Done ([ADR-0024](adr/0024-password-policy.md)) |
@@ -199,7 +205,7 @@ doesn't change or erase them, never grants an admin scope, and leaves a client t
 - **What it's for:** products' backends and automation. People use the console, which calls the same Core services.
 - **Who calls it:** a service client of the tenant, with client credentials. The tenant is the caller's: a token never acts on another tenant.
   Service clients of the system tenant also reach `/tenants`.
-- **Scopes:** `admin.users.read`, `admin.users.manage`, `admin.audit.read`, `admin.clients.manage`, `admin.tenant.manage`, `admin.connections.manage`; `admin.tenants.manage` in the system tenant only.
+- **Scopes:** `admin.users.read`, `admin.users.manage`, `admin.audit.read`, `admin.clients.manage`, `admin.tenant.manage`, `admin.connections.manage`; `admin.tenants.manage` in the system tenant only. `admin.scim.manage` opens the tenant's SCIM endpoint (`/scim/v2`, [ADR-0032](adr/0032-provisioning-users-with-scim.md)) and nothing here.
 - **Shape:** JSON under `/api/admin/v1`. Errors are RFC 9457 problem details with stable codes (`user.email_taken`). Lists use keyset paging.
 
 | Method and path | Does | Scope |
@@ -239,7 +245,7 @@ Themes were added at the end on 2026-12-27.
 | 4 | **Localization and branding:** resources for pages and emails in fr, ht, en; tenant languages; per-tenant branding; tenants' own email templates (an ADR first: the template engine must be sandboxed, since tenants write the text). Built ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)): no template engine, plain text with placeholders that AuthServer renders; a user's names only in an administrator's password link, to a confirmed address ([ADR-0017](adr/0017-names-only-to-proven-addresses.md), [ADR-0018](adr/0018-names-only-in-administrators-password-links.md)) | An invitation in Creole, in the tenant's look. Passes (`EmailLanguageTests`); the French and Creole texts await a native speaker's review before a release |
 | 5 | **MFA and hardening:** TOTP, recovery codes, passkeys, MFA policy, password policy, rate limiting. Built: authenticator apps (TOTP), recovery codes and a tenant's requirement are built ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)); rate limits and one answer for every refused sign-in are built ([ADR-0023](adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)); the password policy is built ([ADR-0024](adr/0024-password-policy.md), amended by [ADR-0025](adr/0025-short-common-words-and-the-password-check.md)); passkeys are built ([ADR-0026](adr/0026-passkeys.md), amended by [ADR-0027](adr/0027-keeping-a-required-second-factor.md)); the retention of audit events is built ([ADR-0006](adr/0006-audit-events.md)); a requirement for one user is built ([ADR-0028](adr/0028-requiring-a-second-factor-for-one-user.md)); each tenant's session and token lifetimes are built ([ADR-0029](adr/0029-session-and-token-lifetimes-per-tenant.md)) | A tenant that requires MFA can't be entered without it. Passes for authenticator apps (`MfaRequirementTests`) and passkeys (`PasskeySecondStepTests`) |
 | 6 | **Upstream OpenID Connect** per tenant: Entra ID, Google, generic; routing by email domain; linking rules. Built ([ADR-0030](adr/0030-upstream-openid-connect-per-tenant.md), amended by [ADR-0031](adr/0031-an-address-whose-provider-is-required.md)), with its console pages, its admin API and the account page | A tenant's users sign in with their Entra ID accounts. Passes with a provider made for the tests (`ProviderSignInTests`); left: by hand, with a real Entra directory and a real Google Workspace |
-| 7 | **SCIM 2.0** (before SAML: enterprise buyers ask for SSO with SCIM) | Entra ID provisions and deprovisions users |
+| 7 | **SCIM 2.0** (before SAML: enterprise buyers ask for SSO with SCIM). Built for users ([ADR-0032](adr/0032-provisioning-users-with-scim.md), amended by [ADR-0033](adr/0033-links-to-an-address-that-a-directory-set.md)): `/t/<tenant>/scim/v2`, called by a service client with a scope of its own, and its console pages. Groups and Okta's long-lived token are follow-ups | Entra ID provisions and deprovisions users. Passes with Entra's documented requests (`ScimUsersTests`, `ScimContractTests`); left: by hand, with a real Entra directory |
 | 8 | **SAML 2.0** to customers' identity providers | Sign-in through a SAML identity provider |
 | 9 | **LDAP / Active Directory** | Sign-in with a directory account |
 | 10 | **Themes** (an ADR first). *Proposed:* named looks that operators define (colors, font, corners, background, light and dark), one picked for each tenant, whose own logo and accent color still apply. Tenants write no CSS or HTML: on a sign-in page it could hide a warning or imitate other content | Two tenants of one server show two products' looks, on their pages and in their emails |
@@ -433,6 +439,17 @@ Still open:
   separators inside a common word hide it too (`Dragón123456789!`, `d.r.a.g.o.n.12345`).
 - Found while building ADR-0024 (2026-12-26) and fixed, with a test: when the console refused a logo, the settings form came back with
   two-step sign-in shown as optional, whatever was stored, and saving it would have ended the tenant's requirement (in ADR-0021's code).
+- Found in ADR-0032's security review (2026-12-28) and fixed, each with a test. A leaked directory secret took accounts over with "forgot
+  password" (ADR-0033, `DirectoryAddressTests`); one directory could erase a user whom another had just taken over; SCIM bodies had no size
+  limit of their own. Left as they were: the admin API's bodies have none either, only the web server's; a client deleted between its
+  token's check and the save probably gives a 500, and the next request gets 401.
+- Found in ADR-0033's security review (2026-12-28), for an ADR of its own: with two connections in a tenant, someone who holds the directory's secret and has an
+  account at one provider can take over a user who is linked to the other, `required` or not: the user's address is moved into the first
+  one's domains, and signing in there links them and removes the other link. ADR-0033 accepts the insider at a provider, but says that whoever runs
+  the provider can sign in as these users anyway, which isn't so for the other provider's. Refusing to link by address a user whom a directory manages,
+  whose address is unproven and who is linked elsewhere would close it. The cost: someone who really moves from one provider to the
+  other waits for an administrator to remove the old link. Also, the sign-in page tells such a user that their organization changed their
+  address, which isn't so for someone who never confirmed the one they registered with.
 - Found in ADR-0024's security review (2026-12-26) and fixed, each with a test. Normalizing a password to NFC takes the square of the
   number of marks on one letter: one sign-in, from anyone, could keep a processor busy for hours. More than 30 marks in a row is now
   text that has no NFC: refused in a new password, checked as typed at sign-in. So a very long password costs no more to check, as the

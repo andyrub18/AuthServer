@@ -111,6 +111,9 @@
   <data name="Login_ConfirmLinkNotSent" xml:space="preserve">
     <value>Konfime adrès imèl ou anvan ou konekte. Nou pa t ka voye yon nouvo lyen: eseye ankò nan kèk minit.</value>
   </data>
+  <data name="Login_ConfirmAskAdministrator" xml:space="preserve">
+    <value>Òganizasyon ou chanje adrès imèl ou, epi li poko konfime. Mande administratè ou voye yon lyen ba ou.</value>
+  </data>
   <data name="Register_Title" xml:space="preserve">
     <value>Kreye yon kont</value>
   </data>

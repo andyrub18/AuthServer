@@ -43,7 +43,8 @@ internal sealed class InProcessServer : WebApplicationFactory<Program>
         TenantSlug = tenant.Slug;
 
         Client = await CreateServiceClientAsync(
-            tenant, AdminScopes.UsersManage, AdminScopes.AuditRead, AdminScopes.ClientsManage, AdminScopes.TenantManage, AdminScopes.ConnectionsManage);
+            tenant, AdminScopes.UsersManage, AdminScopes.AuditRead, AdminScopes.ClientsManage, AdminScopes.TenantManage, AdminScopes.ConnectionsManage,
+            AdminScopes.ScimManage);
         Operator = await CreateServiceClientAsync(system, AdminScopes.TenantsManage);
     }
 

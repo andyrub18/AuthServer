@@ -96,6 +96,7 @@ internal sealed class UpstreamCallbackEndpoint(
             {
                 ConfirmationLinkOutcome.Sent => SignInProblem.ConfirmationSent,
                 ConfirmationLinkOutcome.SentBefore => SignInProblem.ConfirmationInEmail,
+                ConfirmationLinkOutcome.AdministratorSends => SignInProblem.AskAdministrator,
                 _ => SignInProblem.ConfirmationNotSent,
             }, journey.ReturnUrl);
         }

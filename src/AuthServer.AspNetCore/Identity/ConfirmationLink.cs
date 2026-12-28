@@ -14,6 +14,9 @@ internal enum ConfirmationLinkOutcome
     /// <summary>The last one is too recent: it's in their email.</summary>
     SentBefore,
 
+    /// <summary>Their directory gave the address, and nobody has proven it (ADR-0033): only an administrator or a back end sends a link there.</summary>
+    AdministratorSends,
+
     NotSent,
 }
 
@@ -29,7 +32,9 @@ internal static class ConfirmationLink
         HttpRequest request, CancellationToken cancellationToken)
     {
         if (!await actionTokens.MayRequestAsync(user, ActionPurpose.EmailVerification, cancellationToken))
-            return ConfirmationLinkOutcome.SentBefore;
+            return await actionTokens.WaitsForAdministratorAsync(user, cancellationToken)
+                ? ConfirmationLinkOutcome.AdministratorSends
+                : ConfirmationLinkOutcome.SentBefore;
 
         // The link is the user's own doing (ADR-0006).
         audit.Identify(AuditActor.User(user.Id));

@@ -36,10 +36,17 @@ public static class AdminScopes
     /// </summary>
     public const string ConnectionsManage = "admin.connections.manage";
 
+    /// <summary>
+    /// Create, read, change and erase the tenant's users through SCIM 2.0 (ADR-0032): what a customer's directory holds. It opens nothing
+    /// of the admin API. Its holder's token requests get it without asking, since a directory can't always name a scope.
+    /// </summary>
+    public const string ScimManage = "admin.scim.manage";
+
     /// <summary>The audience of access tokens for the admin API.</summary>
     public const string Audience = "authserver-admin";
 
-    public static IReadOnlyList<string> All { get; } = [UsersRead, UsersManage, AuditRead, ClientsManage, TenantsManage, TenantManage, ConnectionsManage];
+    public static IReadOnlyList<string> All { get; } =
+        [UsersRead, UsersManage, AuditRead, ClientsManage, TenantsManage, TenantManage, ConnectionsManage, ScimManage];
 
     /// <summary>Whether <paramref name="scope"/> is in the admin API's reserved namespace, whether it exists or not.</summary>
     public static bool IsReserved(string scope) => scope.StartsWith(Prefix, StringComparison.Ordinal);

@@ -65,6 +65,11 @@ public static class AuditActions
 
     /// <summary>An administrator or a client created the user. <c>data</c>: <c>mfa_required</c>, <c>true</c>, when it was asked of them (ADR-0028).</summary>
     public const string UserCreated = "user.created";
+
+    /// <summary>
+    /// Also recorded when an administrator or a back end disables a user whom the tenant's directory had disabled: from then on, the
+    /// directory can't enable them (ADR-0032).
+    /// </summary>
     public const string UserDisabled = "user.disabled";
     public const string UserEnabled = "user.enabled";
     public const string UserLinkIssued = "user.link_issued";
@@ -73,7 +78,8 @@ public static class AuditActions
 
     /// <summary>
     /// <c>data</c>: <c>fields</c>, the members that changed; <c>mfa_required</c> (<c>true</c>, <c>false</c>), what it now is when it's one
-    /// of them (ADR-0028); and with a new address, <c>notice</c>.
+    /// of them (ADR-0028); and with a new address, <c>notice</c>. What a directory calls the user has an event of its own (ADR-0032),
+    /// whose <c>fields</c> are among <c>user_name</c>, <c>external_id</c> and <c>directory</c> (it now manages them), never a value.
     /// </summary>
     public const string UserUpdated = "user.updated";
     public const string UserDeleted = "user.deleted";

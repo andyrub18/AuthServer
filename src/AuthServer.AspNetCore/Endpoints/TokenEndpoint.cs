@@ -42,7 +42,7 @@ internal static class TokenEndpoint
         var lifetimes = Lifetimes.InEffect(tenantContext.Current, serverLifetimes.Value);
 
         if (request.IsClientCredentialsGrantType())
-            return await ClientCredentialsAsync(context, request, scopeManager, lifetimes);
+            return await ClientCredentialsAsync(context, request, applicationManager, scopeManager, lifetimes);
 
         if (!request.IsAuthorizationCodeGrantType() && !request.IsRefreshTokenGrantType())
             throw new InvalidOperationException("The specified grant type is not supported.");
@@ -89,7 +89,11 @@ internal static class TokenEndpoint
     // OpenIddict has authenticated the client with its secret and checked that it may use this grant and these scopes. No user is
     // involved: the token's subject is the client (RFC 9068), and it carries no profile.
     private static async Task<IResult> ClientCredentialsAsync(
-        HttpContext context, OpenIddictRequest request, IOpenIddictScopeManager scopeManager, Lifetimes lifetimes)
+        HttpContext context,
+        OpenIddictRequest request,
+        IOpenIddictApplicationManager applicationManager,
+        IOpenIddictScopeManager scopeManager,
+        Lifetimes lifetimes)
     {
         // ADR-0023: one budget with its admin API requests. Users' own token requests have no limit.
         if (!await context.RequestServices.GetRequiredService<RequestLimits>().MayServeClientAsync(request.ClientId!))
@@ -107,6 +111,13 @@ internal static class TokenEndpoint
         var scopes = request.GetScopes();
         if (scopes.Contains(Scopes.OpenId))
             return OpenIddictResults.Forbid(Errors.InvalidScope, "A service client asks for API scopes only.");
+
+        // ADR-0032: a directory may have no field for a scope. RFC 6749 (3.3) allows a default: this one alone, for a client that holds it. OpenIddict
+        // tells the client which scope it got, and never gives it the others it holds.
+        if (scopes.IsEmpty && await applicationManager.FindByClientIdAsync(request.ClientId!, context.RequestAborted) is { } application
+            && await applicationManager.HasPermissionAsync(
+                application, Permissions.Prefixes.Scope + AdminScopes.ScimManage, context.RequestAborted))
+            scopes = [AdminScopes.ScimManage];
 
         var identity = new ClaimsIdentity(TokenValidationParameters.DefaultAuthenticationType, Claims.Name, Claims.Role);
         identity.SetClaim(Claims.Subject, request.ClientId);

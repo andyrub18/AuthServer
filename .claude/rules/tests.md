@@ -98,6 +98,10 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
   provider. `AssertNotSignedInAsync(connection, response, problem)` checks a refusal: the page's fixed code, and no session. A change
   that lands while an answer waits: `ProviderAnswersMeetingChangesTests`. Make connections in a tenant of the test's own: in `factory.Tenant`, every other test's sign-in page would change. The contract suite makes them turned
   off, for the same reason.
+- SCIM (ADR-0032): `factory.CreateDirectoryAsync(tenant)` gives a directory, a service client with its token, in a new tenant unless given
+  one. `directory.CreateUserAsync`, `PatchAsync`, `SetActiveAsync` and `SendAsync` call as a directory does; `Scim.ReadAsync` and
+  `Scim.RefusedAsync` check SCIM's content type and errors, and `factory.LinkOfAsync` reads the stored link. Entra's and Okta's requests are
+  copied from their documentation: keep them as written. Links to an address that a directory set: `DirectoryAddressTests` (ADR-0033).
 - Passwords (ADR-0024): `TestData.Password` meets the default rules; a password a test sets is a phrase of 15 characters or more, never
   one word with digits around it (ADR-0025), nor `Ada`, `Lovelace`, the address or the tenant's name alone. The rules themselves are
   unit tests (`PasswordRulesTests`). A test about the 100 wrong passwords in a row starts from a count near it, set in the database

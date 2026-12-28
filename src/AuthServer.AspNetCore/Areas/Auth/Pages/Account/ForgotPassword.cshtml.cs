@@ -59,7 +59,7 @@ public sealed class ForgotPasswordModel(
         audit.Identify(AuditActor.Anonymous);
 
         // No email for an address without an account, an erased or disabled user, one whose identity provider is the only way in
-        // (ADR-0030), or a link asked for less than the interval ago.
+        // (ADR-0030), one whose address a directory gave and nobody has proven (ADR-0033), or a link asked for less than the interval ago.
         if (await userManager.FindByEmailAsync(Input.Email) is { DisabledAt: null } user
             && !await connections.IsOnlyWayInAsync(user, cancellationToken))
         {

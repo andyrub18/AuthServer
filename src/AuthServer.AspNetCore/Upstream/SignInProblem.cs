@@ -24,6 +24,9 @@ internal static class SignInProblem
     public const string ConfirmationInEmail = "confirmation_in_email";
     public const string ConfirmationNotSent = "confirmation_not_sent";
 
+    /// <summary>Nor will they get a link: their directory changed the address, so an administrator sends it (ADR-0033).</summary>
+    public const string AskAdministrator = "ask_administrator";
+
     /// <summary>The code's text in the page's language; null for anything else, which shows nothing.</summary>
     public static string? Describe(string? code) => code switch
     {
@@ -35,6 +38,7 @@ internal static class SignInProblem
         ConfirmationSent => Resources.PageTexts.Login_ConfirmNewLinkSent,
         ConfirmationInEmail => Resources.PageTexts.Login_ConfirmLinkInEmail,
         ConfirmationNotSent => Resources.PageTexts.Login_ConfirmLinkNotSent,
+        AskAdministrator => Resources.PageTexts.Login_ConfirmAskAdministrator,
         _ => null,
     };
 }

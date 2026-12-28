@@ -41,6 +41,7 @@ internal sealed class UserErasureStore(AuthServerDbContext db) : IUserErasureSto
         await db.UserTokens.Where(token => token.UserId == userId).ExecuteDeleteAsync(cancellationToken);
         await db.Passkeys.Where(passkey => passkey.UserId == userId).ExecuteDeleteAsync(cancellationToken);
         await db.ExternalLogins.Where(login => login.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await db.DirectoryLinks.Where(link => link.UserId == userId).ExecuteDeleteAsync(cancellationToken);
         await db.ActionTokens.Where(token => token.UserId == userId).ExecuteDeleteAsync(cancellationToken);
 
         // EndAllAsync deleted them; a password sign-in that landed since may have opened one.

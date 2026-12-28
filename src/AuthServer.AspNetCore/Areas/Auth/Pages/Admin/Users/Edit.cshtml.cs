@@ -2,7 +2,9 @@ using System.ComponentModel.DataAnnotations;
 using AuthServer.AspNetCore.Identity;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Audit;
+using AuthServer.Core.Clients;
 using AuthServer.Core.Connections;
+using AuthServer.Core.Directories;
 using AuthServer.Core.Email;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Tenancy;
@@ -28,6 +30,8 @@ public sealed class EditModel(
     AuthenticatorService authenticators,
     PasskeyService passkeys,
     ExternalLoginService externalLogins,
+    DirectoryService directory,
+    ClientService clients,
     AuditService audit,
     SessionService sessions,
     ActionTokenService actionTokens,
@@ -83,6 +87,15 @@ public sealed class EditModel(
 
     /// <summary>The user's links to identity providers (ADR-0030).</summary>
     public IReadOnlyList<ExternalLoginSummary> ExternalLogins { get; private set; } = [];
+
+    /// <summary>A directory created or changed the user with SCIM (ADR-0032).</summary>
+    public bool Provisioned { get; private set; }
+
+    /// <summary>The client that manages the user for their directory: its client id. Null without one, or once it's deleted.</summary>
+    public string? Directory { get; private set; }
+
+    /// <summary>The user is disabled, and their directory did it: it may enable them again.</summary>
+    public bool DisabledByDirectory { get; private set; }
 
     public Guid Id { get; private set; }
 
@@ -308,6 +321,13 @@ public sealed class EditModel(
         Passkeys = await passkeys.CountAsync(user, cancellationToken);
         ExternalLogins = await externalLogins.ListAsync(user, cancellationToken);
         Links = LinksFor(user);
+        if ((await directory.FindAsync(user, cancellationToken)).Link is { } link)
+        {
+            Provisioned = true;
+            Directory = link.ClientId is { } clientId ? (await clients.FindAsync(clientId.ToString(), cancellationToken))?.ClientId : null;
+            DisabledByDirectory = user.DisabledAt is not null && link.DisabledByDirectory;
+        }
+
         return user;
     }
 
