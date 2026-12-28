@@ -113,7 +113,8 @@ AuthServer can share a process, a DI container and a database with an app that h
 - **Rate limits** ([ADR-0023](../../docs/adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)): `RateLimits` holds the counters
   (one singleton, in memory), and `RequestLimits` applies them to a request: it sets 429 and `Retry-After`, and records `request.limited`
   once per limit, key, tenant and window. Never ASP.NET Core's rate limiting middleware or `RateLimiterOptions`, which are the host app's.
-  A new way to sign in goes through `EnterSignInAsync`, counts its failures with `turn.CountFailure()` before the turn is disposed, and
+  A new way to sign in goes through `EnterSignInAsync` (a provider's answer through `EnterProviderAnswerAsync`, which takes no place: nothing
+  slow is computed here, and the provider may take its time), counts its failures with `turn.CountFailure()` before the turn is disposed, and
   answers a refused turn without checking anything; a password asked again goes through `EnterCheckAsync`. A new anonymous form that
   can send an email asks `MayAskForEmailAsync` before it looks the address up. Wait for a turn before opening a transaction, never inside
   `RunLockedAsync`, and never twice in one request: with every place held, it waits on itself. (Identity's `PasswordSignInAsync` with an
@@ -223,6 +224,26 @@ AuthServer can share a process, a DI container and a database with an app that h
   (ADR-0021), a last passkey without an app neither ([ADR-0027](../../docs/adr/0027-keeping-a-required-second-factor.md),
   `PasskeyService.IsOnlySecondFactorAsync`). Only an administrator's reset does.
   Passkeys live in `user_passkeys` through `IPasskeyStore`; events and URLs carry the row's id, never the credential id or the name.
+- **Tenants' own providers** ([ADR-0030](../../docs/adr/0030-upstream-openid-connect-per-tenant.md)): `UpstreamProvider` alone speaks
+  OpenID Connect with a provider, through ASP.NET Core's `OpenIdConnectHandler`, made for one request with that connection's options.
+  Never `AddOpenIdConnect`, a scheme or registered `OpenIdConnectOptions`: they're the host app's. The handler gets no logger, since it
+  writes the provider's own text: log the connection's id and an exception's type, and record a known OAuth error code only. Every call to a
+  provider goes through `UpstreamBackchannel` (`https` only, no redirects, no proxy, no private address, checked as it connects): a
+  tenant's administrator chooses those addresses. Never call one with another `HttpClient`.
+  What a provider's claims are worth is `UpstreamClaims.Read`'s to say, and who they sign in `ExternalLoginService.ResolveAsync`'s: by the
+  link, else by an address in the connection's domains that its kind vouches for. An administrator is never linked by address, only by
+  themselves (`LinkOwnAsync`, in the session that the state names, where they typed their password, with that session's stamp). An address nobody
+  had confirmed takes the account's password, passkeys, app, other links and sessions with it (ADR-0019). Every change of a link runs in
+  `IUserLockStore.RunLockedAsync` and keeps `User.HasExternalLogin`, which `User.Status` reads: never set it elsewhere.
+  Whether a provider is a user's only way in is `ConnectionService.IsOnlyWayInAsync`'s to say. A new way to sign in without the provider,
+  or to get a password, asks it, and refuses with the answer it always gives. Another connection's provider is such a way too, whatever
+  link the user has there (`FindOnlyWayInAsync` names the one that counts). Such a user can't change their own address
+  ([ADR-0031](../../docs/adr/0031-an-address-whose-provider-is-required.md)): `ActionTokenService` refuses to issue the link (`EmailManaged`) and to use one
+  sent before the rule. The sign-in page's first step depends on the typed
+  address's domain alone, never on an account. Never put the address in a provider's URL (`login_hint`). A connection's secret goes in and
+  never comes out: no page, answer, event, log or `ToString`.
+- **A lockout protects the password alone.** `IsAllowedAsync(user, signIn)`, at the authorization and token endpoints, looks at it only for
+  a sign-in that a password opened (`AuthenticationMethods.IncludePassword`): a passkey's or a provider's goes on (ADR-0026, ADR-0030).
 - A disabled user (`DisabledAt`) is refused in `AuthServerSignInManager.CanSignInAsync`, so every sign-in and refresh path refuses them.
   Disabling goes through `UserAdminService.DisableAsync`.
 - **Console pages** (`Admin/`) call the same Core services as the admin API, without its limits on administrators and admin
@@ -234,13 +255,14 @@ AuthServer can share a process, a DI container and a database with an app that h
   link, disabling or erasing them, removing their authenticator app and passkeys (ADR-0021, ADR-0026), or changing whether a second
   factor is required of them (ADR-0028), asks for one's own password, each time, and a code when one has an authenticator, through `AdministratorPassword.RefusalAsync`
   (Identity's `CheckPasswordSignInAsync` with lockout counted; a refusal records `user.reauthentication_failed`). So does
-  inviting an administrator ([ADR-0012](../../docs/adr/0012-password-to-invite-an-administrator.md)). A new console action that
+  inviting an administrator ([ADR-0012](../../docs/adr/0012-password-to-invite-an-administrator.md)), and creating, changing or deleting a
+  connection to a sign-in provider (ADR-0030, `ConnectionPageModel.PasswordRefusalAsync`). A new console action that
   can make an administrator, or take over or lock out another one, asks too. The password binds from the form only
   (`[BindProperty, FromForm]`), as every form's secrets do: never as a page handler's parameters, which Razor Pages logs at Trace
   (`TraceLoggingTests`). Never keep, log or send back the password.
 - `UserAdminService.UpdateAsync` and an email change link (`ActionTokenService`) tell a verified old address when the address
   changes (`AccountNotice.SendAsync`: no new address, no link), and `PasskeyService` a confirmed address when a passkey is added,
-  best effort: a send failure is logged by user id and type only, since mail servers quote addresses in their errors. Once the
+  and `ExternalLoginService` when they're linked to a provider, best effort: a send failure is logged by user id and type only, since mail servers quote addresses in their errors. Once the
   change is saved, ending the sessions, the notice and the event take no cancellation token: a caller that hangs up must not skip them.
 
 ## Languages, texts and branding
@@ -295,7 +317,7 @@ AuthServer can share a process, a DI container and a database with an app that h
   client-credentials tokens. Authentication is the `AuthServer.AdminApi` scheme: the bearer header only, validated by OpenIddict's
   `ValidateTokenContext` with the tenant's server options. Never OpenIddict's validation package: it holds one set of keys.
 - Each endpoint requires the policy of its scope (`AdminUsersReadPolicy`, `AdminUsersManagePolicy`, `AdminAuditReadPolicy`,
-  `AdminClientsManagePolicy`, `AdminTenantManagePolicy`, `AdminTenantsManagePolicy`). A change needs manage. A new scope goes into `AdminScopes`, is registered
+  `AdminClientsManagePolicy`, `AdminTenantManagePolicy`, `AdminConnectionsManagePolicy`, `AdminTenantsManagePolicy`). A change needs manage. A new scope goes into `AdminScopes`, is registered
   with OpenIddict, and gets its policy. `admin.tenants.manage` lives in the operators' tenant only: `ClientService` grants it nowhere
   else, and its policy checks the tenant too ([ADR-0007](../../docs/adr/0007-admin-api-users-clients-scopes-tenants.md)).
   `admin.tenant.manage` (no "s") is any tenant's own languages, branding and email templates (ADR-0016), reserved like the others.

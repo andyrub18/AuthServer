@@ -1,0 +1,59 @@
+@page
+@using AuthServer.Core.Connections
+@model CreateModel
+@{
+    ViewData["Title"] = "New sign-in provider";
+}
+
+<section class="card">
+    <h1>New sign-in provider</h1>
+    <p class="notice">Trusting a provider means that it can sign in as any of this tenant's users whose address is in the domains you list,
+        administrators apart.</p>
+    <p class="muted">First register an application at the provider: a web application, with the authorization code flow and a client
+        secret. The page after this one shows the redirect URI to give it.</p>
+
+    <form method="post" class="stacked">
+        <div asp-validation-summary="ModelOnly" class="errors"></div>
+
+        <label asp-for="Input.Kind">Provider</label>
+        <select asp-for="Input.Kind">
+            @foreach (var kind in Enum.GetValues<ConnectionKind>())
+            {
+                <option value="@kind">@ConnectionKinds.Describe(kind)</option>
+            }
+        </select>
+        <span class="hint">It can't be changed later, nor can its directory or issuer.</span>
+        <span asp-validation-for="Input.Kind" class="field-error"></span>
+
+        <label asp-for="Input.DirectoryId">Directory (tenant) id</label>
+        <input asp-for="Input.DirectoryId" autocomplete="off" />
+        <span class="hint">For Microsoft Entra ID alone: the GUID that its admin center shows.</span>
+
+        <label asp-for="Input.Issuer">Issuer</label>
+        <input asp-for="Input.Issuer" autocomplete="off" />
+        <span class="hint">For another OpenID Connect provider alone: its <code>https</code> address, exactly as the <code>issuer</code> of its
+            discovery document writes it.</span>
+
+        <label asp-for="Input.Name">Name</label>
+        <input asp-for="Input.Name" autocomplete="off" />
+        <span class="hint">On the sign-in page's button: "Continue with …".</span>
+        <span asp-validation-for="Input.Name" class="field-error"></span>
+
+        <label asp-for="Input.ClientId">Client id</label>
+        <input asp-for="Input.ClientId" autocomplete="off" />
+        <span asp-validation-for="Input.ClientId" class="field-error"></span>
+
+        <label for="client-secret">Client secret</label>
+        <input id="client-secret" name="ClientSecret" type="password" autocomplete="new-password" />
+        <span class="hint">Its value, not its id. It is stored encrypted and never shown again.</span>
+
+        <partial name="_Rules" for="Input" />
+
+        <partial name="_YourPassword" model="Model" />
+
+        <div class="actions">
+            <button type="submit">Create</button>
+            <a asp-page="./Index">Cancel</a>
+        </div>
+    </form>
+</section>

@@ -116,4 +116,12 @@ Le lien est valable pendant {{expires}}. Si ce n'était pas vous, ignorez cet e-
 
 Si vous ne l'avez pas ajoutée, connectez-vous, retirez-la dans « Clés d'accès » sur la page de votre compte, puis changez votre mot de passe. Si vous ne pouvez pas vous connecter, contactez la personne qui gère votre compte chez {{tenant}}.</value>
   </data>
+  <data name="external_login_added_subject" xml:space="preserve">
+    <value>Il est maintenant possible de se connecter à votre compte avec un autre fournisseur</value>
+  </data>
+  <data name="external_login_added_body" xml:space="preserve">
+    <value>Votre compte chez {{tenant}} a été lié à un compte chez un fournisseur de connexion que {{tenant}} utilise, le {{changed_at}}. La personne qui a cet autre compte peut se connecter au vôtre sans son mot de passe.
+
+Si ce n'était pas vous, contactez la personne qui gère votre compte chez {{tenant}}.</value>
+  </data>
 </root>

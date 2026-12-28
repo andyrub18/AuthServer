@@ -90,6 +90,14 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
 - Lifetimes (ADR-0029): `ConfigureTenantAsync(tenant, new TenantSettingsChange(Lifetimes: own => own with { … }))`, on a tenant of the
   test's own. A session is aged by moving its row's `created_at` and `last_seen_at` back (`TenantLifetimesTests.AgeAsync`). A token holds
   its own dates, and a cookie too: those need a second server with a `MovedClock`. OpenIddict rounds `expires_in` down, so check a range.
+- Tenants' own providers (ADR-0030): `factory.ConnectAsync(tenant, kind, change)` makes a connection with a domain of its own to a
+  `FakeProvider`, which signs what a test tells it to; the shared server reaches it without a network (`factory.Providers`), and any other
+  issuer under the test host leads back to the server, so another tenant can be the provider. `connection.Person(email, subject)` is a good
+  answer for its kind: spoil one member or claim (`with { Audience = … }`) to check its refusal, as with `SoftPasskey`.
+  `browser.SignInWithProviderAsync` goes the whole way, `UseProviderAsync` gives the server's answer, and `GoToProviderAsync` stops at the
+  provider. `AssertNotSignedInAsync(connection, response, problem)` checks a refusal: the page's fixed code, and no session. A change
+  that lands while an answer waits: `ProviderAnswersMeetingChangesTests`. Make connections in a tenant of the test's own: in `factory.Tenant`, every other test's sign-in page would change. The contract suite makes them turned
+  off, for the same reason.
 - Passwords (ADR-0024): `TestData.Password` meets the default rules; a password a test sets is a phrase of 15 characters or more, never
   one word with digits around it (ADR-0025), nor `Ada`, `Lovelace`, the address or the tenant's name alone. The rules themselves are
   unit tests (`PasswordRulesTests`). A test about the 100 wrong passwords in a row starts from a count near it, set in the database

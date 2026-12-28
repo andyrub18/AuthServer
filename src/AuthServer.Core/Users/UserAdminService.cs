@@ -95,6 +95,13 @@ public sealed partial class UserAdminService(
         return CreateAsync(input, password, emailConfirmed, cancellationToken);
     }
 
+    /// <summary>
+    /// Creates a user whom an identity provider signed in for the first time (ADR-0030), with no password, and with their address
+    /// confirmed: the caller checked that the provider vouches for it, and links them to it next.
+    /// </summary>
+    internal Task<AdminResult<User>> CreateFromProviderAsync(NewUser input) =>
+        CreateAsync(input, password: null, emailConfirmed: true, CancellationToken.None);
+
     /// <summary>What the password rules (ADR-0024) say of <paramref name="password"/> for this new user, as error codes.</summary>
     internal async Task<IReadOnlyList<string>> PasswordErrorsAsync(NewUser input, string password)
     {
@@ -189,8 +196,8 @@ public sealed partial class UserAdminService(
         users = search.Status switch
         {
             UserStatus.Disabled => users.Where(user => user.DisabledAt != null),
-            UserStatus.Invited => users.Where(user => user.DisabledAt == null && user.PasswordHash == null),
-            UserStatus.Active => users.Where(user => user.DisabledAt == null && user.PasswordHash != null),
+            UserStatus.Invited => users.Where(user => user.DisabledAt == null && user.PasswordHash == null && !user.HasExternalLogin),
+            UserStatus.Active => users.Where(user => user.DisabledAt == null && (user.PasswordHash != null || user.HasExternalLogin)),
             _ => users,
         };
 

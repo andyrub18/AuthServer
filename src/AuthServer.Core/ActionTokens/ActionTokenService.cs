@@ -1,4 +1,5 @@
 using AuthServer.Core.Audit;
+using AuthServer.Core.Connections;
 using AuthServer.Core.Email;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Users;
@@ -45,6 +46,7 @@ public sealed class ActionTokenService(
     IActionTokenStore tokens,
     UserManager<User> userManager,
     SessionService sessions,
+    ConnectionService connections,
     AuditService audit,
     IEmailSender emailSender,
     EmailComposer emailComposer,
@@ -70,6 +72,12 @@ public sealed class ActionTokenService(
     public static readonly AdminError SameEmail = new("email.same", "That's already your address.");
 
     public static readonly AdminError EmailInvalid = new("email.invalid", "The email address is not valid.");
+
+    /// <summary>
+    /// The user's identity provider is their only way in (ADR-0031): another address would take them out of the rule, so an administrator
+    /// changes it.
+    /// </summary>
+    public static readonly AdminError EmailManaged = new("email.managed", "The user's organization manages their address.");
 
     // The purposes an administrator or a client can send. An email change needs a pending address, which only the user gives.
     private static readonly ActionPurpose[] SentByAdministrators = [ActionPurpose.EmailVerification, ActionPurpose.Invitation, ActionPurpose.PasswordReset];
@@ -115,11 +123,15 @@ public sealed class ActionTokenService(
     /// <summary>
     /// Issues a link that makes <paramref name="newEmail"/> the user's address once it's opened, and returns its secret, for an
     /// email to that address (ADR-0014). Until then the user keeps their address. Whether another account has it isn't checked
-    /// here, which would tell the user so: <see cref="UseAsync"/> checks it.
+    /// here, which would tell the user so: <see cref="UseAsync"/> checks it. Refused with <see cref="EmailManaged"/> to a user whose
+    /// identity provider is their only way in (ADR-0031).
     /// </summary>
     public async Task<AdminResult<string>> IssueEmailChangeAsync(User user, string? newEmail, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(user);
+        if (await connections.IsOnlyWayInAsync(user, cancellationToken))
+            return AdminResult<string>.Failure(EmailManaged);
+
         newEmail = newEmail?.Trim() ?? string.Empty;
         var errors = UserAdminService.Validate(newEmail, null, null, null, null).Concat(UserAdminService.UserNameErrors(userManager, newEmail)).ToList();
         if (newEmail.Length > MaxEmailLength)
@@ -213,6 +225,10 @@ public sealed class ActionTokenService(
 
         // The stamp changed since the link was sent (password or email change, sign out everywhere): the link is void.
         if (!string.Equals(await userManager.GetSecurityStampAsync(user), token.SecurityStamp, StringComparison.Ordinal))
+            return null;
+
+        // Sent before the user's identity provider became their only way in (ADR-0031): it would take them out of the rule.
+        if (token.Actions.Contains(UserActions.ChangeEmail) && await connections.IsOnlyWayInAsync(user, cancellationToken))
             return null;
 
         return new PendingAction(token, user);

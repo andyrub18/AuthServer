@@ -43,11 +43,22 @@ public static class AuthServerDefaults
     /// <summary>The admin API's own tenant's languages, branding and email templates: <c>admin.tenant.manage</c> (ADR-0016).</summary>
     public const string AdminTenantManagePolicy = "AuthServer.AdminApi.TenantManage";
 
+    /// <summary>The admin API's connections to identity providers: <c>admin.connections.manage</c> (ADR-0030).</summary>
+    public const string AdminConnectionsManagePolicy = "AuthServer.AdminApi.ConnectionsManage";
+
     /// <summary>The Razor Pages area holding the server's pages, and the first segment of their URLs.</summary>
     public const string Area = "Auth";
 
+    /// <summary>
+    /// On a challenge of the session's scheme, and in the sign-in page's URL: the app asked for a fresh sign-in (<c>prompt=login</c> or
+    /// <c>max_age</c>).
+    /// </summary>
+    internal const string FreshSignIn = "fresh";
+
     internal const string HomePath = "/Auth";
     internal const string LoginPath = "/Auth/Account/Login";
+    internal const string LoginCodePath = "/Auth/Account/LoginCode";
+    internal const string ExternalLoginsPath = "/Auth/Account/ExternalLogins";
     internal const string LogoutPath = "/Auth/Account/Logout";
     internal const string AccessDeniedPath = "/Auth/Account/AccessDenied";
     internal const string ErrorPath = "/Auth/Error";

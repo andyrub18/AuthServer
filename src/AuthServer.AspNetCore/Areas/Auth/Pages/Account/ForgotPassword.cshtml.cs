@@ -4,6 +4,7 @@ using AuthServer.AspNetCore.Localization;
 using AuthServer.AspNetCore.RateLimiting;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Audit;
+using AuthServer.Core.Connections;
 using AuthServer.Core.Localization;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
@@ -25,7 +26,8 @@ public sealed class ForgotPasswordModel(
     ActionTokenService actionTokens,
     ITenantContext tenantContext,
     AuditService audit,
-    IOptions<ActionTokenSettings> settings) : PageModel
+    IOptions<ActionTokenSettings> settings,
+    ConnectionService connections) : PageModel
 {
     // The address comes from the posted form only, never from a URL.
     [BindProperty, FromForm]
@@ -56,8 +58,10 @@ public sealed class ForgotPasswordModel(
         // Nobody proved who they are, whoever the browser is signed in as (ADR-0006).
         audit.Identify(AuditActor.Anonymous);
 
-        // No email for an address without an account, an erased or disabled user, or a link asked for less than the interval ago.
-        if (await userManager.FindByEmailAsync(Input.Email) is { DisabledAt: null } user)
+        // No email for an address without an account, an erased or disabled user, one whose identity provider is the only way in
+        // (ADR-0030), or a link asked for less than the interval ago.
+        if (await userManager.FindByEmailAsync(Input.Email) is { DisabledAt: null } user
+            && !await connections.IsOnlyWayInAsync(user, cancellationToken))
         {
             var purpose = LinkFor(user);
             if (await actionTokens.MayRequestAsync(user, purpose, cancellationToken))

@@ -1,6 +1,6 @@
 # ADR-0028: Requiring a second factor for one user
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [ADR-0030](0030-upstream-openid-connect-per-tenant.md)
 - **Date:** 2026-12-27
 - **Deciders:** Project owner
 - **Related:** extends [ADR-0021](0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md) (a tenant's requirement) and

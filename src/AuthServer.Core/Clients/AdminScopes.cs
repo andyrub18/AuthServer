@@ -30,10 +30,16 @@ public static class AdminScopes
     /// <summary>Read and change the tenant's own languages, branding and email templates (ADR-0016).</summary>
     public const string TenantManage = "admin.tenant.manage";
 
+    /// <summary>
+    /// Read, create, change and delete the tenant's connections to its identity providers (ADR-0030). Whoever holds it can have a
+    /// provider of theirs sign in as any user of the tenant but its administrators.
+    /// </summary>
+    public const string ConnectionsManage = "admin.connections.manage";
+
     /// <summary>The audience of access tokens for the admin API.</summary>
     public const string Audience = "authserver-admin";
 
-    public static IReadOnlyList<string> All { get; } = [UsersRead, UsersManage, AuditRead, ClientsManage, TenantsManage, TenantManage];
+    public static IReadOnlyList<string> All { get; } = [UsersRead, UsersManage, AuditRead, ClientsManage, TenantsManage, TenantManage, ConnectionsManage];
 
     /// <summary>Whether <paramref name="scope"/> is in the admin API's reserved namespace, whether it exists or not.</summary>
     public static bool IsReserved(string scope) => scope.StartsWith(Prefix, StringComparison.Ordinal);

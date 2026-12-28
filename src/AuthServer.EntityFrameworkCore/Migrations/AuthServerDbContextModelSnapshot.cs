@@ -181,6 +181,165 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                     b.ToTable("audit_events", "auth");
                 });
 
+            modelBuilder.Entity("AuthServer.Core.Connections.Connection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ClientId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("client_id");
+
+                    b.Property<bool>("CreateUsers")
+                        .HasColumnType("boolean")
+                        .HasColumnName("create_users");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enabled");
+
+                    b.Property<string>("Issuer")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("issuer");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("ProtectedSecret")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("protected_secret");
+
+                    b.Property<bool>("Required")
+                        .HasColumnType("boolean")
+                        .HasColumnName("required");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<bool>("TrustsSecondFactor")
+                        .HasColumnType("boolean")
+                        .HasColumnName("trusts_second_factor");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_connections");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_connections_tenant_id");
+
+                    b.ToTable("connections", "auth");
+                });
+
+            modelBuilder.Entity("AuthServer.Core.Connections.ConnectionDomain", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("connection_id");
+
+                    b.Property<string>("Domain")
+                        .IsRequired()
+                        .HasMaxLength(253)
+                        .HasColumnType("character varying(253)")
+                        .HasColumnName("domain");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_connection_domains");
+
+                    b.HasIndex("ConnectionId")
+                        .HasDatabaseName("ix_connection_domains_connection_id");
+
+                    b.HasIndex("TenantId", "Domain")
+                        .IsUnique()
+                        .HasDatabaseName("ix_connection_domains_tenant_id_domain");
+
+                    b.ToTable("connection_domains", "auth");
+                });
+
+            modelBuilder.Entity("AuthServer.Core.Connections.ExternalLogin", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("connection_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_used_at");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("subject");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_external_logins");
+
+                    b.HasIndex("ConnectionId")
+                        .HasDatabaseName("ix_external_logins_connection_id");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_external_logins_user_id");
+
+                    b.HasIndex("TenantId", "ConnectionId", "Subject")
+                        .IsUnique()
+                        .HasDatabaseName("ix_external_logins_tenant_id_connection_id_subject");
+
+                    b.HasIndex("TenantId", "ConnectionId", "UserId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_external_logins_tenant_id_connection_id_user_id");
+
+                    b.ToTable("external_logins", "auth");
+                });
+
             modelBuilder.Entity("AuthServer.Core.Email.EmailTemplate", b =>
                 {
                     b.Property<Guid>("Id")
@@ -570,6 +729,10 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("first_name");
+
+                    b.Property<bool>("HasExternalLogin")
+                        .HasColumnType("boolean")
+                        .HasColumnName("has_external_login");
 
                     b.Property<bool>("IsAdministrator")
                         .HasColumnType("boolean")
@@ -1090,6 +1253,57 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                         .HasConstraintName("fk_audit_events_tenants_tenant_id");
                 });
 
+            modelBuilder.Entity("AuthServer.Core.Connections.Connection", b =>
+                {
+                    b.HasOne("AuthServer.Core.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_connections_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("AuthServer.Core.Connections.ConnectionDomain", b =>
+                {
+                    b.HasOne("AuthServer.Core.Connections.Connection", null)
+                        .WithMany("Domains")
+                        .HasForeignKey("ConnectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_connection_domains_connections_connection_id");
+
+                    b.HasOne("AuthServer.Core.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_connection_domains_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("AuthServer.Core.Connections.ExternalLogin", b =>
+                {
+                    b.HasOne("AuthServer.Core.Connections.Connection", null)
+                        .WithMany()
+                        .HasForeignKey("ConnectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_external_logins_connections_connection_id");
+
+                    b.HasOne("AuthServer.Core.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_external_logins_tenants_tenant_id");
+
+                    b.HasOne("AuthServer.Core.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_external_logins_users_user_id");
+                });
+
             modelBuilder.Entity("AuthServer.Core.Email.EmailTemplate", b =>
                 {
                     b.HasOne("AuthServer.Core.Tenancy.Tenant", null)
@@ -1274,6 +1488,11 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                     b.Navigation("Application");
 
                     b.Navigation("Authorization");
+                });
+
+            modelBuilder.Entity("AuthServer.Core.Connections.Connection", b =>
+                {
+                    b.Navigation("Domains");
                 });
 
             modelBuilder.Entity("AuthServer.EntityFrameworkCore.AuthServerApplication", b =>

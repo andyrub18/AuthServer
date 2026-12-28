@@ -58,6 +58,12 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
     /// <summary>Every log entry the server writes, for tests that check nothing personal reaches the logs.</summary>
     public CapturingLoggerProvider Logs { get; } = new();
 
+    /// <summary>Where the servers' calls to identity providers go (ADR-0030).</summary>
+    public ProviderNetwork Providers { get; } = new();
+
+    /// <summary>The key of the server's own handler for those calls.</summary>
+    public const string UpstreamHandlerKey = "AuthServer.Upstream";
+
     /// <summary>A tenant with open sign-up, shared by the tests that don't need one of their own.</summary>
     public TestTenant Tenant { get; private set; } = null!;
 
@@ -174,6 +180,7 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
         {
             services.AddSingleton<IEmailSender>(Emails);
             services.AddSingleton<IStartupFilter, ClientAddressStartupFilter>();
+            services.AddKeyedSingleton(UpstreamHandlerKey, (_, _) => Providers.Handler(() => Server.CreateHandler()));
 
             // An embedding app's own Identity cookies: AuthServer must never sign anyone out of them.
             services.AddAuthentication()

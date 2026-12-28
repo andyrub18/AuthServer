@@ -314,6 +314,9 @@
   <data name="ChangeEmail_Invalid" xml:space="preserve">
     <value>The email address is not valid.</value>
   </data>
+  <data name="ChangeEmail_Managed" xml:space="preserve">
+    <value>Your organization manages your address. Ask your administrator to change it.</value>
+  </data>
   <data name="Logout_Title" xml:space="preserve">
     <value>Sign out</value>
   </data>
@@ -378,7 +381,7 @@
     <value>That code isn't right.</value>
   </data>
   <data name="LoginSetup_Intro" xml:space="preserve">
-    <value>Signing in here now takes two steps: your password, then a code from an authenticator app on your phone. Set one up to continue.</value>
+    <value>Signing in here now takes a second step: a code from an authenticator app on your phone. Set one up to continue.</value>
   </data>
   <data name="Setup_Title" xml:space="preserve">
     <value>Set up an authenticator app</value>
@@ -565,5 +568,83 @@
   </data>
   <data name="Action_PasskeysLeft" xml:space="preserve">
     <value>Passkeys on this account: {0}. They still sign in. If there's one you don't recognize, remove it under “Passkeys” on your account page.</value>
+  </data>
+  <data name="Login_Continue" xml:space="preserve">
+    <value>Continue</value>
+  </data>
+  <data name="Login_ContinueWith" xml:space="preserve">
+    <value>Continue with {0}</value>
+  </data>
+  <data name="Login_UsePassword" xml:space="preserve">
+    <value>Use a password</value>
+  </data>
+  <data name="Login_OtherWays" xml:space="preserve">
+    <value>Other ways to sign in</value>
+  </data>
+  <data name="Provider_Refused" xml:space="preserve">
+    <value>That account couldn't sign you in here. Try again, or ask your administrator.</value>
+  </data>
+  <data name="Provider_Denied" xml:space="preserve">
+    <value>The sign-in was cancelled at your provider. Try again, or choose another way to sign in.</value>
+  </data>
+  <data name="Provider_Unreachable" xml:space="preserve">
+    <value>Your sign-in provider can't be reached right now. Try again in a few minutes, or choose another way to sign in.</value>
+  </data>
+  <data name="Provider_NoAccount" xml:space="preserve">
+    <value>There is no account for you here. Ask your administrator.</value>
+  </data>
+  <data name="Account_NoPassword" xml:space="preserve">
+    <value>You sign in through a sign-in provider, and have no password here.</value>
+  </data>
+  <data name="ExternalLogins_Title" xml:space="preserve">
+    <value>Sign-in providers</value>
+  </data>
+  <data name="ExternalLogins_Intro" xml:space="preserve">
+    <value>These accounts, at your organization's sign-in providers, sign you in here without your password.</value>
+  </data>
+  <data name="ExternalLogins_None" xml:space="preserve">
+    <value>No account is linked yet.</value>
+  </data>
+  <data name="ExternalLogins_Provider" xml:space="preserve">
+    <value>Provider</value>
+  </data>
+  <data name="ExternalLogins_LinkedOn" xml:space="preserve">
+    <value>Linked</value>
+  </data>
+  <data name="ExternalLogins_Managed" xml:space="preserve">
+    <value>Your administrator manages these links.</value>
+  </data>
+  <data name="ExternalLogins_Link" xml:space="preserve">
+    <value>Link an account at {0}</value>
+  </data>
+  <data name="ExternalLogins_Added" xml:space="preserve">
+    <value>That account is linked. You can now sign in with it.</value>
+  </data>
+  <data name="ExternalLogins_Removed" xml:space="preserve">
+    <value>The link is removed. Every other browser, and the apps that stay signed in for you, were signed out.</value>
+  </data>
+  <data name="ExternalLogins_AlreadyLinked" xml:space="preserve">
+    <value>That account wasn't linked: it's linked to someone already, or you have another one at this provider.</value>
+  </data>
+  <data name="ExternalLogins_Back" xml:space="preserve">
+    <value>Back to your sign-in providers</value>
+  </data>
+  <data name="ExternalLoginAdd_Title" xml:space="preserve">
+    <value>Link an account</value>
+  </data>
+  <data name="ExternalLoginAdd_Intro" xml:space="preserve">
+    <value>First, type your password, so that nobody else can link an account to yours. Then sign in at {0}.</value>
+  </data>
+  <data name="ExternalLoginRemove_Title" xml:space="preserve">
+    <value>Remove a link</value>
+  </data>
+  <data name="ExternalLoginRemove_Intro" xml:space="preserve">
+    <value>Your account at {0} will no longer sign you in here.</value>
+  </data>
+  <data name="ExternalLoginRemove_Hint" xml:space="preserve">
+    <value>Every other browser, and the apps that stay signed in for you, will be signed out. This one stays signed in.</value>
+  </data>
+  <data name="ExternalLoginRemove_Submit" xml:space="preserve">
+    <value>Remove the link</value>
   </data>
 </root>

@@ -12,6 +12,12 @@
         <p class="muted">@PageTexts.ChangeEmail_Until</p>
         <p><a asp-page="/Index">@PageTexts.Common_BackToAccount</a></p>
     }
+    else if (Model.Managed)
+    {
+        <h1>@PageTexts.ChangeEmail_Title</h1>
+        <p class="notice">@PageTexts.ChangeEmail_Managed</p>
+        <p><a asp-page="/Index">@PageTexts.Common_BackToAccount</a></p>
+    }
     else
     {
         <h1>@PageTexts.ChangeEmail_Title</h1>

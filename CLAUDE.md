@@ -22,7 +22,8 @@ one answer for every refused sign-in (ADR-0023), the password policy: a length p
 passwords, and a password blocked after 100 wrong ones in a row (ADR-0024, amended by ADR-0025), passkeys, as a
 whole sign-in or after a password (ADR-0026, amended by ADR-0027), a second factor required of one user (ADR-0028), audit
 events kept for a year by default (ADR-0006), and each tenant's session and token lifetimes, with a maximum from the sign-in for
-both (ADR-0029). See `docs/vision.md`, section 8.
+both (ADR-0029). Step 6 is built: sign-in through a tenant's own OpenID Connect provider, Entra ID, Google or any other, chosen by
+email domain (ADR-0030, amended by ADR-0031); its exit test, by hand with a real Entra directory and a real Google Workspace, is left. See `docs/vision.md`, section 8.
 
 ## Read before working
 
@@ -35,10 +36,11 @@ both (ADR-0029). See `docs/vision.md`, section 8.
 
 ```text
 AuthServer.slnx                    the solution. Directory.Build.props (net10.0, nullable, warnings as errors), Directory.Packages.props (versions)
-src/AuthServer.Core                tenants, users, sessions, action tokens, clients, API scopes, signing keys, email (templates, renderer,
-                                   texts in Resources/), languages, branding. No ASP.NET Core, no EF Core
+src/AuthServer.Core                tenants, users, sessions, action tokens, clients, API scopes, signing keys, connections to identity providers
+                                   (Connections/), email (templates, renderer, texts in Resources/), languages, branding. No ASP.NET Core, no EF Core
 src/AuthServer.EntityFrameworkCore AuthServerDbContext (schema `auth`, tenant filters, row-level security), Migrations/
 src/AuthServer.AspNetCore          OpenIddict server, tenant resolution (/t/{slug}) and per-tenant keys, session cookie, endpoints (/connect),
+                                   sign-in through tenants' own providers (Upstream/),
                                    admin API (/api/admin/v1), rate limits (RateLimiting/), Razor pages (Area "Auth", /Auth) and their texts (Resources/), the page
                                    language (Localization/), AddAuthServer/UseAuthServerTenancy/MapAuthServer
 src/AuthServer.Host                the standalone server: Program.cs and configuration only

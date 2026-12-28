@@ -44,15 +44,16 @@ internal static class AuthorizationEndpoint
         if (user is null
             || request.HasPromptValue(PromptValues.Login)
             || AuthenticationTime.IsTooOld(authenticationTime, request.MaxAge, timeProvider.GetUtcNow())
-            || !await signInManager.IsAllowedAsync(user))
+            || !await signInManager.IsAllowedAsync(user, session.Principal))
         {
             if (request.HasPromptValue(PromptValues.None))
                 return OpenIddictResults.Forbid(Errors.LoginRequired, "The user is not signed in.");
 
             // prompt is dropped from the return URL; with prompt=login the user would otherwise loop back to the login page.
-            return Results.Challenge(
-                new AuthenticationProperties { RedirectUri = await BuildReturnUrlAsync(context.Request, excluding: Parameters.Prompt) },
-                [AuthServerDefaults.AuthenticationScheme]);
+            var properties = new AuthenticationProperties { RedirectUri = await BuildReturnUrlAsync(context.Request, excluding: Parameters.Prompt) };
+            properties.SetParameter(
+                AuthServerDefaults.FreshSignIn, request.HasPromptValue(PromptValues.Login) || request.MaxAge is not null);
+            return Results.Challenge(properties, [AuthServerDefaults.AuthenticationScheme]);
         }
 
         var application = await applicationManager.FindByClientIdAsync(request.ClientId!)

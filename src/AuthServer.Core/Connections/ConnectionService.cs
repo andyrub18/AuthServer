@@ -1,0 +1,325 @@
+using System.Globalization;
+using AuthServer.Core.Audit;
+
+namespace AuthServer.Core.Connections;
+
+/// <param name="Name">On the sign-in page's button.</param>
+/// <param name="DirectoryId">Entra ID's directory (tenant) id, for that kind alone.</param>
+/// <param name="Issuer">The provider's address, for <see cref="ConnectionKind.Oidc"/> alone.</param>
+public sealed record ConnectionInput(
+    ConnectionKind Kind,
+    string Name,
+    string ClientId,
+    string ClientSecret,
+    IReadOnlyList<string> Domains,
+    string? DirectoryId = null,
+    string? Issuer = null,
+    bool CreateUsers = false,
+    bool Required = false,
+    bool TrustsSecondFactor = false,
+    bool Enabled = true)
+{
+    /// <summary>Without the secret: a record's own text would hold it.</summary>
+    public override string ToString() => $"{nameof(ConnectionInput)} {{ Kind = {Kind} }}";
+}
+
+/// <summary>What to change on a connection. A null member stays as it is. The kind and the issuer never change.</summary>
+public sealed record ConnectionChanges(
+    string? Name = null,
+    string? ClientId = null,
+    string? ClientSecret = null,
+    IReadOnlyList<string>? Domains = null,
+    bool? CreateUsers = null,
+    bool? Required = null,
+    bool? TrustsSecondFactor = null,
+    bool? Enabled = null)
+{
+    /// <summary>Without the secret: a record's own text would hold it.</summary>
+    public override string ToString() => nameof(ConnectionChanges);
+}
+
+/// <summary>A tenant's connections to its own identity providers (ADR-0030), for the console and the admin API.</summary>
+public sealed class ConnectionService(IConnectionStore connections, AuditService audit, TimeProvider timeProvider)
+{
+    public const int MaxNameLength = 60;
+    public const int MaxClientIdLength = 200;
+    public const int MaxSecretLength = 500;
+    public const int MaxIssuerLength = 300;
+
+    /// <summary>Each one is a button on the sign-in page.</summary>
+    public const int MaxPerTenant = 20;
+
+    public const int MaxDomains = 100;
+
+    public const string GoogleIssuer = "https://accounts.google.com";
+
+    private const string EntraHost = "login.microsoftonline.com";
+
+    /// <summary>The directory that every personal Microsoft account is in: as open as <c>common</c>.</summary>
+    private static readonly Guid PersonalAccounts = new("9188040d-6c67-4c5b-b112-36a304b66dad");
+
+    public static readonly AdminError Invalid = new("validation_failed", "The connection is not valid.");
+    public static readonly AdminError NotFound = new("connection.not_found", "There is no such connection in this tenant.");
+    public static readonly AdminError DomainTaken = new("connection.domain_taken", "Another connection has one of these domains.");
+    public static readonly AdminError TooMany = new(
+        "connection.too_many", string.Create(CultureInfo.InvariantCulture, $"A tenant has at most {MaxPerTenant} connections."));
+
+    public Task<IReadOnlyList<ConnectionDetails>> ListAsync(CancellationToken cancellationToken = default) => connections.ListAsync(cancellationToken);
+
+    /// <summary>The connections that sign users in now: what the sign-in page shows and routes to.</summary>
+    public async Task<IReadOnlyList<ConnectionDetails>> ListEnabledAsync(CancellationToken cancellationToken = default) =>
+        [.. (await connections.ListAsync(cancellationToken)).Where(connection => connection.Enabled)];
+
+    public Task<ConnectionDetails?> FindAsync(Guid id, CancellationToken cancellationToken = default) => connections.FindAsync(id, cancellationToken);
+
+    /// <summary>
+    /// Whether <paramref name="user"/> can sign in only through a connection: one that is enabled says so for their address's domain.
+    /// Never an administrator, or a broken connection would lock a tenant out (ADR-0030).
+    /// </summary>
+    public async Task<bool> IsOnlyWayInAsync(Users.User user, CancellationToken cancellationToken = default) =>
+        await FindOnlyWayInAsync(user, cancellationToken) is not null;
+
+    /// <summary>
+    /// The connection that <see cref="IsOnlyWayInAsync"/> is about: another one's provider doesn't sign the user in either. Null when
+    /// they have a choice.
+    /// </summary>
+    public async Task<Guid?> FindOnlyWayInAsync(Users.User user, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        return !user.IsAdministrator && EmailDomain.Of(user.Email) is { } domain
+            ? await connections.FindRequiredForAsync(domain, cancellationToken)
+            : null;
+    }
+
+    public async Task<AdminResult<ConnectionDetails>> CreateAsync(ConnectionInput input, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+
+        var issuer = IssuerOf(input, out var issuerError);
+        var domains = Normalize(input.Domains, out var domainErrors);
+        List<string> errors = [.. Validate(input.Name, input.ClientId, input.ClientSecret), .. domainErrors];
+        if (issuerError is not null)
+            errors.Insert(0, issuerError);
+        if (errors.Count > 0)
+            return AdminResult<ConnectionDetails>.Failure(Invalid, errors);
+
+        var now = timeProvider.GetUtcNow();
+        var connection = new Connection
+        {
+            Kind = input.Kind,
+            Name = input.Name.Trim(),
+            Issuer = issuer!,
+            ClientId = input.ClientId.Trim(),
+            CreateUsers = input.CreateUsers,
+            Required = input.Required,
+            TrustsSecondFactor = input.TrustsSecondFactor,
+            Enabled = input.Enabled,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        connection.Domains.AddRange(domains.Select(domain => new ConnectionDomain { ConnectionId = connection.Id, Domain = domain }));
+
+        if (Failure(await connections.AddAsync(connection, input.ClientSecret.Trim(), MaxPerTenant, cancellationToken)) is { } error)
+            return AdminResult<ConnectionDetails>.Failure(error);
+
+        await audit.RecordAsync(new AuditRecord(AuditActions.ConnectionCreated, AuditSubject.Connection(connection.Id), Data: new Dictionary<string, string>
+        {
+            ["kind"] = KindCode(connection.Kind),
+            ["enabled"] = Flag(connection.Enabled),
+            ["create_users"] = Flag(connection.CreateUsers),
+            ["required"] = Flag(connection.Required),
+            ["trusts_second_factor"] = Flag(connection.TrustsSecondFactor),
+        }));
+        return AdminResult<ConnectionDetails>.Success(connection.ToDetails());
+    }
+
+    /// <summary>
+    /// Changes a connection. It counts from the next sign-in: sessions already open go on, and so do the links. The event names the
+    /// members that changed, and what each rule now is: never the secret.
+    /// </summary>
+    public async Task<AdminResult<ConnectionDetails>> UpdateAsync(Guid id, ConnectionChanges changes, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+
+        var domains = Normalize(changes.Domains, out var domainErrors);
+        List<string> errors = [.. Validate(changes.Name ?? "-", changes.ClientId ?? "-", changes.ClientSecret ?? "-"), .. domainErrors];
+        if (errors.Count > 0)
+            return AdminResult<ConnectionDetails>.Failure(Invalid, errors);
+
+        var now = timeProvider.GetUtcNow();
+        var data = new Dictionary<string, string>();
+        ConnectionDetails? saved = null;
+        var outcome = await connections.ChangeAsync(id, connection =>
+        {
+            data.Clear();
+            var fields = new List<string>();
+            if (changes.Name?.Trim() is { } name && name != connection.Name)
+            {
+                connection.Name = name;
+                fields.Add("name");
+            }
+
+            if (changes.ClientId?.Trim() is { } clientId && clientId != connection.ClientId)
+            {
+                connection.ClientId = clientId;
+                fields.Add("client_id");
+            }
+
+            if (changes.ClientSecret is not null)
+                fields.Add("client_secret");
+
+            if (changes.Domains is not null && !connection.Domains.Select(domain => domain.Domain).ToHashSet(StringComparer.Ordinal).SetEquals(domains))
+            {
+                // Those that stay keep their rows: a domain deleted and added again in one save would meet its own unique index.
+                connection.Domains.RemoveAll(domain => !domains.Contains(domain.Domain, StringComparer.Ordinal));
+                connection.Domains.AddRange(domains
+                    .Where(domain => connection.Domains.TrueForAll(kept => kept.Domain != domain))
+                    .Select(domain => new ConnectionDomain { ConnectionId = connection.Id, Domain = domain })
+                    .ToList());
+                fields.Add("domains");
+            }
+
+            connection.CreateUsers = Set("create_users", connection.CreateUsers, changes.CreateUsers);
+            connection.Required = Set("required", connection.Required, changes.Required);
+            connection.TrustsSecondFactor = Set("trusts_second_factor", connection.TrustsSecondFactor, changes.TrustsSecondFactor);
+            connection.Enabled = Set("enabled", connection.Enabled, changes.Enabled);
+
+            if (fields.Count > 0)
+            {
+                connection.UpdatedAt = now;
+                data["fields"] = string.Join(' ', fields);
+            }
+
+            saved = connection.ToDetails();
+            return fields.Count > 0;
+
+            // An auditor must see when a protection was lifted: the rule's name and what it now is.
+            bool Set(string field, bool current, bool? wanted)
+            {
+                if (wanted is not { } value || value == current)
+                    return current;
+                fields.Add(field);
+                data[field] = Flag(value);
+                return value;
+            }
+        }, changes.ClientSecret?.Trim(), cancellationToken);
+        if (Failure(outcome) is { } error)
+            return AdminResult<ConnectionDetails>.Failure(error);
+
+        if (data.Count > 0)
+            await audit.RecordAsync(new AuditRecord(AuditActions.ConnectionUpdated, AuditSubject.Connection(id), Data: data));
+        return AdminResult<ConnectionDetails>.Success(saved!);
+    }
+
+    /// <summary>
+    /// Deletes a connection with its links. Its users stay, and their sessions go on: one who has no password sets one through "forgot
+    /// password". Another connection to the same provider doesn't bring the links back.
+    /// </summary>
+    public async Task<AdminResult> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        if (await connections.DeleteAsync(id, cancellationToken) is not { } links)
+            return AdminResult.Failure(NotFound);
+
+        await audit.RecordAsync(new AuditRecord(AuditActions.ConnectionDeleted, AuditSubject.Connection(id),
+            Data: new Dictionary<string, string> { ["links"] = links.ToString(CultureInfo.InvariantCulture) }));
+        return AdminResult.Success();
+    }
+
+    private static AdminError? Failure(ConnectionSave outcome) => outcome switch
+    {
+        ConnectionSave.Saved => null,
+        ConnectionSave.NotFound => NotFound,
+        ConnectionSave.DomainTaken => DomainTaken,
+        ConnectionSave.TooMany => TooMany,
+        _ => throw new ArgumentOutOfRangeException(nameof(outcome)),
+    };
+
+    /// <summary>The kind as the admin API and events name it.</summary>
+    public static string KindCode(ConnectionKind kind) => kind switch
+    {
+        ConnectionKind.Entra => "entra",
+        ConnectionKind.Google => "google",
+        ConnectionKind.Oidc => "oidc",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+    };
+
+    private static string Flag(bool value) => value ? "true" : "false";
+
+    // One issuer for each kind, so that nobody can type one that takes anyone's account.
+    internal static string? IssuerOf(ConnectionInput input, out string? error)
+    {
+        error = input.Kind switch
+        {
+            ConnectionKind.Oidc when input.DirectoryId is not null => "Only an Entra ID connection has a directory id.",
+            ConnectionKind.Entra or ConnectionKind.Google when input.Issuer is not null => "Only a generic connection has an issuer of its own.",
+            ConnectionKind.Google when input.DirectoryId is not null => "Only an Entra ID connection has a directory id.",
+            ConnectionKind.Entra when !Guid.TryParse(input.DirectoryId?.Trim(), out var id) || id == Guid.Empty =>
+                "The directory (tenant) id is the GUID that the Entra admin center shows, not a name or 'common'.",
+            ConnectionKind.Entra when Guid.Parse(input.DirectoryId!.Trim()) == PersonalAccounts =>
+                "This directory is the one of personal Microsoft accounts: anyone can have one.",
+            ConnectionKind.Oidc => IssuerError(input.Issuer?.Trim()),
+            _ => null,
+        };
+        if (error is not null)
+            return null;
+
+        return input.Kind switch
+        {
+            ConnectionKind.Entra => $"https://{EntraHost}/{Guid.Parse(input.DirectoryId!.Trim()):D}/v2.0",
+            ConnectionKind.Google => GoogleIssuer,
+            _ => input.Issuer!.Trim(),
+        };
+    }
+
+    private static string? IssuerError(string? issuer)
+    {
+        if (string.IsNullOrEmpty(issuer))
+            return "The issuer is required: the provider's https address, as its discovery document writes it.";
+        if (issuer.Length > MaxIssuerLength)
+            return string.Create(CultureInfo.InvariantCulture, $"The issuer is at most {MaxIssuerLength} characters long.");
+        if (!Uri.TryCreate(issuer, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps || uri.UserInfo.Length > 0
+            || issuer.Contains('?', StringComparison.Ordinal) || issuer.Contains('#', StringComparison.Ordinal))
+            return "The issuer is an https address, without a user name, a query or a fragment.";
+
+        // Their own kinds check what these two really say of an address.
+        if (string.Equals(uri.IdnHost, new Uri(GoogleIssuer).Host, StringComparison.OrdinalIgnoreCase))
+            return "Choose Google for this provider: a generic connection would take any Google account's address.";
+        return string.Equals(uri.IdnHost, EntraHost, StringComparison.OrdinalIgnoreCase)
+            ? "Choose Entra ID for this provider, with the directory's id."
+            : null;
+    }
+
+    private static IEnumerable<string> Validate(string? name, string? clientId, string? clientSecret)
+    {
+        if (Problem(name, MaxNameLength) is { } nameProblem)
+            yield return $"The name {nameProblem}";
+        if (Problem(clientId, MaxClientIdLength) is { } idProblem)
+            yield return $"The client id {idProblem}";
+        if (Problem(clientSecret, MaxSecretLength) is { } secretProblem)
+            yield return $"The client secret {secretProblem}";
+    }
+
+    private static string? Problem(string? value, int most) => value?.Trim() switch
+    {
+        null or "" => "is required.",
+        { Length: var length } when length > most => string.Create(CultureInfo.InvariantCulture, $"is at most {most} characters long."),
+        var typed when typed.Any(char.IsControl) => "has characters that aren't allowed.",
+        _ => null,
+    };
+
+    private static List<string> Normalize(IReadOnlyList<string>? typed, out List<string> errors)
+    {
+        errors = [];
+        if (typed is null)
+            return [];
+
+        var domains = typed.Select(EmailDomain.Normalize).ToList();
+        if (domains.Count == 0)
+            errors.Add("At least one email domain is required: the provider answers for its addresses.");
+        else if (domains.Contains(null))
+            errors.Add("An email domain looks like 'contoso.com': no '@', no address and no wildcard.");
+        if (domains.Count > MaxDomains)
+            errors.Add(string.Create(CultureInfo.InvariantCulture, $"A connection has at most {MaxDomains} domains."));
+        return [.. domains.OfType<string>().Distinct(StringComparer.Ordinal)];
+    }
+}

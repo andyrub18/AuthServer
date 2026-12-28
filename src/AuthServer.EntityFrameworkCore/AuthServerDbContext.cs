@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Reflection;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Audit;
+using AuthServer.Core.Connections;
 using AuthServer.Core.Email;
 using AuthServer.Core.Keys;
 using AuthServer.Core.Localization;
@@ -61,6 +62,12 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
 
     // Not UserPasskeys: Identity's context has a set of that name for its own entity, which the model leaves out (schema version 1).
     public DbSet<Passkey> Passkeys => Set<Passkey>();
+
+    public DbSet<Connection> Connections => Set<Connection>();
+
+    public DbSet<ConnectionDomain> ConnectionDomains => Set<ConnectionDomain>();
+
+    public DbSet<ExternalLogin> ExternalLogins => Set<ExternalLogin>();
 
     /// <summary>The tenant the query filters and the connection's row-level security setting use. None matches no row.</summary>
     internal Guid? CurrentTenantId => tenantContext.Current?.Id;
@@ -153,6 +160,35 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
             passkey.Property(p => p.CredentialId).HasMaxLength(MaxCredentialIdLength);
             passkey.Property(p => p.Name).HasMaxLength(PasskeyService.MaxNameLength);
             passkey.Property(p => p.Transports).HasColumnType("text[]");
+        });
+
+        builder.Entity<Connection>(connection =>
+        {
+            connection.ToTable("connections");
+            connection.Property(c => c.Kind).HasConversion<string>().HasMaxLength(20);
+            connection.Property(c => c.Name).HasMaxLength(ConnectionService.MaxNameLength);
+            connection.Property(c => c.Issuer).HasMaxLength(ConnectionService.MaxIssuerLength);
+            connection.Property(c => c.ClientId).HasMaxLength(ConnectionService.MaxClientIdLength);
+            connection.HasMany(c => c.Domains).WithOne().HasForeignKey(d => d.ConnectionId).OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<ConnectionDomain>(domain =>
+        {
+            domain.ToTable("connection_domains");
+            // The entity makes its id: a domain added to a stored connection is new, not one that changed.
+            domain.Property(d => d.Id).ValueGeneratedNever();
+            domain.Property(d => d.Domain).HasMaxLength(EmailDomain.MaxLength);
+            domain.HasIndex(d => new { d.TenantId, d.Domain }).IsUnique();
+        });
+
+        // ADR-0030: AuthServer's own table. The key of Identity's user_logins is unique for the whole server.
+        builder.Entity<ExternalLogin>(login =>
+        {
+            login.ToTable("external_logins");
+            login.HasOne<Connection>().WithMany().HasForeignKey(l => l.ConnectionId).OnDelete(DeleteBehavior.Cascade);
+            login.HasOne<User>().WithMany().HasForeignKey(l => l.UserId).OnDelete(DeleteBehavior.Cascade);
+            login.Property(l => l.Subject).HasMaxLength(ExternalLoginService.MaxSubjectLength);
+            login.HasIndex(l => new { l.TenantId, l.ConnectionId, l.Subject }).IsUnique();
+            login.HasIndex(l => new { l.TenantId, l.ConnectionId, l.UserId }).IsUnique();
         });
 
         builder.Entity<AuthServerApplication>(application =>

@@ -101,6 +101,19 @@ public static class AuditActions
 
     /// <summary>One of the user's passkeys was removed, by the user, an administrator or a client (ADR-0026). <c>data</c>: <c>passkey_id</c>.</summary>
     public const string UserPasskeyRemoved = "user.passkey_removed";
+
+    /// <summary>
+    /// The user was linked to an identity provider (ADR-0030): at a sign-in, by their address, or by themselves. <c>data</c>:
+    /// <c>connection_id</c>; <c>notice</c>, whether the email about it went; <c>password_removed</c>, <c>true</c>, when nobody had
+    /// confirmed the address.
+    /// </summary>
+    public const string UserExternalLoginAdded = "user.external_login_added";
+
+    /// <summary>
+    /// One of the user's links was removed, by them or by an administrator (ADR-0030). <c>data</c>: <c>connection_id</c>. Links that go
+    /// with their connection are counted in <see cref="ConnectionDeleted"/>.
+    /// </summary>
+    public const string UserExternalLoginRemoved = "user.external_login_removed";
     public const string AuthorizationGranted = "authorization.granted";
     public const string AuthorizationRevoked = "authorization.revoked";
     public const string TokenRevoked = "token.revoked";
@@ -124,6 +137,18 @@ public static class AuditActions
     public const string TenantEmailTemplateChanged = "tenant.email_template_changed";
 
     /// <summary>
+    /// A connection to an identity provider was made (ADR-0030). <c>data</c>: <c>kind</c>, and its rules (<c>enabled</c>,
+    /// <c>create_users</c>, <c>required</c>, <c>trusts_second_factor</c>).
+    /// </summary>
+    public const string ConnectionCreated = "connection.created";
+
+    /// <summary><c>data</c>: <c>fields</c>, the members that changed, and for each rule among them what it now is. Never the secret.</summary>
+    public const string ConnectionUpdated = "connection.updated";
+
+    /// <summary><c>data</c>: <c>links</c>, how many users were linked to it.</summary>
+    public const string ConnectionDeleted = "connection.deleted";
+
+    /// <summary>
     /// A rate limit refused a request (ADR-0023); the reason names the limit. Once per limit, IP address (or email address, or service
     /// client), tenant and window, however many requests it refuses. The subject is the service client, when it's one's limit.
     /// </summary>
@@ -137,6 +162,7 @@ public static class AuditActions
         ClientDeleted, ClientSecretRotated, ApiScopeDeleted, UserReauthenticationFailed, UserPasswordChanged, UserEmailChanged,
         TenantSettingsChanged, TenantEmailTemplateChanged, UserMfaEnabled, UserMfaRemoved, UserRecoveryCodesGenerated,
         UserRecoveryCodeUsed, RequestLimited, UserPasswordBlocked, UserPasskeyAdded, UserPasskeyRemoved,
+        UserExternalLoginAdded, UserExternalLoginRemoved, ConnectionCreated, ConnectionUpdated, ConnectionDeleted,
     ];
 }
 
@@ -176,6 +202,29 @@ public static class AuditReasons
     /// Without a subject, unless a password already named the user.
     /// </summary>
     public const string PasskeyRefused = "passkey_refused";
+
+    // A sign-in through an identity provider (ADR-0030). data names the connection.
+
+    /// <summary>
+    /// The provider's answer wasn't taken: an error, a wrong signature, issuer or audience, one already used or from another browser.
+    /// <c>data</c>'s <c>error</c> says more when it can: an OAuth error code, or <c>unreachable</c>. Without a subject.
+    /// </summary>
+    public const string ProviderRefused = "provider_refused";
+
+    /// <summary>
+    /// Nobody is linked to the person, and their address doesn't count: outside the connection's domains, not vouched for by the provider,
+    /// or that of a user linked to another of its accounts.
+    /// </summary>
+    public const string EmailNotTrusted = "email_not_trusted";
+
+    /// <summary>Nobody has the person's address, and the connection doesn't create users.</summary>
+    public const string NoAccount = "no_account";
+
+    /// <summary>The address is an administrator's, who links their account themselves.</summary>
+    public const string AdministratorNotLinked = "administrator_not_linked";
+
+    /// <summary>A password or a passkey, right or wrong, or another connection's provider, of a user whose connection is the only way in.</summary>
+    public const string ProviderRequired = "provider_required";
 
     // Which limit refused, on request.limited (ADR-0023).
 
@@ -222,6 +271,9 @@ public static class AuditSubjectTypes
     public const string Client = "client";
     public const string ApiScope = "api_scope";
     public const string Tenant = "tenant";
+
+    /// <summary>A tenant's connection to an identity provider (ADR-0030).</summary>
+    public const string Connection = "connection";
 }
 
 /// <summary>Who did something.</summary>
@@ -252,4 +304,6 @@ public sealed record AuditSubject(string Type, string Id)
     public static AuditSubject ApiScope(string name) => new(AuditSubjectTypes.ApiScope, name);
 
     public static AuditSubject Tenant(Guid tenantId) => new(AuditSubjectTypes.Tenant, tenantId.ToString());
+
+    public static AuditSubject Connection(Guid connectionId) => new(AuditSubjectTypes.Connection, connectionId.ToString());
 }

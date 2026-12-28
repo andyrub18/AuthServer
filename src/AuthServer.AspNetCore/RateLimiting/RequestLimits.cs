@@ -63,6 +63,20 @@ internal sealed partial class RequestLimits(
     }
 
     /// <summary>
+    /// Before an identity provider's answer is checked (ADR-0030): refuses when the address has no failures left, and counts a refused
+    /// answer as the others. It takes no place: nothing slow is computed here, and the provider may take its time.
+    /// </summary>
+    public async Task<LimitedTurn> EnterProviderAnswerAsync()
+    {
+        if (AddressKey(limits.FailedSignIns.IsOn) is not { } ip)
+            return new LimitedTurn(null, null);
+
+        return limits.FailedSignIns.IsSpent(ip)
+            ? await RefuseTurnAsync(limits.FailedSignIns, ip, AuditActor.Anonymous)
+            : new LimitedTurn(null, () => limits.FailedSignIns.TryTake(ip));
+    }
+
+    /// <summary>
     /// Before a signed-in user's password is checked again: waits for a place and nothing more. The check needs a session, and lockout
     /// counts it.
     /// </summary>

@@ -1,7 +1,9 @@
 using System.Security.Claims;
 using AuthServer.AspNetCore.Protocol;
 using AuthServer.AspNetCore.RateLimiting;
+using AuthServer.AspNetCore.Upstream;
 using AuthServer.Core.Audit;
+using AuthServer.Core.Connections;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
@@ -29,6 +31,8 @@ namespace AuthServer.AspNetCore.Identity;
 /// around the 100 wrong ones in a row that block the password (ADR-0024).
 /// Both steps go through ADR-0023's limits first, and every sign-in with a wrong password checks one hash, known account or not.
 /// A passkey (ADR-0026) is both factors at once, or the second step after a password; no lockout or blocked password stops it.
+/// The tenant's own identity provider (ADR-0030) takes the password's place, and nothing that protects the password stops it either. Where
+/// it's the only way in, a password and a passkey are refused with the answers they always get.
 /// </remarks>
 public sealed class AuthServerSignInManager : SignInManager<User>
 {
@@ -37,12 +41,17 @@ public sealed class AuthServerSignInManager : SignInManager<User>
 
     private const string PersistentClaim = "authserver_persistent";
 
+    // Which connection signed the user in: on the two-factor cookie, and on its way to the event. Never in the session's cookie.
+    private const string ConnectionClaim = "authserver_connection";
+
     private readonly SessionService _sessions;
     private readonly AuditService _audit;
     private readonly AuthenticatorService _authenticators;
     private readonly PasskeyService _passkeys;
     private readonly ITenantContext _tenantContext;
     private readonly IUserLockStore _locks;
+    private readonly ConnectionService _connections;
+    private readonly ExternalLoginService _externalLogins;
 
     // Whether the sign-in under way has checked a password hash, which is what takes its time.
     private bool _hashChecked;
@@ -60,7 +69,9 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         AuthenticatorService authenticators,
         PasskeyService passkeys,
         ITenantContext tenantContext,
-        IUserLockStore locks)
+        IUserLockStore locks,
+        ConnectionService connections,
+        ExternalLoginService externalLogins)
         : base(userManager, contextAccessor, claimsFactory, optionsAccessor, logger, schemes, confirmation)
     {
         AuthenticationScheme = AuthServerDefaults.AuthenticationScheme;
@@ -70,6 +81,8 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         _passkeys = passkeys;
         _tenantContext = tenantContext;
         _locks = locks;
+        _connections = connections;
+        _externalLogins = externalLogins;
     }
 
     // Internal types, so not constructor parameters of this public class.
@@ -148,6 +161,16 @@ public sealed class AuthServerSignInManager : SignInManager<User>
     private async Task<(IdentitySignInResult Result, bool Failed)> SignInWithPasswordAsync(
         User user, string password, bool isPersistent, bool lockoutOnFailure)
     {
+        // Their provider is the only way in (ADR-0030): right or wrong, the password gets the common answer in the time of any other, and
+        // is never counted against the account. A disabled user's reason stays the more useful one.
+        if (user.DisabledAt is null && await _connections.IsOnlyWayInAsync(user, Context.RequestAborted))
+        {
+            CheckDecoy(user, password);
+            await _audit.RecordAsync(new AuditRecord(
+                AuditActions.UserSignInFailed, AuditSubject.User(user.Id), AuditReasons.ProviderRequired, Actor: AuditActor.Anonymous));
+            return (IdentitySignInResult.Failed, Failed: true);
+        }
+
         _hashChecked = false;
         var result = await base.PasswordSignInAsync(user, password, isPersistent, lockoutOnFailure);
         if (result.Succeeded || result.RequiresTwoFactor)
@@ -291,17 +314,26 @@ public sealed class AuthServerSignInManager : SignInManager<User>
     /// <summary>
     /// After the right password: a session, or the step to the second factor. Never Identity's two-factor cookie, which is a host
     /// app's if it exists, and never a remembered browser. Nothing skips the second step: Identity's callers that would (its passkey
-    /// and external sign-ins) are refused. A passkey signs in through <see cref="SignInWithPasskeyAsync"/>.
+    /// and external sign-ins) are refused. A passkey signs in through <see cref="SignInWithPasskeyAsync"/>, and an identity provider
+    /// through <see cref="SignInWithProviderAsync"/>.
     /// </summary>
     protected override async Task<IdentitySignInResult> SignInOrTwoFactorAsync(
         User user, bool isPersistent, string? loginProvider = null, bool bypassTwoFactor = false)
     {
         ArgumentNullException.ThrowIfNull(user);
         if (loginProvider is not null)
-            throw new NotSupportedException("AuthServer has no external sign-in yet.");
+            throw new NotSupportedException("AuthServer signs in through identity providers on its own (ADR-0030).");
         if (bypassTwoFactor)
             throw new NotSupportedException("Every sign-in asks for the second factor its user or tenant needs (ADR-0021).");
 
+        return await SignInOrTwoFactorAsync(user, isPersistent, AuthenticationMethods.Password, connectionId: null)
+            ? IdentitySignInResult.Success
+            : IdentitySignInResult.TwoFactorRequired;
+    }
+
+    // Whether a session was opened; false when the second step comes next.
+    private async Task<bool> SignInOrTwoFactorAsync(User user, bool isPersistent, string firstMethod, Guid? connectionId)
+    {
         if (NeedsSecondFactor(user))
         {
             var identity = new ClaimsIdentity(AuthServerDefaults.TwoFactorScheme);
@@ -309,17 +341,61 @@ public sealed class AuthServerSignInManager : SignInManager<User>
             identity.AddClaim(new Claim(AuthServerClaims.TenantId, user.TenantId.ToString()));
             identity.AddClaim(new Claim(Options.ClaimsIdentity.SecurityStampClaimType, await UserManager.GetSecurityStampAsync(user)));
             identity.AddClaim(new Claim(PersistentClaim, isPersistent ? "true" : "false"));
+            identity.AddClaim(new Claim(Claims.AuthenticationMethodReference, firstMethod));
+            if (connectionId is { } id)
+                identity.AddClaim(new Claim(ConnectionClaim, id.ToString()));
             await Context.SignInAsync(AuthServerDefaults.TwoFactorScheme, new ClaimsPrincipal(identity),
                 new AuthenticationProperties { IsPersistent = false, AllowRefresh = false });
-            return IdentitySignInResult.TwoFactorRequired;
+            return false;
         }
 
-        await SignInWithClaimsAsync(user, isPersistent, AuthenticationMethods.ClaimsFor([AuthenticationMethods.Password]));
-        return IdentitySignInResult.Success;
+        await SignInWithMethodsAsync(user, isPersistent, [firstMethod], connectionId);
+        return true;
+    }
+
+    private Task SignInWithMethodsAsync(User user, bool isPersistent, IEnumerable<string> methods, Guid? connectionId) =>
+        SignInWithClaimsAsync(user, isPersistent, connectionId is { } id
+            ? [.. AuthenticationMethods.ClaimsFor(methods), new Claim(ConnectionClaim, id.ToString())]
+            : AuthenticationMethods.ClaimsFor(methods));
+
+    /// <summary>
+    /// A sign-in through a connection's identity provider, whose answer was checked (ADR-0030): whom it's about, linked or created if
+    /// need be (<see cref="ExternalLoginService.ResolveAsync"/>), then a session, or the second step as after a password. The step is
+    /// skipped when the provider says it asked for a second factor and the connection trusts it for that. Refused, it records
+    /// <c>user.sign_in_failed</c>.
+    /// </summary>
+    internal async Task<ProviderSignIn> SignInWithProviderAsync(ConnectionDetails connection, UpstreamAnswer answer, bool isPersistent)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(answer);
+
+        var signIn = await _externalLogins.ResolveAsync(connection, answer.Identity);
+        if (signIn is not { Refusal: null, User: { } user })
+        {
+            await RecordProviderRefusalAsync(connection.Id, signIn.Refusal!, signIn.User);
+            return new ProviderSignIn(ProviderOutcome.Refused, signIn.User, signIn.Refusal);
+        }
+
+        if (connection.TrustsSecondFactor && answer.SecondFactor)
+            await SignInWithMethodsAsync(user, isPersistent, [AuthenticationMethods.Federated, AuthenticationMethods.MultipleFactors], connection.Id);
+        else if (!await SignInOrTwoFactorAsync(user, isPersistent, AuthenticationMethods.Federated, connection.Id))
+            return new ProviderSignIn(ProviderOutcome.SecondStep, user);
+        return new ProviderSignIn(ProviderOutcome.Succeeded, user);
+    }
+
+    /// <summary>Records that a provider's answer signed no one in, and why. Never the provider's text, nor its id for the person.</summary>
+    /// <param name="error">An OAuth error code, or <c>unreachable</c>.</param>
+    internal Task RecordProviderRefusalAsync(Guid connectionId, string reason, User? user = null, string? error = null)
+    {
+        var data = new Dictionary<string, string> { [ExternalLoginService.ConnectionIdData] = connectionId.ToString() };
+        if (error is not null)
+            data["error"] = error;
+        return _audit.RecordAsync(new AuditRecord(
+            AuditActions.UserSignInFailed, user is null ? null : AuditSubject.User(user.Id), reason, Actor: AuditActor.Anonymous, Data: data));
     }
 
     /// <summary>
-    /// The user between their password and their second factor, if this browser holds that step in this tenant, it hasn't expired,
+    /// The user between their first step, a password or their identity provider, and their second factor, if this browser holds that step in this tenant, it hasn't expired,
     /// their security stamp hasn't changed since, and they may still sign in.
     /// </summary>
     public async Task<TwoFactorUser?> GetTwoFactorUserAsync()
@@ -334,12 +410,17 @@ public sealed class AuthServerSignInManager : SignInManager<User>
             || !await CanSignInAsync(user))
             return null;
 
-        return new TwoFactorUser(user, principal.FindFirst(PersistentClaim)?.Value == "true");
+        // A step begun before the method was kept came from a password: there was nothing else.
+        return new TwoFactorUser(
+            user, principal.FindFirst(PersistentClaim)?.Value == "true",
+            principal.FindFirst(Claims.AuthenticationMethodReference)?.Value ?? AuthenticationMethods.Password,
+            Guid.TryParse(principal.FindFirst(ConnectionClaim)?.Value, out var connectionId) ? connectionId : null);
     }
 
     /// <summary>
     /// The second step: a code from the user's authenticator app or a recovery code (<see cref="AuthenticatorService.CheckAsync"/>).
-    /// Accepted, it opens the session, with <c>amr</c> <c>pwd otp mfa</c> or <c>pwd mfa</c>. Refused, it records
+    /// Accepted, it opens the session, with <c>amr</c> <c>pwd otp mfa</c> or <c>pwd mfa</c>, or with <c>fed</c> first when the first step
+    /// was an identity provider's (ADR-0030). Refused, it records
     /// <c>user.sign_in_failed</c> (<c>wrong_code</c>, <c>codes_blocked</c>, <c>locked_out</c>), and <c>user.locked_out</c> for the
     /// code that locks the account. ADR-0023's limits per IP address come first, and a refused code counts there too.
     /// </summary>
@@ -368,9 +449,9 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         {
             await Context.SignOutAsync(AuthServerDefaults.TwoFactorScheme);
             var methods = check.Method == AuthenticatorService.OneTimePassword
-                ? AuthenticationMethods.PasswordAndCode
-                : AuthenticationMethods.PasswordAndRecoveryCode;
-            await SignInWithClaimsAsync(user, pending.IsPersistent, AuthenticationMethods.ClaimsFor(methods));
+                ? AuthenticationMethods.WithCode(pending.FirstMethod)
+                : AuthenticationMethods.WithRecoveryCode(pending.FirstMethod);
+            await SignInWithMethodsAsync(user, pending.IsPersistent, methods, pending.ConnectionId);
             return SecondStep.Succeeded;
         }
 
@@ -399,11 +480,12 @@ public sealed class AuthServerSignInManager : SignInManager<User>
 
     /// <summary>
     /// A sign-in with a passkey (ADR-0026), which names the user by itself: from the sign-in page, a complete sign-in with <c>amr</c>
-    /// <c>pop mfa</c>; with <paramref name="secondStep"/>, the second step of the password this browser holds, whose user it must be,
-    /// with <c>pwd pop mfa</c>. Refused, it records <c>user.sign_in_failed</c> (<c>passkey_refused</c>, without a subject unless the
+    /// <c>pop mfa</c>; with <paramref name="secondStep"/>, the second step of the sign-in this browser holds, whose user it must be,
+    /// with <c>pwd pop mfa</c> or <c>fed pop mfa</c>. Refused, it records <c>user.sign_in_failed</c> (<c>passkey_refused</c>, without a subject unless the
     /// password named the user, or <c>disabled</c>), and counts for the IP address (ADR-0023), never toward a lockout: a signature
     /// can't be guessed, and anyone could lock an account. Nor does a lockout or a blocked password stop it: both protect the
-    /// password, and their counts stay as they are.
+    /// password, and their counts stay as they are. A user whose identity provider is the only way in (ADR-0030) uses it as a second step
+    /// only.
     /// </summary>
     /// <param name="isPersistent">"Keep me signed in"; the second step takes the password's.</param>
     internal async Task<PasskeySignIn> SignInWithPasskeyAsync(string? credential, string? challenge, bool isPersistent, bool secondStep)
@@ -439,6 +521,9 @@ public sealed class AuthServerSignInManager : SignInManager<User>
                 return new PasskeySignIn(PasskeyOutcome.Expired);
         }
 
+        if (!secondStep && await _connections.IsOnlyWayInAsync(user, Context.RequestAborted))
+            return await RefusePasskeyAsync(AuditReasons.ProviderRequired, user);
+
         // The user as read again with their passkey. Not disabled, so what's left is their address, as after a right password.
         if (!await CanSignInAsync(user))
         {
@@ -448,8 +533,8 @@ public sealed class AuthServerSignInManager : SignInManager<User>
 
         if (secondStep)
             await Context.SignOutAsync(AuthServerDefaults.TwoFactorScheme);
-        await SignInWithClaimsAsync(user, pending?.IsPersistent ?? isPersistent,
-            AuthenticationMethods.ClaimsFor(secondStep ? AuthenticationMethods.PasswordAndPasskey : AuthenticationMethods.Passkey));
+        await SignInWithMethodsAsync(user, pending?.IsPersistent ?? isPersistent,
+            pending is null ? AuthenticationMethods.Passkey : AuthenticationMethods.WithPasskey(pending.FirstMethod), pending?.ConnectionId);
         return new PasskeySignIn(PasskeyOutcome.Succeeded);
     }
 
@@ -463,7 +548,7 @@ public sealed class AuthServerSignInManager : SignInManager<User>
     /// <summary>
     /// Setting up an authenticator app at sign-in, for a user who needs one (<see cref="MfaRequirement"/>) and has none: a code from the new
     /// <paramref name="key"/> stores it (<see cref="AuthenticatorService.EnableAsync"/>) and opens the session, with <c>amr</c>
-    /// <c>pwd otp mfa</c>. The recovery codes come back, to be shown once. A key set up since the password step, in another
+    /// <c>pwd otp mfa</c>, or <c>fed otp mfa</c>. The recovery codes come back, to be shown once. A key set up since the password step, in another
     /// browser, is never replaced from here: the user types a code from it. Nor can a user who has a passkey set one up here: only
     /// their password was proven (ADR-0026). Limited as <see cref="SignInWithCodeAsync"/> is.
     /// </summary>
@@ -503,7 +588,7 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         }
 
         await Context.SignOutAsync(AuthServerDefaults.TwoFactorScheme);
-        await SignInWithClaimsAsync(user, pending.IsPersistent, AuthenticationMethods.ClaimsFor(AuthenticationMethods.PasswordAndCode));
+        await SignInWithMethodsAsync(user, pending.IsPersistent, AuthenticationMethods.WithCode(pending.FirstMethod), pending.ConnectionId);
         return (SecondStep.Succeeded, setup.RecoveryCodes);
     }
 
@@ -553,9 +638,13 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         _ => IdentitySignInResult.Failed,
     };
 
-    /// <summary>Whether the user may sign in now: not disabled, email confirmed and not locked out.</summary>
-    public async Task<bool> IsAllowedAsync(User user) =>
-        await CanSignInAsync(user) && !await UserManager.IsLockedOutAsync(user);
+    /// <summary>
+    /// Whether <paramref name="signIn"/>, a session or a token's, still counts for the user: not disabled, email confirmed, and not
+    /// locked out if a password opened it. A lockout protects the password: it stops neither a passkey (ADR-0026) nor an identity
+    /// provider (ADR-0030), or anyone could keep a user out of their apps by typing wrong passwords.
+    /// </summary>
+    public async Task<bool> IsAllowedAsync(User user, ClaimsPrincipal? signIn) =>
+        await CanSignInAsync(user) && !(AuthenticationMethods.IncludePassword(signIn) && await UserManager.IsLockedOutAsync(user));
 
     /// <summary>A disabled user can't sign in, whatever else holds: Identity's checks run only for the others.</summary>
     public override async Task<bool> CanSignInAsync(User user)
@@ -576,17 +665,17 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         var methods = claims.Where(claim => claim.Type == Claims.AuthenticationMethodReference).Select(claim => claim.Value).ToList();
         var session = await _sessions.StartAsync(user, methods, Context.RequestAborted);
 
-        claims.RemoveAll(claim => claim.Type is ServerSessions.SessionIdClaim or Claims.AuthenticationTime);
+        var connectionId = claims.Find(claim => claim.Type == ConnectionClaim)?.Value;
+        claims.RemoveAll(claim => claim.Type is ServerSessions.SessionIdClaim or Claims.AuthenticationTime or ConnectionClaim);
         claims.Add(new Claim(ServerSessions.SessionIdClaim, session.Id.ToString()));
         claims.Add(AuthenticationTime.CreateClaim(session.CreatedAt));
 
         // Recorded before the cookie is set: a sign-in that couldn't be recorded doesn't happen.
         _audit.Identify(AuditActor.User(user.Id));
-        await _audit.RecordAsync(new AuditRecord(AuditActions.UserSignedIn, AuditSubject.User(user.Id), Data: new Dictionary<string, string>
-        {
-            ["session_id"] = session.Id.ToString(),
-            ["amr"] = string.Join(' ', methods),
-        }));
+        var data = new Dictionary<string, string> { ["session_id"] = session.Id.ToString(), ["amr"] = string.Join(' ', methods) };
+        if (connectionId is not null)
+            data[ExternalLoginService.ConnectionIdData] = connectionId;
+        await _audit.RecordAsync(new AuditRecord(AuditActions.UserSignedIn, AuditSubject.User(user.Id), Data: data));
 
         await base.SignInWithClaimsAsync(user, authenticationProperties, claims);
         ServerSessions.HasSignedIn(Context);
@@ -653,9 +742,27 @@ public sealed class AuthServerSignInManager : SignInManager<User>
     }
 }
 
-/// <summary>The user between their password and their second factor (ADR-0021).</summary>
-/// <param name="IsPersistent">"Keep me signed in" was ticked with the password.</param>
-public sealed record TwoFactorUser(User User, bool IsPersistent);
+/// <summary>The user between their first step and their second factor (ADR-0021).</summary>
+/// <param name="IsPersistent">"Keep me signed in" was ticked with the first step.</param>
+/// <param name="FirstMethod">How the first step proved who they are, as <c>amr</c> writes it: <c>pwd</c>, or <c>fed</c> (ADR-0030).</param>
+/// <param name="ConnectionId">The connection whose identity provider signed them in, with <c>fed</c>.</param>
+public sealed record TwoFactorUser(User User, bool IsPersistent, string FirstMethod, Guid? ConnectionId = null);
+
+/// <summary>How a sign-in through an identity provider went, once its answer was accepted (ADR-0030).</summary>
+internal enum ProviderOutcome
+{
+    /// <summary>The session is open.</summary>
+    Succeeded,
+
+    /// <summary>The second factor comes next, as after a password.</summary>
+    SecondStep,
+
+    Refused,
+}
+
+/// <param name="User">Whom it's about, when that's known.</param>
+/// <param name="Refusal">One of <see cref="AuditReasons"/>.</param>
+internal sealed record ProviderSignIn(ProviderOutcome Outcome, User? User = null, string? Refusal = null);
 
 /// <summary>How the second step of a sign-in went (ADR-0021).</summary>
 public enum SecondStep

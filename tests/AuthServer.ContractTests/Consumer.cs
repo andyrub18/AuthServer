@@ -23,6 +23,7 @@ public sealed partial class Consumer(ContractServer server)
     public const string ClientsManage = "admin.clients.manage";
     public const string TenantsManage = "admin.tenants.manage";
     public const string TenantManage = "admin.tenant.manage";
+    public const string ConnectionsManage = "admin.connections.manage";
 
     private const string AllScopes = $"{UsersManage} {AuditRead} {ClientsManage}";
 
@@ -144,20 +145,20 @@ public sealed partial class Consumer(ContractServer server)
     [GeneratedRegex("\"(access_token|refresh_token|id_token|token|client_secret|clientSecret)\"\\s*:\\s*\"[^\"]*\"")]
     private static partial Regex SecretMember();
 
-    /// <summary>Removes what a test made when it ends, as far as the API allows: users are erased, clients and scopes deleted.</summary>
+    /// <summary>Removes what a test made when it ends, as far as the API allows: users are erased, clients, scopes and connections deleted.</summary>
     public Leftovers Cleanup() => new(this);
 
     private Task<string> CachedTokenAsync(ContractCredentials client, string scope, string tenant) =>
         Tokens.GetOrAdd((client.ClientId, scope, tenant), _ => TokenAsync(client, scope, tenant));
 
     /// <summary>
-    /// What a test made, removed when it ends: users erased, clients and scopes deleted. Every removal is tried, and one that fails
+    /// What a test made, removed when it ends: users erased, clients, scopes and connections deleted. Every removal is tried, and one that fails
     /// becomes a warning rather than an exception, so it never hides why the test failed. Deletion has tests of its own.
     /// </summary>
     public sealed class Leftovers(Consumer consumer) : IAsyncDisposable
     {
         // In this order: a scope a client is allowed isn't deleted.
-        private static readonly string[] Collections = ["users", "clients", "scopes"];
+        private static readonly string[] Collections = ["users", "clients", "scopes", "connections"];
 
         private readonly ConcurrentDictionary<string, ConcurrentBag<string>> _made = new();
 
@@ -195,10 +196,11 @@ public sealed partial class Consumer(ContractServer server)
                 if (!_made.TryGetValue(collection, out var ids))
                     continue;
 
+                var token = await consumer.AdminTokenAsync(collection == "connections" ? ConnectionsManage : AllScopes);
                 foreach (var id in ids)
                 {
                     // A 404: the test removed it already.
-                    using var response = await consumer.AdminAsync(HttpMethod.Delete, $"{collection}/{id}");
+                    using var response = await consumer.AdminAsync(HttpMethod.Delete, $"{collection}/{id}", token: token);
                     if (response.StatusCode is not (HttpStatusCode.NoContent or HttpStatusCode.NotFound))
                         TestContext.Current.AddWarning(
                             $"The suite couldn't remove {collection}/{id} ({(int)response.StatusCode}): remove it in the tenant's console.");

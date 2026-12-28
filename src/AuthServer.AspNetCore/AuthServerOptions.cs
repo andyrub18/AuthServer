@@ -66,6 +66,9 @@ public sealed class AuthServerOptions
     /// <summary>Limits per client address, typed email address and service client (ADR-0023).</summary>
     public RateLimitOptions RateLimits { get; set; } = new();
 
+    /// <summary>Tenants' connections to their own identity providers (ADR-0030).</summary>
+    public ConnectionOptions Connections { get; set; } = new();
+
     public CredentialsOptions Credentials { get; set; } = new();
 
     public BootstrapAdminOptions Bootstrap { get; set; } = new();
@@ -83,6 +86,16 @@ public sealed class PasskeyOptions
     /// domain of it, for a server that may move to another host under it. Changing it, or that host, loses every passkey.
     /// </summary>
     public string? Domain { get; set; }
+}
+
+/// <summary>Calls to tenants' own identity providers (ADR-0030).</summary>
+public sealed class ConnectionOptions
+{
+    /// <summary>
+    /// Lets the server call a provider at a private or local address, for one that runs on the operator's own network. Never on a server
+    /// whose tenants' administrators aren't trusted with that network: they choose the addresses it calls.
+    /// </summary>
+    public bool AllowPrivateNetworks { get; set; }
 }
 
 /// <summary>

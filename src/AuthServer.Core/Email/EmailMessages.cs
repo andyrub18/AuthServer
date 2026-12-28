@@ -36,16 +36,19 @@ public static class EmailMessages
     /// <summary>The notice that a passkey was added to the account (ADR-0026). It holds no link.</summary>
     public const string PasskeyAdded = "passkey_added";
 
+    /// <summary>The notice that the account can now be signed in to through an identity provider (ADR-0030). It holds no link.</summary>
+    public const string ExternalLoginAdded = "external_login_added";
+
     public static IReadOnlyList<string> All { get; } =
     [
         Invitation, Registration, EmailVerification, PasswordReset, PasswordResetRequested, AccountSetupRequested, EmailChange, EmailChanged,
-        PasskeyAdded,
+        PasskeyAdded, ExternalLoginAdded,
     ];
 
     public static bool Exists(string? message) => message is not null && All.Contains(message, StringComparer.Ordinal);
 
-    /// <summary>Whether the message carries a link: every one but the notices, <see cref="EmailChanged"/> and <see cref="PasskeyAdded"/>.</summary>
-    public static bool HasLink(string message) => message is not (EmailChanged or PasskeyAdded);
+    /// <summary>Whether the message carries a link: every one but the notices.</summary>
+    public static bool HasLink(string message) => message is not (EmailChanged or PasskeyAdded or ExternalLoginAdded);
 
     /// <summary>
     /// Whether the message may greet its recipient by name: only <see cref="PasswordReset"/>, the link an administrator sends

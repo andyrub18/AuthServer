@@ -1,0 +1,27 @@
+@page "{id:guid}"
+@model ExternalLoginAddModel
+@{
+    ViewData["Title"] = PageTexts.ExternalLoginAdd_Title;
+}
+
+<section class="card narrow">
+    <h1>@PageTexts.ExternalLoginAdd_Title</h1>
+    <form method="post" class="stacked">
+        <div asp-validation-summary="ModelOnly" class="errors"></div>
+        <p>@Texts.WithStrong(PageTexts.ExternalLoginAdd_Intro, Model.Name)</p>
+        <input type="email" name="username" value="@Model.Email" autocomplete="username" readonly hidden />
+
+        <label for="password">@PageTexts.Common_CurrentPassword</label>
+        <input id="password" name="Password" type="password" autocomplete="current-password" autofocus />
+        @if (Model.AsksCode)
+        {
+            <label for="code">@PageTexts.Common_Code</label>
+            <input id="code" name="Code" autocomplete="one-time-code" />
+        }
+
+        <div class="actions">
+            <button type="submit">@PageTexts.Login_Continue</button>
+        </div>
+    </form>
+    <p class="muted"><a asp-page="./ExternalLogins">@PageTexts.ExternalLogins_Back</a></p>
+</section>

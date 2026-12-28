@@ -1,20 +1,26 @@
 using System.ComponentModel.DataAnnotations;
 using AuthServer.AspNetCore.Identity;
+using AuthServer.AspNetCore.Upstream;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Audit;
+using AuthServer.Core.Connections;
 using AuthServer.Core.Email;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.Extensions.DependencyInjection;
 using IdentitySignInResult = Microsoft.AspNetCore.Identity.SignInResult;
 
 namespace AuthServer.AspNetCore.Areas.Auth.Pages.Account;
 
 /// <summary>
 /// Signing in: with an email address and a password, whose second step is <see cref="LoginCodeModel"/>'s, or with a passkey, which is
-/// a complete sign-in (ADR-0026).
+/// a complete sign-in (ADR-0026). In a tenant with identity providers of its own (ADR-0030), the page asks for the address first: one in
+/// a provider's domains goes there, any other goes on to the password. That depends on the domain alone, never on whether the address
+/// has an account.
 /// </summary>
 public sealed class LoginModel(
     AuthServerSignInManager signInManager,
@@ -23,8 +29,12 @@ public sealed class LoginModel(
     EmailComposer emailComposer,
     IEmailSender emailSender,
     ITenantContext tenantContext,
-    AuditService audit) : PageModel
+    AuditService audit,
+    ConnectionService connections) : PageModel
 {
+    /// <summary>The <see cref="Way"/> that asks for the password at once.</summary>
+    public const string PasswordWay = "password";
+
     [BindProperty]
     public InputModel Input { get; set; } = new();
 
@@ -39,21 +49,100 @@ public sealed class LoginModel(
     [BindProperty, FromForm]
     public bool RememberMe { get; set; }
 
+    // The first form's, in a tenant with identity providers: the address, or the button of one.
+    [BindProperty, FromForm]
+    public string? Address { get; set; }
+
+    [BindProperty, FromForm]
+    public Guid? Connection { get; set; }
+
     [BindProperty(SupportsGet = true)]
     public string? ReturnUrl { get; set; }
 
-    public void OnGet()
+    /// <summary>An app asked for a sign-in now, not one from before: so is the identity provider.</summary>
+    [BindProperty(SupportsGet = true)]
+    public bool Fresh { get; set; }
+
+    [BindProperty(SupportsGet = true)]
+    public string? Way { get; set; }
+
+    /// <summary>Why the browser came back from an identity provider without a session, as a fixed code: only known codes show a message.</summary>
+    [BindProperty(SupportsGet = true)]
+    public string? Problem { get; set; }
+
+    public string? ProblemMessage => HttpMethods.IsGet(Request.Method) ? SignInProblem.Describe(Problem) : null;
+
+    /// <summary>The tenant's identity providers that sign users in now, a button each.</summary>
+    public IReadOnlyList<ConnectionDetails> Connections { get; private set; } = [];
+
+    /// <summary>The first form: the address alone.</summary>
+    public bool AsksAddress { get; private set; }
+
+    private string LocalReturnUrl => Url.IsLocalUrl(ReturnUrl) ? ReturnUrl : Url.Page("/Index", pageHandler: null)!;
+
+    // Internal, so not a constructor parameter of this public class.
+    private UpstreamProvider Provider => HttpContext.RequestServices.GetRequiredService<UpstreamProvider>();
+
+    public async Task OnGetAsync(CancellationToken cancellationToken)
     {
+        await LoadConnectionsAsync(cancellationToken);
+        AsksAddress = Connections.Count > 0 && Way != PasswordWay;
+    }
+
+    /// <summary>
+    /// The first form, in a tenant with identity providers: on to one of them, or to the password. The address goes to neither in a URL:
+    /// the provider asks for it again, and the password's form comes as this request's answer.
+    /// </summary>
+    public async Task<IActionResult> OnPostContinueAsync(CancellationToken cancellationToken)
+    {
+        // The password form's fields aren't in this one: nothing to say about them.
+        ModelState.Clear();
+        await LoadConnectionsAsync(cancellationToken);
+        AsksAddress = Connections.Count > 0;
+
+        ConnectionDetails? connection;
+        if (Connection is { } id)
+        {
+            // Gone, or turned off, since the page was shown: the page comes back without its button.
+            connection = Connections.FirstOrDefault(candidate => candidate.Id == id);
+            if (connection is null)
+                return Page();
+        }
+        else
+        {
+            if (string.IsNullOrWhiteSpace(Address) || !new EmailAddressAttribute().IsValid(Address))
+            {
+                ModelState.AddModelError(string.Empty,
+                    string.IsNullOrWhiteSpace(Address) ? Resources.PageTexts.Validation_Required : Resources.PageTexts.Validation_Email);
+                return Page();
+            }
+
+            connection = Connections.FirstOrDefault(candidate => candidate.Serves(Address));
+        }
+
+        if (connection is null)
+        {
+            AsksAddress = false;
+            Input = new InputModel { Email = Address!.Trim(), RememberMe = RememberMe };
+            return Page();
+        }
+
+        if (await Provider.SendAsync(connection, new UpstreamJourney(LocalReturnUrl, RememberMe), Fresh))
+            return new EmptyResult();
+
+        ModelState.AddModelError(string.Empty, Resources.PageTexts.Provider_Unreachable);
+        return Page();
     }
 
     public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
     {
+        await LoadConnectionsAsync(cancellationToken);
         if (!ModelState.IsValid)
             return Page();
 
         var result = await signInManager.PasswordSignInAsync(Input.Email, Input.Password, Input.RememberMe, lockoutOnFailure: true);
         if (result.Succeeded)
-            return LocalRedirect(Url.IsLocalUrl(ReturnUrl) ? ReturnUrl : Url.Page("/Index")!);
+            return LocalRedirect(LocalReturnUrl);
 
         // The right password, and a second factor to come (ADR-0021): no session yet.
         if (result.RequiresTwoFactor)
@@ -72,10 +161,12 @@ public sealed class LoginModel(
         // The password form's fields aren't in this one: nothing to say about them.
         ModelState.Clear();
         Input = new InputModel { RememberMe = RememberMe };
+        await LoadConnectionsAsync(cancellationToken);
+        AsksAddress = Connections.Count > 0;
 
         var signIn = await signInManager.SignInWithPasskeyAsync(PasskeyAnswer, PasskeyChallenge, RememberMe, secondStep: false);
         if (signIn.Outcome == PasskeyOutcome.Succeeded)
-            return LocalRedirect(Url.IsLocalUrl(ReturnUrl) ? ReturnUrl : Url.Page("/Index")!);
+            return LocalRedirect(LocalReturnUrl);
 
         ModelState.AddModelError(string.Empty, signIn switch
         {
@@ -85,6 +176,9 @@ public sealed class LoginModel(
         });
         return Page();
     }
+
+    private async Task LoadConnectionsAsync(CancellationToken cancellationToken) =>
+        Connections = await connections.ListEnabledAsync(cancellationToken);
 
     private async Task<string> DescribeFailureAsync(IdentitySignInResult result, CancellationToken cancellationToken)
     {
@@ -103,19 +197,15 @@ public sealed class LoginModel(
         return Resources.PageTexts.Login_Invalid;
     }
 
-    // ADR-0014: the right password, or the user's passkey, so a new confirmation link, once per interval. Only whoever has one of them
-    // sees these answers, a mail failure included, so they tell nothing about which accounts exist.
-    private async Task<string> SendConfirmationAsync(User user, CancellationToken cancellationToken)
-    {
-        if (!await actionTokens.MayRequestAsync(user, ActionPurpose.EmailVerification, cancellationToken))
-            return Resources.PageTexts.Login_ConfirmLinkInEmail;
-
-        // That proved who this is: the link is the user's own doing (ADR-0006).
-        audit.Identify(AuditActor.User(user.Id));
-        var sent = await ActionEmail.SendAsync(
-            user, tenantContext.Current!, ActionPurpose.EmailVerification, options: null, actionTokens, emailComposer, emailSender, Request, cancellationToken);
-        return sent.Succeeded ? Resources.PageTexts.Login_ConfirmNewLinkSent : Resources.PageTexts.Login_ConfirmLinkNotSent;
-    }
+    // ADR-0014: the right password, or the user's passkey, so a new confirmation link.
+    private async Task<string> SendConfirmationAsync(User user, CancellationToken cancellationToken) =>
+        await ConfirmationLink.RequestAsync(
+            user, tenantContext.Current!, actionTokens, emailComposer, emailSender, audit, Request, cancellationToken) switch
+        {
+            ConfirmationLinkOutcome.Sent => Resources.PageTexts.Login_ConfirmNewLinkSent,
+            ConfirmationLinkOutcome.SentBefore => Resources.PageTexts.Login_ConfirmLinkInEmail,
+            _ => Resources.PageTexts.Login_ConfirmLinkNotSent,
+        };
 
     public sealed class InputModel
     {

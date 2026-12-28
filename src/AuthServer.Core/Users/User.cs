@@ -49,15 +49,27 @@ public class User : IdentityUser<Guid>, ITenantOwned
     /// </summary>
     public DateTimeOffset? DeletedAt { get; set; }
 
+    /// <summary>
+    /// Whether the user has a link to an identity provider (ADR-0030), so they can sign in without a password. Kept with the links, by
+    /// <see cref="Connections.ExternalLoginService"/> and the deletion of a connection: never set it anywhere else.
+    /// </summary>
+    public bool HasExternalLogin { get; set; }
+
     public string FullName => $"{FirstName} {LastName}".Trim();
 
-    /// <summary>Derived, never stored: disabled, else invited until the user has a password, else active.</summary>
-    public UserStatus Status => DisabledAt is not null ? UserStatus.Disabled : PasswordHash is null ? UserStatus.Invited : UserStatus.Active;
+    /// <summary>
+    /// Derived, never stored: disabled, else invited until the user has a password or a link to an identity provider (ADR-0030), else
+    /// active.
+    /// </summary>
+    public UserStatus Status =>
+        DisabledAt is not null ? UserStatus.Disabled
+        : PasswordHash is null && !HasExternalLogin ? UserStatus.Invited
+        : UserStatus.Active;
 }
 
 public enum UserStatus
 {
-    /// <summary>Created without a password: waiting for the user to follow their invitation.</summary>
+    /// <summary>No way to sign in yet, neither a password nor a link to an identity provider: waiting for the user to follow their invitation.</summary>
     Invited,
 
     Active,
@@ -72,7 +84,7 @@ public sealed class UserClaim : IdentityUserClaim<Guid>, ITenantOwned
     public Guid TenantId { get; set; }
 }
 
-/// <summary>Identity's external login, owned by the user's tenant.</summary>
+/// <summary>Identity's external login, owned by the user's tenant. Unused: <see cref="Connections.ExternalLogin"/> has AuthServer's (ADR-0030).</summary>
 public sealed class UserLogin : IdentityUserLogin<Guid>, ITenantOwned
 {
     public Guid TenantId { get; set; }

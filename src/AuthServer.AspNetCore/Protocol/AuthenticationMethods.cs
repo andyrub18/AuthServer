@@ -22,17 +22,29 @@ internal static class AuthenticationMethods
     /// </summary>
     public const string ProofOfPossession = "pop";
 
-    /// <summary>A password and a code from the authenticator app.</summary>
-    public static IReadOnlyList<string> PasswordAndCode { get; } = [Password, OneTimePassword, MultipleFactors];
-
-    /// <summary>A password and a recovery code: RFC 8176 has no value for the code.</summary>
-    public static IReadOnlyList<string> PasswordAndRecoveryCode { get; } = [Password, MultipleFactors];
+    /// <summary>
+    /// The tenant's own identity provider signed the user in (ADR-0030), however it did. Entra ID's value: RFC 8176 has none.
+    /// </summary>
+    public const string Federated = "fed";
 
     /// <summary>A passkey alone: the key, and what unlocked it.</summary>
     public static IReadOnlyList<string> Passkey { get; } = [ProofOfPossession, MultipleFactors];
 
-    /// <summary>A password, then a passkey as the second step.</summary>
-    public static IReadOnlyList<string> PasswordAndPasskey { get; } = [Password, ProofOfPossession, MultipleFactors];
+    /// <summary>A first step (<see cref="Password"/> or <see cref="Federated"/>), then a code from the authenticator app.</summary>
+    public static IReadOnlyList<string> WithCode(string first) => [first, OneTimePassword, MultipleFactors];
+
+    /// <summary>A first step, then a recovery code: RFC 8176 has no value for the code.</summary>
+    public static IReadOnlyList<string> WithRecoveryCode(string first) => [first, MultipleFactors];
+
+    /// <summary>A first step, then a passkey.</summary>
+    public static IReadOnlyList<string> WithPasskey(string first) => [first, ProofOfPossession, MultipleFactors];
+
+    /// <summary>
+    /// Whether a password opened the sign-in: what a lockout stops, and nothing else (ADR-0026, ADR-0030). One without any method is from
+    /// before they were recorded, when there was only the password.
+    /// </summary>
+    public static bool IncludePassword(ClaimsPrincipal? principal) =>
+        Of(principal) is var methods && (methods.Count == 0 || methods.Contains(Password, StringComparer.Ordinal));
 
     /// <summary>The methods a principal carries, whether as one claim each or as one JSON array.</summary>
     public static IReadOnlyList<string> Of(ClaimsPrincipal? principal)
