@@ -1,0 +1,55 @@
+@page
+@model ExternalLoginsModel
+@{
+    ViewData["Title"] = PageTexts.ExternalLogins_Title;
+}
+
+<section class="card">
+    <h1>@PageTexts.ExternalLogins_Title</h1>
+    @if (Model.DoneMessage is not null)
+    {
+        <p class="notice">@Model.DoneMessage</p>
+    }
+    @if (Model.ProblemMessage is not null)
+    {
+        <p class="errors" role="alert">@Model.ProblemMessage</p>
+    }
+    <p>@PageTexts.ExternalLogins_Intro</p>
+
+    @if (Model.Logins.Count == 0)
+    {
+        <p class="muted">@PageTexts.ExternalLogins_None</p>
+    }
+    else
+    {
+        <table>
+            <thead>
+            <tr><th>@PageTexts.ExternalLogins_Provider</th><th>@PageTexts.ExternalLogins_LinkedOn</th><th>@PageTexts.Passkeys_LastUsed</th><th></th></tr>
+            </thead>
+            <tbody>
+            @foreach (var login in Model.Logins)
+            {
+                <tr>
+                    <td>@login.ConnectionName</td>
+                    <td>@login.CreatedAt.ToString("yyyy-MM-dd HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture)</td>
+                    <td>@(login.LastUsedAt?.ToString("yyyy-MM-dd HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture) ?? PageTexts.Passkeys_NeverUsed)</td>
+                    <td>@if (Model.MayChange)
+                    {
+                        <a asp-page="./ExternalLoginRemove" asp-route-id="@login.Id">@PageTexts.Passkeys_Remove</a>
+                    }</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    }
+
+    @if (!Model.MayChange)
+    {
+        <p class="muted">@PageTexts.ExternalLogins_Managed</p>
+    }
+    @foreach (var connection in Model.Linkable)
+    {
+        <p><a class="button" asp-page="./ExternalLoginAdd" asp-route-id="@connection.Id">@Texts.Format(PageTexts.ExternalLogins_Link, connection.Name)</a></p>
+    }
+    <p class="muted"><a asp-page="/Index">@PageTexts.Common_BackToAccount</a></p>
+</section>

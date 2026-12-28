@@ -1,0 +1,19 @@
+@model ConnectionRules
+
+<label asp-for="Domains">Email domains</label>
+<textarea asp-for="Domains"></textarea>
+<span class="hint">One per line, such as <code>contoso.com</code>. The provider answers for the addresses in them, exactly: a subdomain is
+    another domain. Only list domains that belong to whoever runs the provider.</span>
+
+<label class="checkbox"><input asp-for="CreateUsers" /> Create an account at someone's first sign-in</label>
+<span class="hint">Off: only the users who are already here can sign in, invited ones included.</span>
+
+<label class="checkbox"><input asp-for="Required" /> The only way to sign in for these domains</label>
+<span class="hint">Passwords and passkeys are refused to their users from the next sign-in. Administrators keep theirs, so that a
+    provider that is down never locks everyone out.</span>
+
+<label class="checkbox"><input asp-for="TrustsSecondFactor" /> Trust the provider's second factor</label>
+<span class="hint">Someone who gave a second factor there isn't asked for one here. If the provider doesn't say so, they still are.</span>
+
+<label class="checkbox"><input asp-for="Enabled" /> Enabled</label>
+<span class="hint">Off: its button isn't shown and its answers are refused. Sessions already open go on.</span>

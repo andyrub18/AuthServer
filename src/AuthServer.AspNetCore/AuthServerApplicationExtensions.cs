@@ -32,6 +32,8 @@ public static class AuthServerApplicationExtensions
         connect.MapMethods("logout", [HttpMethods.Get, HttpMethods.Post], EndSessionEndpoint.HandleAsync);
         connect.MapMethods("userinfo", [HttpMethods.Get, HttpMethods.Post], UserInfoEndpoint.HandleAsync);
 
+        connect.MapGet("upstream/{id:guid}/callback", UpstreamCallbackEndpoint.HandleAsync);
+
         AdminApiEndpoints.Map(endpoints);
         return endpoints;
     }

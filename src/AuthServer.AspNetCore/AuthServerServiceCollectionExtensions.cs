@@ -3,15 +3,18 @@ using System.Security.Cryptography.X509Certificates;
 using AuthServer.AspNetCore;
 using AuthServer.AspNetCore.AdminApi;
 using AuthServer.AspNetCore.Audit;
+using AuthServer.AspNetCore.Endpoints;
 using AuthServer.AspNetCore.Identity;
 using AuthServer.AspNetCore.Localization;
 using AuthServer.AspNetCore.Protocol;
 using AuthServer.AspNetCore.RateLimiting;
 using AuthServer.AspNetCore.Tenancy;
+using AuthServer.AspNetCore.Upstream;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.ApiScopes;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Clients;
+using AuthServer.Core.Connections;
 using AuthServer.Core.Email;
 using AuthServer.Core.Seeding;
 using AuthServer.Core.Sessions;
@@ -22,6 +25,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -131,7 +135,11 @@ public static class AuthServerServiceCollectionExtensions
             .AddPolicy(AuthServerDefaults.AdminTenantManagePolicy, policy => policy
                 .AddAuthenticationSchemes(AuthServerDefaults.AdminApiAuthenticationScheme)
                 .RequireAuthenticatedUser()
-                .RequireAssertion(context => context.User.HasScope(AdminScopes.TenantManage)));
+                .RequireAssertion(context => context.User.HasScope(AdminScopes.TenantManage)))
+            .AddPolicy(AuthServerDefaults.AdminConnectionsManagePolicy, policy => policy
+                .AddAuthenticationSchemes(AuthServerDefaults.AdminApiAuthenticationScheme)
+                .RequireAuthenticatedUser()
+                .RequireAssertion(context => context.User.HasScope(AdminScopes.ConnectionsManage)));
 
         services.AddRazorPages(pages =>
         {
@@ -143,6 +151,9 @@ public static class AuthServerServiceCollectionExtensions
             pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Account/Passkeys", AuthServerDefaults.SignedInPolicy);
             pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Account/PasskeyAdd", AuthServerDefaults.SignedInPolicy);
             pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Account/PasskeyRemove", AuthServerDefaults.SignedInPolicy);
+            pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Account/ExternalLogins", AuthServerDefaults.SignedInPolicy);
+            pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Account/ExternalLoginAdd", AuthServerDefaults.SignedInPolicy);
+            pages.Conventions.AuthorizeAreaPage(AuthServerDefaults.Area, "/Account/ExternalLoginRemove", AuthServerDefaults.SignedInPolicy);
             pages.Conventions.AuthorizeAreaFolder(AuthServerDefaults.Area, "/Admin", AuthServerDefaults.AdministratorPolicy);
             pages.Conventions.AuthorizeAreaFolder(AuthServerDefaults.Area, "/Admin/Tenants", AuthServerDefaults.OperatorPolicy);
 
@@ -186,6 +197,15 @@ public static class AuthServerServiceCollectionExtensions
         services.TryAddSingleton<AuthenticatorSetupKeys>();
         services.TryAddScoped<PasskeyService>();
         services.TryAddScoped<PasskeyCeremonies>();
+        services.TryAddScoped<ConnectionService>();
+        services.TryAddScoped<ExternalLoginService>();
+        // Calls to tenants' identity providers (ADR-0030): the handler is under a key of AuthServer's own.
+        services.TryAddKeyedSingleton<HttpMessageHandler>(
+            UpstreamBackchannel.HandlerKey, (_, _) => PublicNetwork.CreateHandler(options.Connections.AllowPrivateNetworks));
+        services.TryAddSingleton<UpstreamBackchannel>();
+        services.TryAddSingleton<UpstreamMetadata>();
+        services.TryAddScoped<UpstreamProvider>();
+        services.TryAddScoped<UpstreamCallbackEndpoint>();
         // AuthServer's own counters (ADR-0023), never the app's rate limiting middleware or its options.
         services.TryAddSingleton<RateLimits>();
         services.TryAddScoped<RequestLimits>();
@@ -332,7 +352,13 @@ public static class AuthServerServiceCollectionExtensions
                         await context.HttpContext.RequestServices.GetRequiredService<SessionStampValidator>().ValidateAsync(context);
                     },
                     // Outside a tenant there is no sign-in page to send anyone to: the protected page is simply not there.
-                    OnRedirectToLogin = RedirectInsideTenant,
+                    OnRedirectToLogin = context =>
+                    {
+                        // An app asked for a sign-in now, not one from before: a provider is asked for the same (ADR-0030).
+                        if (context.Properties.GetParameter<bool>(AuthServerDefaults.FreshSignIn))
+                            context.RedirectUri = QueryHelpers.AddQueryString(context.RedirectUri, AuthServerDefaults.FreshSignIn, "true");
+                        return RedirectInsideTenant(context);
+                    },
                     OnRedirectToAccessDenied = RedirectInsideTenant,
                 };
             });

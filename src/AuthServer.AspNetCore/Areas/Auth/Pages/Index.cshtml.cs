@@ -1,5 +1,6 @@
 using AuthServer.AspNetCore.Identity;
 using AuthServer.AspNetCore.Localization;
+using AuthServer.Core.Connections;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Authentication;
@@ -9,7 +10,8 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace AuthServer.AspNetCore.Areas.Auth.Pages;
 
-public sealed class IndexModel(UserManager<User> userManager, AuthServerSignInManager signInManager, SessionService sessions) : PageModel
+public sealed class IndexModel(
+    UserManager<User> userManager, AuthServerSignInManager signInManager, SessionService sessions, ConnectionService connections) : PageModel
 {
     /// <summary>The <c>done</c> code after a password change (ADR-0014).</summary>
     public const string PasswordChanged = "password_changed";
@@ -38,6 +40,12 @@ public sealed class IndexModel(UserManager<User> userManager, AuthServerSignInMa
 
     public bool IsAdministrator { get; private set; }
 
+    /// <summary>The pages that change an account ask for its password: a user who signs in through an identity provider may have none.</summary>
+    public bool HasPassword { get; private set; }
+
+    /// <summary>The user is linked to an identity provider, or is an administrator who can link their account to one (ADR-0030).</summary>
+    public bool HasExternalLogins { get; private set; }
+
     /// <summary>This server can have passkeys (ADR-0026).</summary>
     public bool HasPasskeys => Account.PasskeysModel.AreAvailable(HttpContext);
 
@@ -54,6 +62,9 @@ public sealed class IndexModel(UserManager<User> userManager, AuthServerSignInMa
         FullName = user.FullName;
         Email = user.Email;
         IsAdministrator = User.IsAuthServerAdministrator();
+        HasPassword = user.PasswordHash is not null;
+        HasExternalLogins = user.HasExternalLogin
+            || (user.IsAdministrator && (await connections.ListEnabledAsync(cancellationToken)).Count > 0);
         Sessions = await sessions.ListActiveAsync(user.Id, cancellationToken);
         CurrentSessionId = ServerSessions.SessionId(User);
         return Page();

@@ -8,8 +8,9 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Users;
 /// <summary>
 /// ADR-0011 and ADR-0012: the console asks an administrator for their own password again for each action that can take over or lock
 /// out another administrator (changing their address, sending them a link, disabling or erasing them, removing their authenticator
-/// app, or whether a second factor is required of them, ADR-0028), or make a new one (inviting an administrator). A stolen session alone can't do it. An administrator with an authenticator
-/// app types a code from it too, or a recovery code (ADR-0021).
+/// app or a link to an identity provider, or whether a second factor is required of them, ADR-0028), or make a new one (inviting an
+/// administrator). So does each change to the tenant's identity providers, which can sign in as its users (ADR-0030). A stolen session
+/// alone can't do it. An administrator with an authenticator app types a code from it too, or a recovery code (ADR-0021).
 /// </summary>
 internal static class AdministratorPassword
 {
@@ -21,6 +22,10 @@ internal static class AdministratorPassword
     internal const string InviteAdministrator = "invite_administrator";
     internal const string RemoveMfa = "remove_mfa";
     internal const string MfaRequirement = "mfa_requirement";
+    internal const string RemoveExternalLogin = "remove_external_login";
+    internal const string ConnectionCreate = "connection_create";
+    internal const string ConnectionUpdate = "connection_update";
+    internal const string ConnectionDelete = "connection_delete";
 
     /// <summary>One answer for every refusal: a wrong password, a locked account.</summary>
     internal const string Refusal = "That isn't your password, or your account is locked for now. Nothing was changed.";
@@ -40,6 +45,8 @@ internal static class AdministratorPassword
     internal const string MissingCode = "Type a code from your authenticator app, or a recovery code, with your password: this action asks for it.";
 
     internal const string MissingToInvite = "Type your password: inviting an administrator asks for it.";
+
+    internal const string MissingForConnection = "Type your password: changing how people sign in asks for it.";
 
     /// <summary>Whether an action on <paramref name="user"/> asks for the password: they administer the tenant, and aren't oneself.</summary>
     public static bool IsAsked(User user, bool isSelf) => user.IsAdministrator && !isSelf;

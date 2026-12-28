@@ -1,0 +1,28 @@
+@page "{id:guid}"
+@model DeleteModel
+@{
+    ViewData["Title"] = "Delete sign-in provider";
+}
+
+<section class="card">
+    <h1>Delete sign-in provider</h1>
+    <div asp-validation-summary="ModelOnly" class="errors"></div>
+    <dl class="details">
+        <dt>Name</dt>
+        <dd>@Model.Connection.Name</dd>
+        <dt>Provider</dt>
+        <dd>@ConnectionKinds.Describe(Model.Connection.Kind)</dd>
+        <dt>Email domains</dt>
+        <dd>@string.Join(", ", Model.Connection.Domains)</dd>
+    </dl>
+    <p>Deleting the provider can't be undone. Its users' links to it are deleted with it, and nobody signs in through it any more. The users
+        stay, and so do their open sessions. Those without a password set one with "Forgot your password?" on the sign-in page. Adding the
+        same provider again doesn't bring the links back: users are matched by their address again.</p>
+    <form method="post" class="stacked">
+        <partial name="_YourPassword" model="Model" />
+        <div class="actions">
+            <button type="submit" class="danger">Delete the provider</button>
+            <a asp-page="./Edit" asp-route-id="@Model.Connection.Id">Cancel</a>
+        </div>
+    </form>
+</section>

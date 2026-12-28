@@ -16,10 +16,21 @@
         <dt>@PageTexts.Common_Email</dt>
         <dd>@Model.Email</dd>
     </dl>
-    <p><a asp-page="/Account/ChangePassword">@PageTexts.Account_ChangePassword</a> · <a asp-page="/Account/ChangeEmail">@PageTexts.Account_ChangeEmail</a> · <a asp-page="/Account/TwoStep">@PageTexts.TwoStep_Title</a>@if (Model.HasPasskeys)
+    @if (Model.HasPassword)
     {
-        <text> · <a asp-page="/Account/Passkeys">@PageTexts.Passkeys_Title</a></text>
-    }</p>
+        <p><a asp-page="/Account/ChangePassword">@PageTexts.Account_ChangePassword</a> · <a asp-page="/Account/ChangeEmail">@PageTexts.Account_ChangeEmail</a> · <a asp-page="/Account/TwoStep">@PageTexts.TwoStep_Title</a>@if (Model.HasPasskeys)
+        {
+            <text> · <a asp-page="/Account/Passkeys">@PageTexts.Passkeys_Title</a></text>
+        }</p>
+    }
+    else
+    {
+        <p>@PageTexts.Account_NoPassword</p>
+    }
+    @if (Model.HasExternalLogins)
+    {
+        <p><a asp-page="/Account/ExternalLogins">@PageTexts.ExternalLogins_Title</a></p>
+    }
     @if (Model.IsAdministrator)
     {
         <p><a asp-page="/Admin/Index">@PageTexts.Account_Administration</a></p>

@@ -21,7 +21,7 @@ namespace AuthServer.AspNetCore.AdminApi;
 
 /// <summary>
 /// The admin API (ADR-0004, ADR-0007), at <c>/t/{slug}/api/admin/v1</c>: what a product's back end does to the tenant's users,
-/// clients and API scopes, and what the operators' service clients do to tenants. Each call acts in the tenant of its URL, with a
+/// clients, API scopes and sign-in providers, and what the operators' service clients do to tenants. Each call acts in the tenant of its URL, with a
 /// service client's token from that tenant. Bearer tokens only, so no antiforgery and no cookies.
 /// </summary>
 internal static partial class AdminApiEndpoints
@@ -53,6 +53,7 @@ internal static partial class AdminApiEndpoints
         api.MapGet("audit-events", ListAuditEventsAsync).RequireAuthorization(AuthServerDefaults.AdminAuditReadPolicy);
 
         MapClientsAndScopes(api);
+        MapConnections(api);
         MapTenants(api);
         MapTenant(api);
     }
@@ -472,6 +473,15 @@ internal static partial class AdminApiLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} deleted API scope {ScopeName}.")]
     public static partial void ApiScopeDeleted(ILogger logger, string? clientId, string scopeName);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} created connection {ConnectionId}.")]
+    public static partial void ConnectionCreated(ILogger logger, string? clientId, Guid connectionId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} updated connection {ConnectionId}.")]
+    public static partial void ConnectionUpdated(ILogger logger, string? clientId, Guid connectionId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} deleted connection {ConnectionId}.")]
+    public static partial void ConnectionDeleted(ILogger logger, string? clientId, Guid connectionId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Client {ClientId} created tenant {TenantId}.")]
     public static partial void TenantCreated(ILogger logger, string? clientId, Guid tenantId);

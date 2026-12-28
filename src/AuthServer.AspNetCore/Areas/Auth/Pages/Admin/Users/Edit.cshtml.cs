@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using AuthServer.AspNetCore.Identity;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Audit;
+using AuthServer.Core.Connections;
 using AuthServer.Core.Email;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Tenancy;
@@ -17,7 +18,8 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Users;
 /// out everywhere (ADR-0004). The console manages AuthServer's administrators too, but an administrator can't disable themselves or
 /// change their own email address: either would lock them out, and the tenant might have no other administrator. Changing another
 /// administrator's address, sending them a link or disabling them asks for one's own password (ADR-0011). So does removing their
-/// authenticator app and passkeys (ADR-0021, ADR-0026), and whether a second factor is required of them (ADR-0028).
+/// authenticator app and passkeys (ADR-0021, ADR-0026), whether a second factor is required of them (ADR-0028), and removing one of their
+/// links to an identity provider (ADR-0030).
 /// </summary>
 public sealed class EditModel(
     UserAdminService users,
@@ -25,6 +27,7 @@ public sealed class EditModel(
     AuthServerSignInManager signInManager,
     AuthenticatorService authenticators,
     PasskeyService passkeys,
+    ExternalLoginService externalLogins,
     AuditService audit,
     SessionService sessions,
     ActionTokenService actionTokens,
@@ -48,6 +51,8 @@ public sealed class EditModel(
         ["mfa_required"] = "Two-step sign-in is now required of this user. Where they signed in with their password alone, they sign in "
             + "again.",
         ["mfa_not_required"] = "This user no longer has a requirement of their own. The tenant's still holds, if it has one.",
+        ["external_login_removed"] = "The link is removed: the user's sessions ended and their tokens were revoked. Unless they administer "
+            + "the tenant, the provider links them again at their next sign-in there, if it still answers for their address.",
     };
 
     [BindProperty]
@@ -75,6 +80,9 @@ public sealed class EditModel(
 
     /// <summary>How many passkeys the user has (ADR-0026). Their names are the user's own, and never shown here.</summary>
     public int Passkeys { get; private set; }
+
+    /// <summary>The user's links to identity providers (ADR-0030).</summary>
+    public IReadOnlyList<ExternalLoginSummary> ExternalLogins { get; private set; } = [];
 
     public Guid Id { get; private set; }
 
@@ -195,6 +203,25 @@ public sealed class EditModel(
         return RedirectToPage(new { id, done = "mfa_removed" });
     }
 
+    /// <summary>
+    /// Removes the user's link to an identity provider (ADR-0030): their sessions end and their tokens are revoked. One's own go on
+    /// one's account page.
+    /// </summary>
+    public async Task<IActionResult> OnPostRemoveExternalLoginAsync(Guid id, Guid loginId)
+    {
+        if (await LoadAsync(id, CancellationToken.None) is not { } user)
+            return NotFound();
+
+        if (IsSelf)
+            return Refused(user, ["Remove your own links on your account page."]);
+        if (await PasswordRefusalAsync(user, AdministratorPassword.RemoveExternalLogin) is { } refusal)
+            return refusal;
+
+        // Gone already is what was asked for.
+        await externalLogins.RemoveAsync(user, loginId);
+        return RedirectToPage(new { id, done = "external_login_removed" });
+    }
+
     /// <summary>Requires a second factor of this user, whatever the tenant's setting (ADR-0028). Not a field of the form that saves names.</summary>
     public Task<IActionResult> OnPostRequireMfaAsync(Guid id, CancellationToken cancellationToken) =>
         SetMfaRequiredAsync(id, required: true, cancellationToken);
@@ -279,6 +306,7 @@ public sealed class EditModel(
         MfaEnabled = user.TwoFactorEnabled;
         UserRequiresMfa = user.MfaRequired;
         Passkeys = await passkeys.CountAsync(user, cancellationToken);
+        ExternalLogins = await externalLogins.ListAsync(user, cancellationToken);
         Links = LinksFor(user);
         return user;
     }

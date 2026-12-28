@@ -14,12 +14,14 @@ Users can sign in with a passkey, or add an authenticator app, with recovery cod
 of a tenant's users, or of one of them.
 New passwords are checked against a list of common ones, and each tenant sets their shortest length. Failed sign-ins are limited
 per account and per IP address.
+A tenant's users can sign in with the account they have at work, in Microsoft Entra ID, Google Workspace or another OpenID Connect
+provider.
 Each tenant keeps an append-only record of sign-ins, failures and changes, which its administrators read.
 Pages and emails speak English, French and Haitian Creole, in each tenant's look, and tenants may write their own emails.
 One server hosts many tenants, each a separate identity provider with its own issuer, users, clients and signing key.
 It runs from a container image, and a seed file can create tenants, clients and users at startup, as test and development
 environments need.
-External identity providers are next.
+Provisioning users from a directory (SCIM) is next.
 
 ## Layout
 
@@ -413,6 +415,9 @@ Users can add an authenticator app to their account. A second factor can be requ
   | A password, then a recovery code | `["pwd", "mfa"]` |
   | A passkey | `["pop", "mfa"]` |
   | A password, then a passkey | `["pwd", "pop", "mfa"]` |
+  | The tenant's own provider | `["fed"]` |
+  | The tenant's own provider, then a code from the app, a recovery code or a passkey | `["fed", "otp", "mfa"]`, `["fed", "mfa"]` or `["fed", "pop", "mfa"]` |
+  | The tenant's own provider, trusted for its second factor and stating one | `["fed", "mfa"]` |
 
 - **At rest:** the key is encrypted with ASP.NET Core Data Protection, for its user and tenant. Recovery codes are hashed, like
   passwords. Losing the Data Protection key ring loses every authenticator: recovery codes still work, and administrators can
@@ -436,7 +441,7 @@ a browser only offers a passkey on the domain it was made for.
   sign-in, with two factors: no code follows, also where a second factor is required.
 - **After a password:** where a code is asked, a passkey works instead. Where a second factor is required, a user with a
   passkey and no authenticator is asked for the passkey. Where it isn't, the password alone still works for them.
-- **The password stays:** every user keeps one, and a new password keeps the passkeys. The page shown after an emailed link sets a
+- **The password stays:** a passkey doesn't replace it, and a new password keeps the passkeys. The page shown after an emailed link sets a
   password says so when the user has any, since someone else could have added one.
 - **Lockout:** a refused passkey never counts toward it, and a passkey still works while the account is locked out or its password
   is blocked. Refusals do count toward `RateLimits:FailedSignInsPerIp`. Disabling a user stops their passkeys too.
@@ -454,6 +459,82 @@ address has no passkeys.
 
 After a change of domain, the old passkeys no longer work, but still count as a second factor. Once users have added new ones, they
 should remove the old ones on their account page. An administrator's reset helps those who can't sign in any more.
+
+## Sign-in with a tenant's own provider
+
+A tenant's users can sign in with the account they have at work ([ADR-0030](docs/adr/0030-upstream-openid-connect-per-tenant.md)):
+Microsoft Entra ID, Google Workspace, or any provider that speaks OpenID Connect with the code flow, signed ID tokens and a discovery
+document. A tenant has up to 20 connections to such providers. Its administrator makes them on the console's **Sign-in providers** page,
+which asks for their password, or a back end through the admin API (`/connections`).
+
+**A connection trusts its provider.** Whoever runs the provider can sign in as any of the tenant's users whose address is in the
+connection's domains, administrators apart. List only domains that belong to them.
+
+### Set one up
+
+1. At the provider, register a web application with a client secret:
+   - **Entra ID:** an app registration for accounts in this directory only. In **Token configuration**, add these optional claims to the ID
+     token: `email`, without which nobody can be matched to an account; `xms_edov`, whether the address's domain is verified; `given_name` and
+     `family_name`, for the names of new users; and `amr`, if you want Entra's second factor to count here. Users need an email address in the
+     directory: their user name never counts as one.
+   - **Google Workspace:** an OAuth client of type "Web application", in a project of the Workspace, for internal users.
+   - **Another provider:** a confidential client with the authorization code flow, allowed the scopes `openid`, `profile` and `email`. It must
+     send `email_verified`, in the ID token or from its user info endpoint; without it, only users who are already linked can sign in. A
+     provider that takes only pushed authorization requests isn't supported.
+2. In the console, **Sign-in providers**, **New provider**: the provider's kind, the directory's id (Entra) or the issuer (another provider), the client id
+   and secret, a name for the button, and the email domains. The kind, the directory and the issuer can't change later.
+3. Give the provider the redirect URI that the next page shows: `https://<server>/t/<tenant>/connect/upstream/<id>/callback`.
+4. Tick **Enabled**. The console leaves a new connection off until you do. Note when the client secret expires: sign-in through the
+   provider stops that day.
+
+### What users see
+
+- **The sign-in page asks for the address first,** and shows a button for each provider, "Continue with Contoso". An address in a
+  connection's domains goes to its provider, and any other goes on to the password. That depends on the domain alone, never on whether the
+  address has an account. In a tenant without a connection, the page stays as it was.
+- **"Use a password" always stays,** for administrators, and for when a provider is down.
+- **When an app asks for a fresh sign-in** (`prompt=login`, `max_age`), so is the provider. Whether it really asks again is up to the provider.
+- **The account page** lists the providers a user is linked to.
+
+### Who gets in
+
+1. **Someone already linked:** by the provider's own id for them, whatever their address has become there.
+2. **Else a user with their address,** who is then linked. The address must be in one of the connection's domains (exactly: `contoso.com`
+   isn't `mail.contoso.com`), and the provider must vouch for it: `email_verified` for Google, with the Workspace's domain (`hd`), and for
+   another provider; Entra's word is enough, unless `xms_edov` is false. An invited user becomes active, and their invitation stops working.
+   A user who could sign in already gets an email about it. If nobody had confirmed the account's address, its password, passkeys, authenticator
+   app, links to other providers and sessions go: whoever set them never proved the address was theirs.
+3. **Else a new user,** if the connection has `createUsers`. Without it, the page tells them to ask their administrator.
+
+- **Administrators are never linked by their address.** They add their account themselves, on their account page, with their password: a
+  connection made by mistake, or by someone with a stolen client secret, can't open the console.
+- **A disabled user is refused.** A lockout or a blocked password isn't looked at: both protect the password.
+- **A link can be removed,** by an administrator on the console's user page, or by an administrator for their own account. That ends the
+  user's sessions and their apps' refresh tokens. Someone still at the provider is linked again at their next sign-in: disable the user to keep them out.
+- **Names and addresses aren't updated** from the provider at later sign-ins.
+- **Someone who leaves the organization** keeps the sessions and refresh tokens they have until those end (see "How long sessions and tokens
+  last"): disable the user here too, or shorten the tenant's limits.
+- **A user without a password** can't use the account pages that ask for it: a new address, a passkey, an authenticator app.
+  "Forgot your password?" gives them one, unless `required` is on.
+
+### The rules of a connection
+
+| Rule | When it's on |
+| --- | --- |
+| `createUsers` | Someone without an account gets one at their first sign-in. Off by default |
+| `required` | The provider is the only way in for users of its domains: passwords, passkeys and links to the tenant's other providers are refused, and "Forgot your password?" sends nothing, with the answers those pages always give. It counts from the next sign-in. They can't change their own address either, which would take them out of its domains: an administrator does ([ADR-0031](docs/adr/0031-an-address-whose-provider-is-required.md)). Never for administrators, so a provider that is down doesn't lock the tenant out. Off by default |
+| `trustsSecondFactor` | Someone whose ID token's `amr` has `mfa` isn't asked for a second factor here. If the provider says nothing, they still are. Off by default: AuthServer asks as after a password, when the user has a second factor or needs one |
+| `enabled` | The provider signs users in. Off: no button, and its answers are refused. Sessions already open go on |
+
+Deleting a connection deletes its links and keeps the users; one without a password sets one with "Forgot your password?".
+
+### Calls to providers
+
+The server calls the provider for its discovery document, its keys and its tokens, and for another provider's user info: `https` only, without redirects or a proxy, for at most 10
+seconds and 1 MB. **It never calls a private or local address,** checked when it connects: a tenant's administrator chooses the
+provider's address, and could otherwise reach your internal network. For a provider on your own network, set
+`AuthServer:Connections:AllowPrivateNetworks` to `true`, if you trust every tenant's administrators with that. The provider's tokens
+aren't kept, and its client secret is encrypted with Data Protection and never shown again.
 
 ## Languages, branding and email templates
 
@@ -523,6 +604,7 @@ A product's back end manages the tenant's users, clients and API scopes through 
    | `admin.audit.read` | Reading the audit events |
    | `admin.clients.manage` | The tenant's clients and API scopes, except clients that hold an admin scope |
    | `admin.tenant.manage` | The tenant's own languages, branding and email templates |
+   | `admin.connections.manage` | The tenant's connections to its own sign-in providers. A client that has it can let a provider sign in as any of the tenant's users, administrators apart |
    | `admin.tenants.manage` | Tenants. Only in the `system` tenant, for the operators' automation |
 
 2. Get a token with the client credentials grant:
@@ -563,9 +645,13 @@ A product's back end manages the tenant's users, clients and API scopes through 
 | `GET /tenant/email-templates/{message}/{language}` | The template in effect: `subject`, `body`, and `custom` (whether it's the tenant's own) | `admin.tenant.manage` |
 | `PUT /tenant/email-templates/{message}/{language}` | Saves the tenant's template: `subject`, `body`. Answers the template | `admin.tenant.manage` |
 | `DELETE /tenant/email-templates/{message}/{language}` | Goes back to AuthServer's template. Answers 204 | `admin.tenant.manage` |
+| `GET /connections`, `GET /connections/{id}` | Lists the tenant's connections to sign-in providers, reads one: `kind`, `name`, `issuer`, `clientId`, `domains`, the rules, and `redirectUri`, to register at the provider. Never the secret | `admin.connections.manage` |
+| `POST /connections` | Creates a connection: `kind` (`entra`, `google` or `oidc`), `name`, `clientId`, `clientSecret`, `domains`, `directoryId` (for `entra`), `issuer` (for `oidc`), and optionally `createUsers`, `required`, `trustsSecondFactor` (default `false`) and `enabled` (default `true`). Answers 201 | `admin.connections.manage` |
+| `PATCH /connections/{id}` | Changes `name`, `clientId`, `clientSecret`, `domains` (replaced whole) or the rules. The kind and the issuer are fixed | `admin.connections.manage` |
+| `DELETE /connections/{id}` | Deletes the connection and its users' links. Answers 204 | `admin.connections.manage` |
 
-Users have a `status`: `invited` (no password yet: invited, or registered without having used the link), `active` or
-`disabled`, `mfaEnabled`, whether they have an authenticator app, `mfaRequired`, whether a second factor is required of them (the
+Users have a `status`: `invited` (no way to sign in yet: invited, or registered without having used the link), `active` (a password, or a
+link to the tenant's own provider) or `disabled`, `mfaEnabled`, whether they have an authenticator app, `mfaRequired`, whether a second factor is required of them (the
 user's own setting, not the tenant's `mfa`), and `passkeyCount`, how many passkeys. The audit events tell
 an invitation (`user.created`) from a registration (`user.registered`). Errors are problem details (RFC 9457) with a stable `code`, such as `user.email_taken` (with the existing user's `userId`), `user.not_found`, `validation_failed` or
 `email.not_sent`.
@@ -590,9 +676,11 @@ never cached (`Cache-Control: no-store`).
   new one once, so a secret the API returned never calls the admin API. A public client has no secret to replace (`client.no_secret`). An API scope that a client is allowed
   isn't deleted (`api_scope.in_use`, with the `clientIds`): take it off those clients first. Other codes: `client.not_found`,
   `client.id_taken`, `api_scope.not_found`, `api_scope.name_taken`, `tenant.not_found`, `tenant.slug_taken`,
-  `email_template.not_found` (a message or a language AuthServer doesn't have).
+  `email_template.not_found` (a message or a language AuthServer doesn't have), `connection.not_found`, `connection.domain_taken`
+  (a domain belongs to one connection of the tenant) and `connection.too_many` (20 at most, with 100 domains each).
 - `admin.tenants.manage` works only at `/t/system/api/admin/v1`. The operators' tenant stays active and closed to sign-up.
   `admin.tenant.manage`, without the "s", is any tenant's own settings, in that tenant.
+- `admin.connections.manage` is as sensitive as the users it lets in: give it to a client of its own, or make connections in the console.
 - To invite a user who registered themselves but never used their link, send both actions, not `verify_email` alone: they
   have no password yet ([ADR-0019](docs/adr/0019-registration-sets-the-password-through-its-link.md)).
 
@@ -601,7 +689,7 @@ never cached (`Cache-Control: no-store`).
 Each tenant records what happens to its accounts and settings ([ADR-0006](docs/adr/0006-audit-events.md)): sign-ins and why
 they failed, lockouts, blocked passwords, sign-outs, sessions ended, registrations, links issued and used, sign-ins to apps, revocations,
 changes made through the console or the admin API, password and email changes users make themselves, authenticators set up and
-removed, recovery codes made and used, passkeys added and removed, a password or code refused when the console or the account
+removed, recovery codes made and used, passkeys added and removed, connections to sign-in providers and users' links to them, a password or code refused when the console or the account
 pages asked for it again, and rate limits reached (`request.limited`, once per window; its reason names the limit). Each event says who acted (a user, a service client, an operator, an
 operators' service client, `anonymous` or `system`), on what, from which IP address, and with which client. Events hold ids and codes, never an email
 address, a name or anything a person typed. The database refuses to change or delete them. Read them in the console's
@@ -651,11 +739,11 @@ dotnet test --project tests/AuthServer.ContractTests
 | --- | --- |
 | `AUTHSERVER_CONTRACT_URL` | The server's address. Without it, the suite starts its own server. |
 | `AUTHSERVER_CONTRACT_TENANT` | A tenant for the suite alone. Required with the URL; `system` is refused. |
-| `AUTHSERVER_CONTRACT_CLIENT_ID`, `AUTHSERVER_CONTRACT_CLIENT_SECRET` | A service client of that tenant with `admin.users.manage`, `admin.audit.read`, `admin.clients.manage` and `admin.tenant.manage`, made in its console or by a seed file such as [deploy/seed/contract-suite.json](deploy/seed/contract-suite.json). |
+| `AUTHSERVER_CONTRACT_CLIENT_ID`, `AUTHSERVER_CONTRACT_CLIENT_SECRET` | A service client of that tenant with `admin.users.manage`, `admin.audit.read`, `admin.clients.manage`, `admin.tenant.manage` and `admin.connections.manage`, made in its console or by a seed file such as [deploy/seed/contract-suite.json](deploy/seed/contract-suite.json). |
 | `AUTHSERVER_CONTRACT_OPERATOR_CLIENT_ID`, `AUTHSERVER_CONTRACT_OPERATOR_CLIENT_SECRET` | Optional: a service client of the `system` tenant with `admin.tenants.manage`. Without it, the tenants tests are skipped. |
 
 - **Use a staging server and a tenant of its own.** The suite creates users at `example.test` addresses, and clients and API scopes
-  whose names start with `contract-`. It erases the users and deletes the clients and scopes when each test ends, but erased users
+  whose names start with `contract-`, and connections to sign-in providers that don't exist, turned off. It erases the users and deletes the clients, scopes and connections when each test ends, but erased users
   keep their row and their audit events stay. With the operators' client, it also creates tenants named `contract-…` and leaves them
   suspended: tenants aren't deleted. It changes the tenant's accent color, sender name and logo, and its English
   `password_reset` template, and puts back what was there when each test ends.
@@ -693,7 +781,8 @@ All settings live under `AuthServer` unless noted.
 | `EmailChangeLifetime` | How long a link that changes a user's email address works. Default: 1 day. At most 30 days. |
 | `LinkRequestInterval` | The shortest time between two links of one kind that users ask for themselves: "Forgot your password?", a new confirmation link, an email change. Registration's link counts as one: "Forgot your password?" sends a new one only after this time, unless registration's email couldn't be sent. Default: 5 minutes. `00:00:00` turns it off; at most 1 day. |
 | `AuditRetention` | How long audit events, with their IP addresses, are kept in every tenant; older ones are deleted each hour. Days (`365`), or days and a time (`365.00:00:00`): `24:00:00` means 24 days in .NET, not a day. Default: 365 days. From 1 to 36,500 days (100 years). |
-| `RateLimits:FailedSignInsPerIp:Permits` / `Window` | Failed sign-ins, passwords and codes, from one IP address in all tenants together (an IPv6 address counts by its /64 network). Default: 100 per 15 minutes. As for each limit with a window: that many at once, then refilled evenly; `Permits` is at most 1,000,000 and 0 turns the limit off; `Window` is from 1 second to 1 day. |
+| `Connections:AllowPrivateNetworks` | Lets the server call tenants' sign-in providers at private or local addresses, for a provider on your own network. Default: `false`. Tenants' administrators choose the addresses it calls: never turn it on for a server whose tenants you don't trust with that network. See "Sign-in with a tenant's own provider". |
+| `RateLimits:FailedSignInsPerIp:Permits` / `Window` | Failed sign-ins, passwords, codes, passkeys and refused answers of sign-in providers, from one IP address in all tenants together (an IPv6 address counts by its /64 network). Default: 100 per 15 minutes. As for each limit with a window: that many at once, then refilled evenly; `Permits` is at most 1,000,000 and 0 turns the limit off; `Window` is from 1 second to 1 day. |
 | `RateLimits:ChecksAtOncePerIp` | Password and code checks running at the same moment for one IP address; 100 more wait their turn. Default: 4. At most 1,000; 0 turns it off. With 0, or a high number, more failures sent at once get past `FailedSignInsPerIp`, and their address stays refused for longer afterwards: each one is paid back first. |
 | `RateLimits:SignInsPerEmail:Permits` / `Window` | Sign-in attempts, right or wrong, for one typed email address in one tenant. Default: 30 per 5 minutes. |
 | `RateLimits:EmailRequestsPerIp:Permits` / `Window` | "Forgot your password?" and registration forms from one IP address, in all tenants together. Default: 30 per 15 minutes. |
@@ -732,8 +821,8 @@ Before production:
 - Use Npgsql's own connection pool, or a pooler in session mode. Not a transaction- or statement-mode pooler, and not
   `No Reset On Close=true`: the server sets the tenant on each connection it opens.
 - Back up the Data Protection key ring (`auth.data_protection_keys`) with the database and its certificate. Without them,
-  the tenants' signing keys can't be read and every tenant's requests fail, and users' authenticator apps stop working: their
-  recovery codes still do. To start over, delete the rows of
+  the tenants' signing keys can't be read and every tenant's requests fail, users' authenticator apps stop working (their
+  recovery codes still do), and sign-in providers need their client secrets typed again. To start over, delete the rows of
   `auth.signing_keys` as a superuser and restart: each tenant gets a new key, and the tokens issued before stop validating.
 
 ## Run it inside another app
@@ -768,7 +857,9 @@ its security stamp validators and their settings stay its own: the server's chec
 cookie scheme, `AuthServer.TwoFactor`, never Identity's two-factor schemes, and Identity's TOTP provider under its own name,
 `AuthServer.Authenticator`, so a provider the app registers under Identity's default name stays the app's. Passkeys are checked by
 Identity's `PasskeyHandler` with options of AuthServer's own, and kept in its own table: the app's `IdentityPasskeyOptions`,
-`IPasskeyHandler<TUser>` and `IdentityOptions.Stores.SchemaVersion` stay its own. If the app has
+`IPasskeyHandler<TUser>` and `IdentityOptions.Stores.SchemaVersion` stay its own. Tenants' own sign-in providers go through ASP.NET Core's
+OpenID Connect handler, which AuthServer makes for each request with its own options and HTTP client: it registers no scheme and no
+`OpenIdConnectOptions`, so the app's `AddOpenIdConnect` is apart. If the app has
 passkeys of its own on the same domain, a browser may offer them on AuthServer's sign-in page, which refuses them. If the app sends
 a content security policy, AuthServer's pages need `script-src 'self'` for passkeys. AuthServer's password rules
 and the app's don't meet either: it neither sets nor reads `IdentityOptions.Password`. To add a check of your own for AuthServer's
@@ -795,7 +886,7 @@ AuthServer's database context tries an operation again when PostgreSQL refuses i
 serialization failure or a deadlock). So don't call AuthServer's services inside a transaction of your own on `AuthServerDbContext`,
 or inside a `TransactionScope`: EF Core refuses a retrying strategy's operations there.
 
-Emailed links carry their secret in the URL. Keep `Microsoft.AspNetCore` logging at `Warning` (the standalone server's
+Emailed links carry their secret in the URL, and so do sign-in providers' answers (a code that works once). Keep `Microsoft.AspNetCore` logging at `Warning` (the standalone server's
 default): at `Information`, ASP.NET Core logs every request's URL. HTTP logging, tracing and proxies that record full URLs
 would keep them as well.
 

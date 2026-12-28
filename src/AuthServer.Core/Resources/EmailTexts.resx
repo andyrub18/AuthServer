@@ -117,4 +117,12 @@ The link works for {{expires}}. If it wasn't you, ignore this email.</value>
 
 If you didn't add it, sign in, remove it under “Passkeys” on your account page, then change your password. If you can't sign in, contact whoever manages your account at {{tenant}}.</value>
   </data>
+  <data name="external_login_added_subject" xml:space="preserve">
+    <value>Your account can now be signed in to through another provider</value>
+  </data>
+  <data name="external_login_added_body" xml:space="preserve">
+    <value>Your account at {{tenant}} was linked to an account at a sign-in provider that {{tenant}} uses, on {{changed_at}}. Whoever has that other account can sign in to yours without its password.
+
+If this wasn't you, contact whoever manages your account at {{tenant}}.</value>
+  </data>
 </root>

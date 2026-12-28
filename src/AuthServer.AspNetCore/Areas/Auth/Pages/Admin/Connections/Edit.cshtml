@@ -1,0 +1,70 @@
+@page "{id:guid}"
+@model EditModel
+@{
+    ViewData["Title"] = "Edit sign-in provider";
+}
+
+<section class="card">
+    <h1>Edit sign-in provider</h1>
+    @if (Model.Notice is { } notice)
+    {
+        <p class="notice">@notice</p>
+    }
+    <dl class="details">
+        <dt>Provider</dt>
+        <dd>@ConnectionKinds.Describe(Model.Connection.Kind)</dd>
+        <dt>Issuer</dt>
+        <dd><code>@Model.Connection.Issuer</code></dd>
+        <dt>Redirect URI</dt>
+        <dd><code id="redirect-uri">@Model.RedirectUri</code></dd>
+        <dt>State</dt>
+        <dd>@(Model.Connection.Enabled ? "Enabled" : "Disabled")</dd>
+        <dt>Created</dt>
+        <dd>@Model.Connection.CreatedAt.ToString("yyyy-MM-dd HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture)</dd>
+        <dt>Id</dt>
+        <dd><code>@Model.Connection.Id</code></dd>
+    </dl>
+    <p class="hint">Register the redirect URI at the provider, exactly as written.
+        @if (Model.Connection.Kind is AuthServer.Core.Connections.ConnectionKind.Entra)
+        {
+            <text>In Microsoft Entra ID, also add the optional claims <code>email</code> and <code>xms_edov</code> to the ID token: without
+                <code>email</code>, nobody can be matched to an account. Add <code>amr</code> as well if you trust its second factor.</text>
+        }
+    </p>
+    <p class="notice">Trusting a provider means that it can sign in as any of this tenant's users whose address is in the domains below,
+        administrators apart.</p>
+
+    <form method="post" class="stacked">
+        <div asp-validation-summary="ModelOnly" class="errors"></div>
+
+        <label asp-for="Input.Name">Name</label>
+        <input asp-for="Input.Name" autocomplete="off" />
+        <span class="hint">On the sign-in page's button: "Continue with …".</span>
+        <span asp-validation-for="Input.Name" class="field-error"></span>
+
+        <label asp-for="Input.ClientId">Client id</label>
+        <input asp-for="Input.ClientId" autocomplete="off" />
+        <span asp-validation-for="Input.ClientId" class="field-error"></span>
+
+        <label for="client-secret">New client secret</label>
+        <input id="client-secret" name="ClientSecret" type="password" autocomplete="new-password" />
+        <span class="hint">Leave empty to keep the one stored. Providers' secrets expire: replace it here before it does.</span>
+
+        <partial name="_Rules" for="Input" />
+
+        <partial name="_YourPassword" model="Model" />
+
+        <div class="actions">
+            <button type="submit">Save</button>
+            <a asp-page="./Index">Back to sign-in providers</a>
+        </div>
+    </form>
+</section>
+
+<section class="card">
+    <h2>Deletion</h2>
+    <p class="hint">To stop using this provider for a while, disable it instead: its users keep their links to it.</p>
+    <div class="actions">
+        <a class="button danger" asp-page="./Delete" asp-route-id="@Model.Connection.Id">Delete…</a>
+    </div>
+</section>

@@ -52,7 +52,7 @@ internal static class TokenEndpoint
             ?? throw new InvalidOperationException("The token principal cannot be retrieved.");
 
         var user = await userManager.FindByIdAsync(principal.GetClaim(Claims.Subject) ?? string.Empty);
-        if (user is null || !await signInManager.IsAllowedAsync(user))
+        if (user is null || !await signInManager.IsAllowedAsync(user, principal))
             return OpenIddictResults.Forbid(Errors.InvalidGrant, "The user is no longer allowed to sign in.");
 
         // A password change or "sign out everywhere" rotates the security stamp; tokens issued before it stop working.

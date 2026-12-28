@@ -116,4 +116,12 @@ Lyen an bon pandan {{expires}}. Si se pa t ou, pa okipe imèl sa a.</value>
 
 Si se pa ou ki ajoute l, konekte, retire l nan « Kle aksè » sou paj kont ou, epi chanje modpas ou. Si ou pa ka konekte, kontakte moun ki jere kont ou nan {{tenant}}.</value>
   </data>
+  <data name="external_login_added_subject" xml:space="preserve">
+    <value>Kounye a, yo ka konekte nan kont ou ak yon lòt founisè</value>
+  </data>
+  <data name="external_login_added_body" xml:space="preserve">
+    <value>Yo lye kont ou nan {{tenant}} ak yon kont kay yon founisè koneksyon {{tenant}} sèvi ak li, le {{changed_at}}. Moun ki gen lòt kont sa a ka konekte nan kont pa w la san modpas li.
+
+Si se pa ou menm, kontakte moun ki jere kont ou nan {{tenant}}.</value>
+  </data>
 </root>

@@ -42,7 +42,8 @@ internal sealed class InProcessServer : WebApplicationFactory<Program>
         var tenant = Succeeded(created);
         TenantSlug = tenant.Slug;
 
-        Client = await CreateServiceClientAsync(tenant, AdminScopes.UsersManage, AdminScopes.AuditRead, AdminScopes.ClientsManage, AdminScopes.TenantManage);
+        Client = await CreateServiceClientAsync(
+            tenant, AdminScopes.UsersManage, AdminScopes.AuditRead, AdminScopes.ClientsManage, AdminScopes.TenantManage, AdminScopes.ConnectionsManage);
         Operator = await CreateServiceClientAsync(system, AdminScopes.TenantsManage);
     }
 

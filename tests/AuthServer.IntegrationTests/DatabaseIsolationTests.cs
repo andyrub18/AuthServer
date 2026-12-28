@@ -58,6 +58,7 @@ public sealed class DatabaseIsolationTests(AuthServerFactory factory)
         Assert.Contains("signing_keys", tenantTables);
         Assert.Contains("tenant_logos", tenantTables);
         Assert.Contains("email_templates", tenantTables);
+        Assert.All(["connections", "connection_domains", "external_logins"], table => Assert.Contains(table, tenantTables));
     }
 
     [Fact]

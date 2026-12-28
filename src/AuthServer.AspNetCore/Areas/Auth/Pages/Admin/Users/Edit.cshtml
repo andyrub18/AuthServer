@@ -28,6 +28,8 @@
         <dd>@(Model.MfaEnabled ? "On: an authenticator app and recovery codes" : "Off")</dd>
         <dt>Passkeys</dt>
         <dd>@Model.Passkeys</dd>
+        <dt>Sign-in providers</dt>
+        <dd>@(Model.ExternalLogins.Count == 0 ? "None" : string.Join(", ", Model.ExternalLogins.Select(login => login.ConnectionName)))</dd>
         <dt>Second factor</dt>
         <dd>@((Model.TenantRequiresMfa, Model.UserRequiresMfa) switch
         {
@@ -256,6 +258,45 @@
             <div class="actions">
                 <button type="submit" class="danger">Remove two-step sign-in</button>
             </div>
+        </form>
+    </section>
+}
+
+@if (Model.ExternalLogins.Count > 0 && !Model.IsSelf)
+{
+    <section class="card">
+        <h2>Sign-in providers</h2>
+        <form method="post" asp-page-handler="RemoveExternalLogin" asp-route-id="@Model.Id" class="stacked">
+            <p class="hint">The identity providers this user signs in with. Removing a link ends their sessions and revokes their tokens. The
+                provider links them again at their next sign-in there, if it still answers for their address: to keep them out, disable
+                them.</p>
+            <table>
+                <thead>
+                <tr><th>Provider</th><th>Linked</th><th>Last used</th><th></th></tr>
+                </thead>
+                <tbody>
+                @foreach (var login in Model.ExternalLogins)
+                {
+                    <tr>
+                        <td>@login.ConnectionName</td>
+                        <td>@login.CreatedAt.ToString("yyyy-MM-dd HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture)</td>
+                        <td>@(login.LastUsedAt?.ToString("yyyy-MM-dd HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture) ?? "Never")</td>
+                        <td><button type="submit" name="loginId" value="@login.Id" class="danger">Remove</button></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+            @if (Model.AsksPassword)
+            {
+                <label for="password-external-login">Your password</label>
+                <input id="password-external-login" name="YourPassword" type="password" autocomplete="current-password" />
+                @if (Model.AsksCode)
+                {
+                    <label for="code-external-login">Code from your authenticator app, or a recovery code</label>
+                    <input id="code-external-login" name="YourCode" autocomplete="one-time-code" />
+                }
+                <span class="hint">This user administers the tenant: removing one of their links asks for your own password.</span>
+            }
         </form>
     </section>
 }

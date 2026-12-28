@@ -20,6 +20,7 @@ public sealed class AccessContractTests(ContractServer server)
     [InlineData("GET", "scopes")]
     [InlineData("GET", "tenant")]
     [InlineData("GET", "tenant/email-templates")]
+    [InlineData("GET", "connections")]
     public async Task A_call_without_a_token_answers_401(string method, string path)
     {
         using var response = await _consumer.AdminAsync(new HttpMethod(method), path, method == "POST" ? "{}" : null, anonymous: true);
@@ -74,6 +75,7 @@ public sealed class AccessContractTests(ContractServer server)
     [InlineData("GET", "tenants", "admin.users.manage admin.audit.read admin.clients.manage")]
     [InlineData("GET", "tenant", "admin.users.manage admin.audit.read admin.clients.manage")]
     [InlineData("GET", "tenant/email-templates/invitation/en", "admin.users.manage admin.audit.read admin.clients.manage")]
+    [InlineData("GET", "connections", "admin.users.manage admin.audit.read admin.clients.manage admin.tenant.manage")]
     public async Task A_token_without_the_scope_a_call_needs_answers_403(string method, string path, string scope)
     {
         var token = await _consumer.AdminTokenAsync(scope);

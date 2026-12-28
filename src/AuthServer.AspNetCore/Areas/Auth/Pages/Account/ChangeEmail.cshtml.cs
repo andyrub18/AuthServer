@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using AuthServer.AspNetCore.Identity;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Audit;
+using AuthServer.Core.Connections;
 using AuthServer.Core.Email;
 using AuthServer.Core.Tenancy;
 using AuthServer.Core.Users;
@@ -13,12 +14,14 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Account;
 /// <summary>
 /// Changing one's email address (ADR-0014): the current password first, with lockout counted, then a link to the new address. The
 /// address changes only when that link is used, so a mistyped one locks nobody out. Whether another account has the new address
-/// isn't said here: the link says so to whoever holds it.
+/// isn't said here: the link says so to whoever holds it. A user whose identity provider is their only way in can't change it
+/// themselves (ADR-0031): another address would take them out of that rule.
 /// </summary>
 public sealed class ChangeEmailModel(
     AuthServerSignInManager signInManager,
     AuthenticatorService authenticators,
     ActionTokenService actionTokens,
+    ConnectionService connections,
     EmailComposer emailComposer,
     IEmailSender emailSender,
     ITenantContext tenantContext,
@@ -36,10 +39,13 @@ public sealed class ChangeEmailModel(
 
     public string? CurrentEmail { get; private set; }
 
+    /// <summary>The page says that an administrator changes the address, instead of showing its form.</summary>
+    public bool Managed { get; private set; }
+
     /// <summary>Whether the user has an authenticator app, so the page asks a code with the password (ADR-0021).</summary>
     public bool AsksCode { get; private set; }
 
-    public async Task<IActionResult> OnGetAsync()
+    public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
         var user = await signInManager.UserManager.GetUserAsync(User);
         if (user is null)
@@ -47,6 +53,7 @@ public sealed class ChangeEmailModel(
 
         CurrentEmail = user.Email;
         AsksCode = user.TwoFactorEnabled;
+        Managed = await connections.IsOnlyWayInAsync(user, cancellationToken);
         return Page();
     }
 
@@ -58,7 +65,9 @@ public sealed class ChangeEmailModel(
 
         CurrentEmail = user.Email;
         AsksCode = user.TwoFactorEnabled;
-        if (!ModelState.IsValid)
+        // Before the password: nothing to check for a change that isn't theirs to make.
+        Managed = await connections.IsOnlyWayInAsync(user, cancellationToken);
+        if (Managed || !ModelState.IsValid)
             return Page();
 
         var check = await CurrentPassword.CheckAsync(signInManager, authenticators, audit, user, Input.CurrentPassword, Input.Code, Action, target: null);
@@ -81,6 +90,13 @@ public sealed class ChangeEmailModel(
         {
             // Logged by the user's id (ADR-0013); the link was deleted.
             ModelState.AddModelError(string.Empty, Resources.PageTexts.Common_EmailNotSent);
+            return Page();
+        }
+
+        // The rule was turned on since this request began.
+        if (sent.Code == ActionTokenService.EmailManaged.Code)
+        {
+            Managed = true;
             return Page();
         }
 

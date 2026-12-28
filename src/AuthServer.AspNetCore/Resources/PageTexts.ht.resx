@@ -312,6 +312,9 @@
   <data name="ChangeEmail_Invalid" xml:space="preserve">
     <value>Adrès imèl la pa valab.</value>
   </data>
+  <data name="ChangeEmail_Managed" xml:space="preserve">
+    <value>Òganizasyon ou jere adrès ou. Mande administratè ou chanje l.</value>
+  </data>
   <data name="Logout_Title" xml:space="preserve">
     <value>Dekoneksyon</value>
   </data>
@@ -376,7 +379,7 @@
     <value>Kòd sa a pa bon.</value>
   </data>
   <data name="LoginSetup_Intro" xml:space="preserve">
-    <value>Pou konekte isit la, kounye a gen de etap: modpas ou, apre sa yon kòd ki soti nan yon aplikasyon otantifikasyon sou telefòn ou. Konfigire youn pou kontinye.</value>
+    <value>Pou konekte isit la, kounye a gen yon dezyèm etap: yon kòd ki soti nan yon aplikasyon otantifikasyon sou telefòn ou. Konfigire youn pou kontinye.</value>
   </data>
   <data name="Setup_Title" xml:space="preserve">
     <value>Konfigire yon aplikasyon otantifikasyon</value>
@@ -563,5 +566,83 @@
   </data>
   <data name="Action_PasskeysLeft" xml:space="preserve">
     <value>Kle aksè sou kont sa a: {0}. Yo toujou ka konekte. Si gen youn ou pa rekonèt, retire l nan « Kle aksè » sou paj kont ou.</value>
+  </data>
+  <data name="Login_Continue" xml:space="preserve">
+    <value>Kontinye</value>
+  </data>
+  <data name="Login_ContinueWith" xml:space="preserve">
+    <value>Kontinye ak {0}</value>
+  </data>
+  <data name="Login_UsePassword" xml:space="preserve">
+    <value>Sèvi ak yon modpas</value>
+  </data>
+  <data name="Login_OtherWays" xml:space="preserve">
+    <value>Lòt fason pou konekte</value>
+  </data>
+  <data name="Provider_Refused" xml:space="preserve">
+    <value>Kont sa a pa t ka konekte w isit la. Eseye ankò, oswa mande administratè ou.</value>
+  </data>
+  <data name="Provider_Denied" xml:space="preserve">
+    <value>Koneksyon an anile kay founisè ou. Eseye ankò, oswa chwazi yon lòt fason pou konekte.</value>
+  </data>
+  <data name="Provider_Unreachable" xml:space="preserve">
+    <value>Nou pa ka kontakte founisè koneksyon ou a kounye a. Eseye ankò nan kèk minit, oswa chwazi yon lòt fason pou konekte.</value>
+  </data>
+  <data name="Provider_NoAccount" xml:space="preserve">
+    <value>Pa gen kont pou ou isit la. Mande administratè ou.</value>
+  </data>
+  <data name="Account_NoPassword" xml:space="preserve">
+    <value>Ou konekte ak yon founisè koneksyon, epi ou pa gen modpas isit la.</value>
+  </data>
+  <data name="ExternalLogins_Title" xml:space="preserve">
+    <value>Founisè koneksyon</value>
+  </data>
+  <data name="ExternalLogins_Intro" xml:space="preserve">
+    <value>Kont sa yo, kay founisè koneksyon òganizasyon ou, konekte w isit la san modpas ou.</value>
+  </data>
+  <data name="ExternalLogins_None" xml:space="preserve">
+    <value>Poko gen okenn kont ki lye.</value>
+  </data>
+  <data name="ExternalLogins_Provider" xml:space="preserve">
+    <value>Founisè</value>
+  </data>
+  <data name="ExternalLogins_LinkedOn" xml:space="preserve">
+    <value>Lye</value>
+  </data>
+  <data name="ExternalLogins_Managed" xml:space="preserve">
+    <value>Administratè ou jere lyen sa yo.</value>
+  </data>
+  <data name="ExternalLogins_Link" xml:space="preserve">
+    <value>Lye yon kont kay {0}</value>
+  </data>
+  <data name="ExternalLogins_Added" xml:space="preserve">
+    <value>Kont sa a lye. Kounye a ou ka konekte avè l.</value>
+  </data>
+  <data name="ExternalLogins_Removed" xml:space="preserve">
+    <value>Lyen an retire. Tout lòt navigatè, ak aplikasyon ki rete konekte pou ou yo, dekonekte.</value>
+  </data>
+  <data name="ExternalLogins_AlreadyLinked" xml:space="preserve">
+    <value>Nou pa lye kont sa a: li lye ak yon moun deja, oswa ou gen yon lòt kay founisè sa a.</value>
+  </data>
+  <data name="ExternalLogins_Back" xml:space="preserve">
+    <value>Retounen nan founisè koneksyon ou yo</value>
+  </data>
+  <data name="ExternalLoginAdd_Title" xml:space="preserve">
+    <value>Lye yon kont</value>
+  </data>
+  <data name="ExternalLoginAdd_Intro" xml:space="preserve">
+    <value>Tape modpas ou anvan, pou okenn lòt moun pa ka lye yon kont ak pa w la. Apre sa, konekte kay {0}.</value>
+  </data>
+  <data name="ExternalLoginRemove_Title" xml:space="preserve">
+    <value>Retire yon lyen</value>
+  </data>
+  <data name="ExternalLoginRemove_Intro" xml:space="preserve">
+    <value>Kont ou kay {0} p ap konekte w isit la ankò.</value>
+  </data>
+  <data name="ExternalLoginRemove_Hint" xml:space="preserve">
+    <value>Tout lòt navigatè, ak aplikasyon ki rete konekte pou ou yo, ap dekonekte. Sa a ap rete konekte.</value>
+  </data>
+  <data name="ExternalLoginRemove_Submit" xml:space="preserve">
+    <value>Retire lyen an</value>
   </data>
 </root>

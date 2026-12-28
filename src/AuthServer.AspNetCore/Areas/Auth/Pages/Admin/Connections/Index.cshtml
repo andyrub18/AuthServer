@@ -1,0 +1,46 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Sign-in providers";
+}
+
+<div class="toolbar">
+    <h1>Sign-in providers</h1>
+    <a class="button" asp-page="./Create">New provider</a>
+</div>
+
+@if (Model.Deleted)
+{
+    <p class="notice">The provider is deleted, with its users' links to it. The users stay: "Forgot your password?" lets them set a password.</p>
+}
+<p class="muted">The identity providers that this tenant's users sign in with instead of a password: their employer's Microsoft Entra ID or
+    Google Workspace, or any other OpenID Connect provider.</p>
+
+@if (Model.Connections.Count == 0)
+{
+    <p class="muted">No sign-in providers yet.</p>
+}
+else
+{
+    <table>
+        <thead>
+        <tr><th>Name</th><th>Kind</th><th>Email domains</th><th>State</th></tr>
+        </thead>
+        <tbody>
+        @foreach (var connection in Model.Connections)
+        {
+            <tr>
+                <td><a asp-page="./Edit" asp-route-id="@connection.Id">@connection.Name</a></td>
+                <td>@ConnectionKinds.Describe(connection.Kind)</td>
+                <td>@string.Join(", ", connection.Domains)</td>
+                <td>@(connection switch
+                {
+                    { Enabled: false } => "Disabled",
+                    { Required: true } => "Enabled, the only way in",
+                    _ => "Enabled",
+                })</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}

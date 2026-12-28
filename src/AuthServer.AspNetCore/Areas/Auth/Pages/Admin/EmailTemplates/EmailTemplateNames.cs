@@ -16,6 +16,7 @@ internal static class EmailTemplateNames
         EmailMessages.EmailChange => "The link sent to a new address",
         EmailMessages.EmailChanged => "The notice to an old address that it changed",
         EmailMessages.PasskeyAdded => "The notice to a user that a passkey was added to their account",
+        EmailMessages.ExternalLoginAdded => "The notice to a user that their account can be signed in to with an identity provider",
         _ => message,
     };
 }

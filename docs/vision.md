@@ -1,7 +1,7 @@
 # AuthServer: vision and offering
 
 - **Status:** Draft, under discussion with the project owner. Sections marked **Proposed** aren't decided; section 9 lists what is.
-- **Last reviewed:** 2026-12-27
+- **Last reviewed:** 2026-12-28
 - **Name:** "AuthServer" is a placeholder.
 
 ## 1. What it is
@@ -61,7 +61,7 @@ What it needs from an identity provider, and the generic feature that meets each
 | The invitation and the pages in French, Haitian Creole and English, in the user's language | Localization of pages and emails, with those three shipped | 4 |
 | **SaaS:** each tenant's invitation and sign-in pages in its own branding (Keycloak's shared realm can't do this) | Per-tenant branding | 4 |
 | MFA, brute-force protection, password policy | MFA step (authenticator apps and a tenant's requirement done, [ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md); passkeys done, [ADR-0026](adr/0026-passkeys.md); a requirement for one user done, [ADR-0028](adr/0028-requiring-a-second-factor-for-one-user.md)), lockout and rate limits (done, [ADR-0023](adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)), password policy with a length per tenant (done, [ADR-0024](adr/0024-password-policy.md)) | 5 |
-| Per-customer SSO (Entra ID, Google Workspace), then SAML and LDAP/AD | Upstream identity providers per tenant | 6–9 |
+| Per-customer SSO (Entra ID, Google Workspace), then SAML and LDAP/AD | Upstream identity providers per tenant (OpenID Connect built, [ADR-0030](adr/0030-upstream-openid-connect-per-tenant.md)) | 6–9 |
 | SCIM provisioning, and directory groups the app maps to its own roles | SCIM, with groups as identity data | 7 |
 | Machine access for its public API | Client credentials, per tenant | 3 |
 
@@ -75,12 +75,12 @@ What it needs from an identity provider, and the generic feature that meets each
 | **System tenant** | The reserved tenant whose users are the operators, and whose service clients may manage tenants (Keycloak's `master` realm, as a row) |
 | **User** | A person in one tenant. Their id is the `sub` of their tokens. The same email in two tenants is two users |
 | **Credential** | Something a user proves: a password, a TOTP app, a passkey, recovery codes |
-| **External login** | A link from a user to an account at an upstream identity provider (issuer and subject) |
+| **External login** | A link from a user to an account at an upstream identity provider (the connection, and the provider's id for the person) |
 | **Session** | A user's signed-in state on one browser, kept on the server so it can be listed and ended |
 | **Action token** | A single-use link sent by email: an invitation, an email check, a password reset |
 | **Client** | An app registered in a tenant: web (confidential), SPA or native (public), service (machine), or API (a resource server that introspects the tokens sent to it) |
 | **API scope** | Access to an API, requested by clients, carried in access tokens with the API as audience |
-| **Identity provider connection** | A tenant's link to an upstream identity provider: OpenID Connect, SAML or LDAP |
+| **Identity provider connection** | A tenant's link to an upstream identity provider: OpenID Connect, SAML or LDAP. `Connection` in the code, "sign-in provider" on the console's pages |
 | **Audit event** | A record of a security or administration action, in its tenant |
 | **Email template** | A tenant's own subject and body for one of AuthServer's emails, in one language. Every email goes through the server's one SMTP relay |
 
@@ -90,15 +90,15 @@ What it needs from an identity provider, and the generic feature that meets each
 | --- | --- | --- | --- |
 | Tenant | slug, display name, status (active, suspended), languages (default, enabled), branding (accent color, email sender name; the logo in `tenant_logos`, tenant-owned), sign-in settings (sign-up mode, password policy, MFA policy, session and token lifetimes) | own table, global | 2; languages and branding in 4 ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)); the MFA policy (`mfa`) in 5 ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)), the password policy (`password_min_length`) in 5 ([ADR-0024](adr/0024-password-policy.md)), and the five lifetimes in 5 ([ADR-0029](adr/0029-session-and-token-lifetimes-per-tenant.md)) |
 | Signing key | the tenant's token signing keys (RSA, RS256), current and previous | own table, with `tenant_id`; the private key encrypted with Data Protection ([ADR-0001](adr/0001-tenancy-model.md)) | 2 |
-| User | email (unique in its tenant), email verified, names, language, status (invited, active, disabled; derived from the password and `disabled_at`), password hash, wrong passwords in a row, security stamp, lockout, whether a second factor is required of them, created and last sign-in times, administrator flag | Identity's `users`, with `tenant_id` | 1 → 2; language and status in 3 ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); `failed_passwords` in 5 ([ADR-0024](adr/0024-password-policy.md)), and `mfa_required` ([ADR-0028](adr/0028-requiring-a-second-factor-for-one-user.md)) |
+| User | email (unique in its tenant), email verified, names, language, status (invited, active, disabled; derived from the password, the external logins and `disabled_at`), password hash, wrong passwords in a row, security stamp, lockout, whether a second factor is required of them, created and last sign-in times, administrator flag | Identity's `users`, with `tenant_id` | 1 → 2; language and status in 3 ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); `failed_passwords` in 5 ([ADR-0024](adr/0024-password-policy.md)), and `mfa_required` ([ADR-0028](adr/0028-requiring-a-second-factor-for-one-user.md)) |
 | Credential | TOTP key and recovery codes; passkeys | Identity's `user_tokens`, the key encrypted with Data Protection and the codes hashed ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)); passkeys in a table of AuthServer's own, `user_passkeys`, with `tenant_id`: public key, counter, name, when added and last used ([ADR-0026](adr/0026-passkeys.md)) | 5 (done) |
-| External login | provider connection, upstream subject | Identity's `user_logins` | 6 |
+| External login | provider connection, upstream subject, when linked and last used | own table `external_logins`, with `tenant_id`; Identity's `user_logins` stays unused ([ADR-0030](adr/0030-upstream-openid-connect-per-tenant.md)) | 6 (done) |
 | Session | user, created (`auth_time`), last seen, how they authenticated (`amr`); its id is the `sid` claim. When it ends is computed from its tenant's limits, not stored | own table, with `tenant_id` ([ADR-0002](adr/0002-server-side-sessions.md), amended by [ADR-0029](adr/0029-session-and-token-lifetimes-per-tenant.md)) | 3 (done) |
 | Action token | user, purpose, the actions it performs, the client to return to (with invitations), the pending address (with email changes), a hash of the token, expiry, used time | own table, with `tenant_id` ([ADR-0003](adr/0003-stored-action-tokens.md), [ADR-0014](adr/0014-self-service-account-pages.md)) | 3 (done: email confirmation, invitations, resets by administrators, forgot password, email changes) |
 | Client | client id (unique in its tenant), kind, secret hash, redirect and sign-out URIs, home URL, allowed scopes and grants, lifetime overrides | OpenIddict's `applications`, with `tenant_id` | 1 → 2 |
 | API scope | name, resources (audiences), description | OpenIddict's `scopes`, with `tenant_id` | 1 → 2 |
 | Authorization and token | OpenIddict's own records (refresh tokens, codes, grants) | OpenIddict's tables, with `tenant_id` | 1 → 2 |
-| Identity provider connection | kind, settings, email domains it serves, how accounts are linked or created | own table | 6 |
+| Identity provider connection | kind (Entra ID, Google, any OpenID Connect), name, issuer, client id and secret, email domains it serves, whether it creates users, is their only way in, and is trusted for a second factor, enabled | own tables `connections` and `connection_domains`, with `tenant_id`; the secret encrypted with Data Protection ([ADR-0030](adr/0030-upstream-openid-connect-per-tenant.md)) | 6 (done for OpenID Connect) |
 | Audit event | time, action, outcome and reason, actor (user, client, operator, anonymous or system), subject, client, IP address, small non-personal data | own table `audit_events`, append-only until its retention ends ([ADR-0006](adr/0006-audit-events.md)) | 3; retention in 5 |
 | Email template | message (invitation, email check, password reset…), language, subject and body in plain text with placeholders; AuthServer renders the HTML | own table `email_templates`, with `tenant_id` ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)) | 4 (done) |
 
@@ -173,8 +173,8 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Localization | User pages in the first language the tenant enables among: the one picked on a page, `ui_locales`, the user's setting, `Accept-Language`, the tenant's default. Emails in the recipient's language. French, Haitian Creole and English shipped | Done ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)); the translations reviewed by a native speaker before a release |
 | Localization | The console in French and Creole | Later |
 | Admin | Admin API v1 (section 7) | Done ([ADR-0004](adr/0004-admin-api-and-service-clients.md), [ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md), [ADR-0016](adr/0016-localization-branding-and-email-templates.md)) |
-| Admin | Admin console: operators manage tenants, each created with its first administrator; tenant administrators manage their own tenant's clients (service clients too, secrets replaced and clients deleted), scopes and users (search, changes, links, disabling, erasure), invite users, end a user's sessions, read the tenant's audit events, and set its languages, look and email templates | Done (basic), grows with each step |
-| Federation | Upstream OpenID Connect per tenant (Entra ID, Google, any OIDC), chosen by email domain | Step 6 |
+| Admin | Admin console: operators manage tenants, each created with its first administrator; tenant administrators manage their own tenant's clients (service clients too, secrets replaced and clients deleted), scopes and users (search, changes, links, disabling, erasure), invite users, end a user's sessions, read the tenant's audit events, and set its languages, look, email templates and sign-in providers | Done (basic), grows with each step |
+| Federation | Upstream OpenID Connect per tenant (Entra ID, Google, any OIDC), chosen by email domain. Users linked by their address within those domains, administrators only by themselves; creating users, making it the only way in, and trusting its second factor are off by default | Built ([ADR-0030](adr/0030-upstream-openid-connect-per-tenant.md)); to be tried with a real Entra directory and a real Google Workspace |
 | Federation | SAML 2.0 to customers' identity providers | Step 8 |
 | Federation | LDAP and Active Directory | Step 9 |
 | Provisioning | SCIM 2.0 server, per tenant | Step 7 |
@@ -193,13 +193,13 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 ## 7. Admin API v1
 
 **Built** ([ADR-0004](adr/0004-admin-api-and-service-clients.md), [ADR-0006](adr/0006-audit-events.md),
-[ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md), [ADR-0016](adr/0016-localization-branding-and-email-templates.md)): every row of the table. The API reads AuthServer's own administrators but
+[ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md), [ADR-0016](adr/0016-localization-branding-and-email-templates.md), [ADR-0030](adr/0030-upstream-openid-connect-per-tenant.md)): every row of the table. The API reads AuthServer's own administrators but
 doesn't change or erase them, never grants an admin scope, and leaves a client that holds one to the console.
 
 - **What it's for:** products' backends and automation. People use the console, which calls the same Core services.
 - **Who calls it:** a service client of the tenant, with client credentials. The tenant is the caller's: a token never acts on another tenant.
   Service clients of the system tenant also reach `/tenants`.
-- **Scopes:** `admin.users.read`, `admin.users.manage`, `admin.audit.read`, `admin.clients.manage`, `admin.tenant.manage`; `admin.tenants.manage` in the system tenant only.
+- **Scopes:** `admin.users.read`, `admin.users.manage`, `admin.audit.read`, `admin.clients.manage`, `admin.tenant.manage`, `admin.connections.manage`; `admin.tenants.manage` in the system tenant only.
 - **Shape:** JSON under `/api/admin/v1`. Errors are RFC 9457 problem details with stable codes (`user.email_taken`). Lists use keyset paging.
 
 | Method and path | Does | Scope |
@@ -216,6 +216,7 @@ doesn't change or erase them, never grants an admin scope, and leaves a client t
 | `GET/POST/PATCH/DELETE /scopes…` | Manage API scopes; one a client is allowed isn't deleted | `admin.clients.manage` |
 | `GET/PATCH /tenant`, `PUT/DELETE /tenant/logo` | The caller's tenant: languages, accent color, email sender name, logo, whether a second factor is required, the length of passwords, how long sessions and tokens last | `admin.tenant.manage` |
 | `GET /tenant/email-templates`, `GET/PUT/DELETE /tenant/email-templates/{message}/{language}` | The tenant's own email templates, and the one in effect | `admin.tenant.manage` |
+| `GET/POST/PATCH/DELETE /connections…` | The tenant's connections to identity providers; the secret goes in and never comes out | `admin.connections.manage` |
 | `GET/POST/PATCH /tenants…` | Create (with its first administrator, who gets an invitation), change, suspend, list, read | `admin.tenants.manage` |
 
 SGC's port maps onto it without anything SGC-specific: create or find (`POST /users`, then `POST /users/lookup`), send the set-up email (`action-email`
@@ -237,7 +238,7 @@ Themes were added at the end on 2026-12-27.
 | 3 | **Admin API v1 and invitations:** service clients, client credentials, revocation and introspection, action tokens and their pages, server-side sessions, audit events, problem details, the contract suite; the console for tenant administrators. In progress: server-side sessions and stored action tokens are done ([ADR-0002](adr/0002-server-side-sessions.md), [ADR-0003](adr/0003-stored-action-tokens.md)); service clients, client credentials, the admin API's users endpoints and invitations are built ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); revocation and introspection, with API clients, are built ([ADR-0005](adr/0005-token-revocation-and-introspection.md)); audit events are built ([ADR-0006](adr/0006-audit-events.md)); the rest of the admin API, users, clients, API scopes and tenants, is built, with the console's matching pages ([ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md)); the contract suite is built ([ADR-0008](adr/0008-contract-suite.md)); a container image, health endpoints and startup seeding are built, and CI runs the contract suite against the seeded image ([ADR-0009](adr/0009-container-image-and-seeding.md), [ADR-0010](adr/0010-seeding-and-tenants-changes.md)); safeguards against an administrator taking over another's account are built ([ADR-0011](adr/0011-administrator-takeover-safeguards.md), [ADR-0012](adr/0012-password-to-invite-an-administrator.md)); users' own account pages, forgot password, a new confirmation link and changing one's password and email address, are built ([ADR-0014](adr/0014-self-service-account-pages.md)) | SGC's port contract passes against AuthServer |
 | 4 | **Localization and branding:** resources for pages and emails in fr, ht, en; tenant languages; per-tenant branding; tenants' own email templates (an ADR first: the template engine must be sandboxed, since tenants write the text). Built ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)): no template engine, plain text with placeholders that AuthServer renders; a user's names only in an administrator's password link, to a confirmed address ([ADR-0017](adr/0017-names-only-to-proven-addresses.md), [ADR-0018](adr/0018-names-only-in-administrators-password-links.md)) | An invitation in Creole, in the tenant's look. Passes (`EmailLanguageTests`); the French and Creole texts await a native speaker's review before a release |
 | 5 | **MFA and hardening:** TOTP, recovery codes, passkeys, MFA policy, password policy, rate limiting. Built: authenticator apps (TOTP), recovery codes and a tenant's requirement are built ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)); rate limits and one answer for every refused sign-in are built ([ADR-0023](adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)); the password policy is built ([ADR-0024](adr/0024-password-policy.md), amended by [ADR-0025](adr/0025-short-common-words-and-the-password-check.md)); passkeys are built ([ADR-0026](adr/0026-passkeys.md), amended by [ADR-0027](adr/0027-keeping-a-required-second-factor.md)); the retention of audit events is built ([ADR-0006](adr/0006-audit-events.md)); a requirement for one user is built ([ADR-0028](adr/0028-requiring-a-second-factor-for-one-user.md)); each tenant's session and token lifetimes are built ([ADR-0029](adr/0029-session-and-token-lifetimes-per-tenant.md)) | A tenant that requires MFA can't be entered without it. Passes for authenticator apps (`MfaRequirementTests`) and passkeys (`PasskeySecondStepTests`) |
-| 6 | **Upstream OpenID Connect** per tenant: Entra ID, Google, generic; routing by email domain; linking rules | A tenant's users sign in with their Entra ID accounts |
+| 6 | **Upstream OpenID Connect** per tenant: Entra ID, Google, generic; routing by email domain; linking rules. Built ([ADR-0030](adr/0030-upstream-openid-connect-per-tenant.md), amended by [ADR-0031](adr/0031-an-address-whose-provider-is-required.md)), with its console pages, its admin API and the account page | A tenant's users sign in with their Entra ID accounts. Passes with a provider made for the tests (`ProviderSignInTests`); left: by hand, with a real Entra directory and a real Google Workspace |
 | 7 | **SCIM 2.0** (before SAML: enterprise buyers ask for SSO with SCIM) | Entra ID provisions and deprovisions users |
 | 8 | **SAML 2.0** to customers' identity providers | Sign-in through a SAML identity provider |
 | 9 | **LDAP / Active Directory** | Sign-in with a directory account |
@@ -286,7 +287,7 @@ Still open:
   administrators remove each other at once (found while building the console's user pages, 2026-12-15). Their own account
   page changes their address once the new one is verified (ADR-0014).
 - ADR-0011's follow-ups: typing one's password
-  again becomes proving it with the strongest factor (step 5), or through the upstream provider (step 6). Since ADR-0021
+  again becomes proving it with the strongest factor (step 5), or through the upstream provider (ADR-0030's follow-up). Since ADR-0021
   (2026-12-19), a user with an authenticator app types a code with the password; without one, a browser's password manager can
   still fill the password asked again, on a computer left unlocked.
 - ADR-0021's follow-ups: security notices by email (an authenticator added or removed, a recovery code used), as new messages;
@@ -296,6 +297,22 @@ Still open:
   review (2026-12-21) and fixed, each with a test: wrong codes sent at once counted once, and a code accepted before a later
   one was let in again. A user's codes are now checked under a lock on their row (`IUserLockStore`), and every code accepted
   in the last 5 minutes is refused (ADR-0022 amends the ADR's text).
+- ADR-0030's exit test, by hand: a real Entra directory and a real Google Workspace. To check there: the exact issuer of a directory,
+  Entra's `amr`, `xms_edov` and `oid` as optional or default claims, and what `prompt=login` and `select_account` do.
+- ADR-0030's follow-ups: proving it's you through the provider where the password is asked again, for users without one; signing out
+  at the provider too, and hearing of a sign-out there; a certificate or a federated credential instead of a client secret, and a warning
+  before a secret expires; checking the provider's `auth_time` when an app asks for a fresh sign-in; groups as identity data (M7), with
+  provisioning; connections in the seed file; an HTTP proxy for calls to providers; ending the sessions a connection opened when it's
+  disabled or deleted; providers that require pushed authorization requests.
+- Found in ADR-0030's security review (2026-12-27). Fixed, each with a test: a link to another provider, made before a user's new address
+  was proven by their provider, stayed a way in; an ID token whose header named an algorithm but whose signature was empty was
+  accepted, as OpenID Connect allows over TLS; a user whose provider is required could leave the rule by changing their own address
+  ([ADR-0031](adr/0031-an-address-whose-provider-is-required.md)); and a link to another provider still signed in a user whose own
+  provider is required. Left: when a user sets a password from an emailed link, the page says that their passkeys still sign in, but
+  not that their links to providers do.
+- Found while building ADR-0030 (2026-12-27) and fixed, with a test: a lockout refused users at the authorization and token endpoints
+  whatever had opened their session, so wrong passwords typed by anyone kept a user with a passkey out of their apps. A lockout now stops
+  only what a password opened, as ADR-0026 says.
 - ADR-0029's follow-ups: lifetimes per client (the client's "lifetime overrides"); longer session limits with "Keep me signed in"; a
   ceiling set by the operators for every tenant, if one must be lower than the fixed bounds; lifetimes in the seed file, with the
   tenant's `mfa`. The lifetimes of emailed links stay the server's.
@@ -451,7 +468,7 @@ Still open:
 - Under the `profile` scope alone, tokens and userinfo carry the user's email address: `preferred_username` is the user name,
   which is the email, and `name` falls back to the email when the user has no full name. Decide what `profile` should reveal
   without the `email` scope (found while reviewing ADR-0005, 2026-12-14).
-- ADR-0001's other follow-ups: key rotation, a host name per tenant, Identity's `user_logins` key made per tenant before step 6,
+- ADR-0001's other follow-ups: key rotation, a host name per tenant,
   and optionally a separate migrations role.
 - Sweeps for expired sessions, spent action tokens (with their pending addresses, ADR-0014), and OpenIddict's old and revoked
   tokens and authorizations. Under row-level security each runs tenant by tenant (ADR-0002, ADR-0003), as the audit events' does

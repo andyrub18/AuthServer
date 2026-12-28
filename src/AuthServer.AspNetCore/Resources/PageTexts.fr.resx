@@ -312,6 +312,9 @@
   <data name="ChangeEmail_Invalid" xml:space="preserve">
     <value>L'adresse e-mail n'est pas valide.</value>
   </data>
+  <data name="ChangeEmail_Managed" xml:space="preserve">
+    <value>Votre organisation gère votre adresse. Demandez à votre administrateur de la changer.</value>
+  </data>
   <data name="Logout_Title" xml:space="preserve">
     <value>Déconnexion</value>
   </data>
@@ -376,7 +379,7 @@
     <value>Ce code n'est pas le bon.</value>
   </data>
   <data name="LoginSetup_Intro" xml:space="preserve">
-    <value>La connexion demande maintenant deux étapes : votre mot de passe, puis un code d'une application d'authentification sur votre téléphone. Configurez-en une pour continuer.</value>
+    <value>La connexion demande maintenant une deuxième étape : un code d'une application d'authentification sur votre téléphone. Configurez-en une pour continuer.</value>
   </data>
   <data name="Setup_Title" xml:space="preserve">
     <value>Configurer une application d'authentification</value>
@@ -563,5 +566,83 @@
   </data>
   <data name="Action_PasskeysLeft" xml:space="preserve">
     <value>Clés d'accès de ce compte : {0}. Elles permettent toujours de se connecter. S'il y en a une que vous ne reconnaissez pas, retirez-la dans « Clés d'accès » sur la page de votre compte.</value>
+  </data>
+  <data name="Login_Continue" xml:space="preserve">
+    <value>Continuer</value>
+  </data>
+  <data name="Login_ContinueWith" xml:space="preserve">
+    <value>Continuer avec {0}</value>
+  </data>
+  <data name="Login_UsePassword" xml:space="preserve">
+    <value>Utiliser un mot de passe</value>
+  </data>
+  <data name="Login_OtherWays" xml:space="preserve">
+    <value>Autres façons de se connecter</value>
+  </data>
+  <data name="Provider_Refused" xml:space="preserve">
+    <value>Ce compte n'a pas permis de vous connecter ici. Réessayez, ou demandez à votre administrateur.</value>
+  </data>
+  <data name="Provider_Denied" xml:space="preserve">
+    <value>La connexion a été annulée chez votre fournisseur. Réessayez, ou choisissez une autre façon de vous connecter.</value>
+  </data>
+  <data name="Provider_Unreachable" xml:space="preserve">
+    <value>Votre fournisseur de connexion est injoignable pour le moment. Réessayez dans quelques minutes, ou choisissez une autre façon de vous connecter.</value>
+  </data>
+  <data name="Provider_NoAccount" xml:space="preserve">
+    <value>Il n'y a pas de compte pour vous ici. Demandez à votre administrateur.</value>
+  </data>
+  <data name="Account_NoPassword" xml:space="preserve">
+    <value>Vous vous connectez par un fournisseur de connexion, et n'avez pas de mot de passe ici.</value>
+  </data>
+  <data name="ExternalLogins_Title" xml:space="preserve">
+    <value>Fournisseurs de connexion</value>
+  </data>
+  <data name="ExternalLogins_Intro" xml:space="preserve">
+    <value>Ces comptes, chez les fournisseurs de connexion de votre organisation, vous connectent ici sans votre mot de passe.</value>
+  </data>
+  <data name="ExternalLogins_None" xml:space="preserve">
+    <value>Aucun compte n'est encore lié.</value>
+  </data>
+  <data name="ExternalLogins_Provider" xml:space="preserve">
+    <value>Fournisseur</value>
+  </data>
+  <data name="ExternalLogins_LinkedOn" xml:space="preserve">
+    <value>Lié le</value>
+  </data>
+  <data name="ExternalLogins_Managed" xml:space="preserve">
+    <value>Votre administrateur gère ces liens.</value>
+  </data>
+  <data name="ExternalLogins_Link" xml:space="preserve">
+    <value>Lier un compte chez {0}</value>
+  </data>
+  <data name="ExternalLogins_Added" xml:space="preserve">
+    <value>Ce compte est lié. Vous pouvez maintenant vous connecter avec.</value>
+  </data>
+  <data name="ExternalLogins_Removed" xml:space="preserve">
+    <value>Le lien est retiré. Tous les autres navigateurs, et les applications qui restent connectées pour vous, ont été déconnectés.</value>
+  </data>
+  <data name="ExternalLogins_AlreadyLinked" xml:space="preserve">
+    <value>Ce compte n'a pas été lié : il l'est déjà à quelqu'un, ou vous en avez un autre chez ce fournisseur.</value>
+  </data>
+  <data name="ExternalLogins_Back" xml:space="preserve">
+    <value>Retour à vos fournisseurs de connexion</value>
+  </data>
+  <data name="ExternalLoginAdd_Title" xml:space="preserve">
+    <value>Lier un compte</value>
+  </data>
+  <data name="ExternalLoginAdd_Intro" xml:space="preserve">
+    <value>Saisissez d'abord votre mot de passe, pour que personne d'autre ne puisse lier un compte au vôtre. Connectez-vous ensuite chez {0}.</value>
+  </data>
+  <data name="ExternalLoginRemove_Title" xml:space="preserve">
+    <value>Retirer un lien</value>
+  </data>
+  <data name="ExternalLoginRemove_Intro" xml:space="preserve">
+    <value>Votre compte chez {0} ne vous connectera plus ici.</value>
+  </data>
+  <data name="ExternalLoginRemove_Hint" xml:space="preserve">
+    <value>Tous les autres navigateurs, et les applications qui restent connectées pour vous, seront déconnectés. Celui-ci reste connecté.</value>
+  </data>
+  <data name="ExternalLoginRemove_Submit" xml:space="preserve">
+    <value>Retirer le lien</value>
   </data>
 </root>

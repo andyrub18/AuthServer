@@ -1,9 +1,11 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using AuthServer.AspNetCore.Tenancy;
 using AuthServer.Core.ApiScopes;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Clients;
+using AuthServer.Core.Connections;
 using AuthServer.Core.Email;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Tenancy;
@@ -178,6 +180,94 @@ internal sealed class ScopePatchRequest : MergePatch
 internal sealed record ScopeResponse(string Id, string Name, string? DisplayName, string? Description, IReadOnlyList<string> Resources)
 {
     public static ScopeResponse From(ScopeDetails scope) => new(scope.Id, scope.Name, scope.DisplayName, scope.Description, scope.Resources);
+}
+
+/// <param name="Kind"><c>entra</c>, <c>google</c> or <c>oidc</c> (ADR-0030).</param>
+/// <param name="ClientSecret">The provider's. No answer ever holds it.</param>
+/// <param name="Domains">The email domains the provider answers for.</param>
+/// <param name="DirectoryId">Entra ID's directory (tenant) id, for that kind alone.</param>
+/// <param name="Issuer">The provider's address, for <c>oidc</c> alone.</param>
+internal sealed record CreateConnectionRequest(
+    ConnectionKind Kind,
+    string Name,
+    string ClientId,
+    string ClientSecret,
+    IReadOnlyList<string> Domains,
+    string? DirectoryId = null,
+    string? Issuer = null,
+    bool CreateUsers = false,
+    bool Required = false,
+    bool TrustsSecondFactor = false,
+    bool Enabled = true)
+{
+    /// <summary>Without the secret: a record's own text would hold it.</summary>
+    public override string ToString() => nameof(CreateConnectionRequest);
+}
+
+/// <summary>A connection's changes. The kind and the issuer are fixed; the domains are replaced whole; nothing can be cleared.</summary>
+internal sealed class ConnectionPatchRequest : MergePatch
+{
+    public string? Name { get; set => field = Present(value); }
+
+    public string? ClientId { get; set => field = Present(value); }
+
+    public string? ClientSecret { get; set => field = Present(value); }
+
+    public IReadOnlyList<string>? Domains { get; set => field = Present(value); }
+
+    public bool? CreateUsers { get; set => field = Present(value); }
+
+    public bool? Required { get; set => field = Present(value); }
+
+    public bool? TrustsSecondFactor { get; set => field = Present(value); }
+
+    public bool? Enabled { get; set => field = Present(value); }
+
+    /// <summary>The members sent as <c>null</c>, by their JSON names.</summary>
+    public IReadOnlyList<string> Cleared() =>
+    [
+        .. new (string Property, object? Value)[]
+        {
+            (nameof(Name), Name), (nameof(ClientId), ClientId), (nameof(ClientSecret), ClientSecret), (nameof(Domains), Domains),
+            (nameof(CreateUsers), CreateUsers), (nameof(Required), Required), (nameof(TrustsSecondFactor), TrustsSecondFactor),
+            (nameof(Enabled), Enabled),
+        }
+        .Where(member => Has(member.Property) && member.Value is null)
+        .Select(member => JsonNamingPolicy.CamelCase.ConvertName(member.Property)),
+    ];
+}
+
+/// <summary>A connection as the admin API shows it, without its secret.</summary>
+/// <param name="RedirectUri">What to register at the provider, as this request reaches the server.</param>
+internal sealed record ConnectionResponse(
+    Guid Id,
+    ConnectionKind Kind,
+    string Name,
+    string Issuer,
+    string ClientId,
+    IReadOnlyList<string> Domains,
+    bool CreateUsers,
+    bool Required,
+    bool TrustsSecondFactor,
+    bool Enabled,
+    string RedirectUri,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt)
+{
+    public static ConnectionResponse From(ConnectionDetails connection, string redirectUri) => new(
+        connection.Id,
+        connection.Kind,
+        connection.Name,
+        connection.Issuer,
+        connection.ClientId,
+        connection.Domains,
+        connection.CreateUsers,
+        connection.Required,
+        connection.TrustsSecondFactor,
+        connection.Enabled,
+        redirectUri,
+        connection.CreatedAt,
+        connection.UpdatedAt);
 }
 
 /// <param name="Administrator">The tenant's first administrator, invited by email.</param>

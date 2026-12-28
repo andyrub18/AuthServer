@@ -53,6 +53,14 @@ public static class SessionEndCauses
     /// without one.
     /// </summary>
     public const string MfaRequired = "mfa_required";
+
+    /// <summary>An identity provider vouched for the user's address, which nobody had confirmed: whoever had the account is out (ADR-0030).</summary>
+    public const string ExternalLoginAdded = "external_login_added";
+
+    /// <summary>
+    /// A link to an identity provider was removed: by the user, every other session; by an administrator, all of them (ADR-0030).
+    /// </summary>
+    public const string ExternalLoginRemoved = "external_login_removed";
 }
 
 /// <summary>

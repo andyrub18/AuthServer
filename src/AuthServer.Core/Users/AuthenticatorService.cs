@@ -341,8 +341,7 @@ public sealed class AuthenticatorService(
 
         var (app, removedPasskeys) = await locks.RunLockedAsync(user, async () =>
         {
-            var hadApp = await RemoveLockedAsync(user);
-            var removed = await passkeys.RemoveAllAsync(user.Id, CancellationToken.None);
+            var (hadApp, removed) = await RemoveAllLockedAsync(user);
             // With the passkeys, not after: if what follows fails, their sessions are refused already, and so is a password step under
             // way, which would find no second factor any more. Removing the app has changed the stamp.
             if (!hadApp && removed.Count > 0)
@@ -358,6 +357,16 @@ public sealed class AuthenticatorService(
         foreach (var passkey in removedPasskeys)
             await PasskeyService.RecordRemovedAsync(audit, user, passkey);
         return true;
+    }
+
+    /// <summary>
+    /// Under the user's lock: removes their app, its recovery codes and every passkey. The caller changes the stamp, ends the sessions
+    /// and records what went.
+    /// </summary>
+    internal async Task<(bool App, IReadOnlyList<Guid> Passkeys)> RemoveAllLockedAsync(User user)
+    {
+        var app = await RemoveLockedAsync(user);
+        return (app, await passkeys.RemoveAllAsync(user.Id, CancellationToken.None));
     }
 
     // Under the user's lock.

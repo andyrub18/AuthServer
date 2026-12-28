@@ -5,15 +5,15 @@ namespace AuthServer.Core.Users;
 
 /// <summary>
 /// The emails that tell a user what happened to their account: <c>email_changed</c>, to the old address, when it was changed by
-/// someone else (ADR-0011) or by the user through a link (ADR-0014), and <c>passkey_added</c> (ADR-0026). They name neither the new
-/// address, which may be someone else's, nor the passkey, nor who did it, and hold no link: they warn against someone who may have
+/// someone else (ADR-0011) or by the user through a link (ADR-0014), <c>passkey_added</c> (ADR-0026), and <c>external_login_added</c>
+/// (ADR-0030). They name neither the new address, which may be someone else's, nor the passkey, nor the provider, nor who did it, and hold no link: they warn against someone who may have
 /// chosen what they'd say.
 /// </summary>
 internal static partial class AccountNotice
 {
     /// <summary>
-    /// The values of the <c>notice</c> member of <c>user.updated</c>, <c>user.email_changed</c> and <c>user.passkey_added</c>: a
-    /// contract, since products read events.
+    /// The values of the <c>notice</c> member of <c>user.updated</c>, <c>user.email_changed</c>, <c>user.passkey_added</c> and
+    /// <c>user.external_login_added</c>: a contract, since products read events.
     /// </summary>
     internal const string Sent = "sent";
     internal const string Failed = "failed";
