@@ -90,7 +90,7 @@ What it needs from an identity provider, and the generic feature that meets each
 
 | Entity | Holds | Stored in | Step |
 | --- | --- | --- | --- |
-| Tenant | slug, display name, status (active, suspended), languages (default, enabled), branding (accent color, email sender name; the logo in `tenant_logos`, tenant-owned), sign-in settings (sign-up mode, password policy, MFA policy, session and token lifetimes) | own table, global | 2; languages and branding in 4 ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)); the MFA policy (`mfa`) in 5 ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)), the password policy (`password_min_length`) in 5 ([ADR-0024](adr/0024-password-policy.md)), and the five lifetimes in 5 ([ADR-0029](adr/0029-session-and-token-lifetimes-per-tenant.md)) |
+| Tenant | slug, display name, status (active, suspended), languages (default, enabled), branding (accent color, email sender name; the logo in `tenant_logos`, tenant-owned), theme (a name in the server's configuration, set by operators), sign-in settings (sign-up mode, password policy, MFA policy, session and token lifetimes) | own table, global | 2; languages and branding in 4 ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)); the MFA policy (`mfa`) in 5 ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)), the password policy (`password_min_length`) in 5 ([ADR-0024](adr/0024-password-policy.md)), the five lifetimes in 5 ([ADR-0029](adr/0029-session-and-token-lifetimes-per-tenant.md)), and the theme in 10 ([ADR-0037](adr/0037-themes.md)) |
 | Signing key | the tenant's token signing keys (RSA, RS256), current and previous | own table, with `tenant_id`; the private key encrypted with Data Protection ([ADR-0001](adr/0001-tenancy-model.md)) | 2 |
 | User | email (unique in its tenant), email verified, names, language, status (invited, active, disabled; derived from the password, the external logins and `disabled_at`), password hash, wrong passwords in a row, security stamp, lockout, whether a second factor is required of them, created and last sign-in times, administrator flag | Identity's `users`, with `tenant_id` | 1 → 2; language and status in 3 ([ADR-0004](adr/0004-admin-api-and-service-clients.md)); `failed_passwords` in 5 ([ADR-0024](adr/0024-password-policy.md)), and `mfa_required` ([ADR-0028](adr/0028-requiring-a-second-factor-for-one-user.md)) |
 | Credential | TOTP key and recovery codes; passkeys | Identity's `user_tokens`, the key encrypted with Data Protection and the codes hashed ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)); passkeys in a table of AuthServer's own, `user_passkeys`, with `tenant_id`: public key, counter, name, when added and last used ([ADR-0026](adr/0026-passkeys.md)) | 5 (done) |
@@ -171,10 +171,10 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Accounts | MFA: TOTP with recovery codes, passkeys; required per tenant or per user | TOTP with recovery codes, required per tenant: done ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)). Passkeys, as a whole sign-in or after a password: done ([ADR-0026](adr/0026-passkeys.md)). Required per user: done ([ADR-0028](adr/0028-requiring-a-second-factor-for-one-user.md)) |
 | Tenants | Tenants as rows, a system tenant, isolation in the database (query filters and row-level security) | Done |
 | Tenants | Per-tenant settings: languages, password and MFA policy, session and token lifetimes | Steps 3–5 (languages done, [ADR-0016](adr/0016-localization-branding-and-email-templates.md); MFA policy done, [ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md); password length done, [ADR-0024](adr/0024-password-policy.md); session and token lifetimes done, [ADR-0029](adr/0029-session-and-token-lifetimes-per-tenant.md)) |
-| Branding | Per tenant: logo, accent color, email sender name, on pages and in emails. The name stays the operators' setting | Done ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)); more colors with themes, step 10 |
-| Branding | Themes: complete looks that operators define and pick for each tenant, such as one per product. A tenant keeps its own logo and accent color on top | Step 10, after the first version |
+| Branding | Per tenant: logo, accent color, email sender name, on pages and in emails. The name stays the operators' setting | Done ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)); more colors with themes |
+| Branding | Themes: complete looks that operators define and pick for each tenant, such as one per product: colors, a dark variant, fonts and corners, never CSS or HTML. A tenant keeps its own logo and accent color on top | Done ([ADR-0037](adr/0037-themes.md)) |
 | Email | One SMTP relay for the whole server. Each tenant may write its own template for each email and language, in plain text with placeholders; the server's defaults apply otherwise | Done ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)) |
-| Branding | Deeper changes: an embedding app overrides any page (a Razor Class Library rule) | Done, to document |
+| Branding | Deeper changes: an embedding app replaces the pages' layout, with three partial views for the tenant's look, its logo and the navigation. It may replace any page too (a Razor Class Library rule), at its own risk | Done ([ADR-0037](adr/0037-themes.md)) |
 | Localization | User pages in the first language the tenant enables among: the one picked on a page, `ui_locales`, the user's setting, `Accept-Language`, the tenant's default. Emails in the recipient's language. French, Haitian Creole and English shipped | Done ([ADR-0016](adr/0016-localization-branding-and-email-templates.md)); the translations reviewed by a native speaker before a release |
 | Localization | The console in French and Creole | Later |
 | Admin | Admin API v1 (section 7) | Done ([ADR-0004](adr/0004-admin-api-and-service-clients.md), [ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md), [ADR-0016](adr/0016-localization-branding-and-email-templates.md)) |
@@ -249,9 +249,9 @@ Themes were added at the end on 2026-12-27.
 | 7 | **SCIM 2.0** (before SAML: enterprise buyers ask for SSO with SCIM). Built for users ([ADR-0032](adr/0032-provisioning-users-with-scim.md), amended by [ADR-0033](adr/0033-links-to-an-address-that-a-directory-set.md)): `/t/<tenant>/scim/v2`, called by a service client with a scope of its own, and its console pages. Groups and Okta's long-lived token are follow-ups | Entra ID provisions and deprovisions users. Passes with Entra's documented requests (`ScimUsersTests`, `ScimContractTests`); left: by hand, with a real Entra directory |
 | 8 | **SAML 2.0** to customers' identity providers. Built ([ADR-0034](adr/0034-sign-in-through-a-saml-identity-provider.md)): a fourth kind of connection, by step 6's rules, pages and admin API, with ITfoxtec.Identity.Saml2 for the documents and signatures | Sign-in through a SAML identity provider. Passes with a provider made for the tests (`SamlSignInTests`, `SamlFlowTests`), and by hand on 2026-12-28 with a real Keycloak 26.8.2 in Firefox 162; left: by hand, with a real Entra directory |
 | 9 | **LDAP / Active Directory.** Built ([ADR-0035](adr/0035-sign-in-with-a-directory-account.md), [ADR-0036](adr/0036-what-a-directory-counts-and-the-service-accounts-password.md)): a fifth kind of connection, by step 6's rules, pages and admin API, with a small LDAP client of our own | Sign-in with a directory account. Passes with a directory made for the tests (`DirectorySignInTests`, `DirectoryGuessesTests`) and a real OpenLDAP 2.6.15 (`RealDirectoryTests`); left: by hand, with a real Active Directory |
-| 10 | **Themes** (an ADR first). *Proposed:* named looks that operators define (colors, font, corners, background, light and dark), one picked for each tenant, whose own logo and accent color still apply. Tenants write no CSS or HTML: on a sign-in page it could hide a warning or imitate other content | Two tenants of one server show two products' looks, on their pages and in their emails |
+| 10 | **Themes.** Built ([ADR-0037](adr/0037-themes.md)): named looks that operators define in the server's configuration (colors, a dark variant, fonts, corners), one picked for each tenant, whose own logo and accent color still apply. Neither tenants nor themes hold CSS or HTML: on a sign-in page it could hide a warning or imitate other content | Two tenants of one server show two products' looks, on their pages and in their emails. Passes (`ThemesTests`), and seen in Firefox on 2026-12-29, in light and dark |
 
-**The first version doesn't wait for step 10.** It comes last because nothing depends on it, and it can move earlier if a product needs it.
+**The first version didn't have to wait for step 10,** since nothing depends on it.
 
 Across all steps: the OpenID Foundation's conformance suite (Basic OP, Config OP, RP-Initiated Logout) runs from step 2 on,
 and an outside security review comes before the first production use.
@@ -273,7 +273,7 @@ Decided with the project owner on 2026-12-14:
 
 Decided with the project owner on 2026-12-27:
 
-- **Themes are on the roadmap** (step 10), and the first version ships without them. What a theme holds is still *Proposed*.
+- **Themes are on the roadmap** (step 10), and the first version could ship without them. What a theme holds: [ADR-0037](adr/0037-themes.md) (2026-12-29).
 
 Still open:
 
@@ -413,8 +413,8 @@ Still open:
   Suspending a tenant from the operators' console asks for no password; another operator can lift it.
 - ADR-0016's follow-ups: the console in French and Creole; a `locale` claim from the user's language, under `profile`, if a
   consumer needs it; seed files that set a tenant's languages, branding and templates; a test email from the template editor;
-  the notices earlier ADRs waited for (a password changed, a new administrator), each a new message; more colors than the
-  accent; the logo attached to emails (`cid:`) if remote images prove a problem; languages an embedding app adds. A native
+  the notices earlier ADRs waited for (a password changed, a new administrator), each a new message;
+  the logo attached to emails (`cid:`) if remote images prove a problem; languages an embedding app adds. A native
   speaker reviews the French and Creole texts before a release.
 - Found while building ADR-0016 (2026-12-18): registration doesn't save the page's language as the new user's, so their
   emails go in the tenant's default until they pick a language signed in or an administrator sets one; decide whether it
@@ -447,9 +447,9 @@ Still open:
 - ADR-0006's follow-ups: an export or stream for a SIEM; a user's view of their recent sign-ins; new events as features land. The
   retention setting and its sweep are done (2026-12-27): one setting for the whole server. A retention of a tenant's own, if
   customers with different legal terms share a server, needs an ADR.
-- Found while planning themes (2026-12-27): an embedding app that replaces the pages' layout can't reuse the tenant's logo and accent
-  color, since `TenantLook` and the layout's other helpers are internal, and no test replaces a page. Themes' ADR (step 10) should
-  say what such an app may call.
+- ADR-0037's follow-ups: a font file for a theme, served by AuthServer; a theme's own logo, for tenants without one; a tenant's second logo
+  for dark surfaces; themes in the database, edited in the console; the list of themes in the admin API. The question found while planning
+  themes (2026-12-27), what an app that replaces the layout may call, is answered: three partial views, with a test (`EmbeddedLayoutTests`).
 - ADR-0008's follow-ups: CI running the latest release's suite against the current code once releases exist; a package of the
   suite if consumers ask.
 - ADR-0009's follow-ups: publish the image to GitHub Container Registry with the first release (version tags, an SBOM, a

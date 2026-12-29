@@ -353,7 +353,17 @@ AuthServer can share a process, a DI container and a database with an app that h
   else can trigger and that warns against no one (today `password_reset` alone), and needs an ADR.
   A new email adds a code, its placeholders and its texts in the three languages. `EmailRenderer` substitutes values once
   and HTML-encodes everything a tenant wrote: no template engine, no markup, no link but the real one.
-- Branding: only a value `Branding.IsAccentColor` accepts is stored, and so reaches the layout's `<style>`. A logo is PNG, JPEG
+- **Themes** ([ADR-0037](../../docs/adr/0037-themes.md)): `ThemeCatalog.LookOf(tenant)` alone says what a tenant's pages and emails look
+  like: its theme, else the one named `default`, else AuthServer's own, with its accent color over it. Never read `CurrentTenant.Theme` or
+  `AccentColor` for a look. A `Look` holds only colors, quoted font names and numbers that were checked, so `LookStyle` writes it into the
+  page's `<style>` without encoding, and `EmailRenderer` into style attributes: a new setting needs a check as strict in
+  `ThemeCatalog.Problems`, and never free text. `authserver.css` names every color and corner through its variables (`LookStyleTests` compares
+  them with `ThemeColors`): links and outlines are `--link`, the shade of the accent color that reads, and only filled buttons `--accent`.
+  A new color for text goes into `Palette.TextPairs`. A theme that is gone never fails a request, nor another change to the tenant.
+- The partial views `_AuthServerHead`, `_AuthServerBrand` and `_AuthServerNavigation` are public names (ADR-0037): an embedding app's own
+  layout includes them. Keep each working alone, on the error page and outside a tenant too, and put nothing in `_Layout` that such an app
+  would need.
+- Branding: only a value `Branding.IsAccentColor` accepts is stored, and so reaches a page's `<style>`. A logo is PNG, JPEG
   or WebP by its first bytes (`Branding.LogoTypeOf`), never SVG, and `Branding/Logo` serves it with its stored type, `nosniff`
   and `default-src 'none'`. A sender name has no control or invisible formatting characters (`UnicodeCategory.Format`), and
   a template no NUL. Dates in emails are `yyyy-MM-dd HH:mm UTC` in every language; durations come from `Durations.Describe`.

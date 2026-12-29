@@ -67,6 +67,11 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
   `factory.Tenant`'s pages and emails. A page's language is its `<html lang>`. Razor encodes apostrophes (`&#x27;`) and
   non-ASCII characters, so assert on the encoded text. `TestData.LinkIn` and `UrlIn` find the one URL in an email's text,
   wherever its template puts it. Console uploads go through `TestBrowser.PostFileWithTokenFromAsync`.
+- Themes (ADR-0037): `factory.Themed` is a shared second server with `TestThemes` (`harbor`, `forest` and `default`), and
+  `factory.CreateThemedTenantAsync("harbor")` a tenant with one. The factory's own server has no themes, so such a tenant's is gone there.
+  `EmbeddedLayoutTests` serves the pages in an embedding app's own layout, from `tests/AuthServer.EmbeddedLayout`, which is the README's.
+  The rules, contrast included, are unit tests (`ThemeTests`, `LookStyleTests`). No test looks at a page: check a change to the style sheet
+  in a browser, in light and dark.
 - Erased users (ADR-0007): read the wiped row past the filter that hides it with
   `db.Users.IgnoreQueryFilters([AuthServerDbContext.ErasedUsersFilter])`, which keeps the tenant filter.
 - Two-step sign-in (ADR-0021): `tests/Shared/Totp.cs` (namespace `AuthServer.Testing`, linked into both test projects) is what

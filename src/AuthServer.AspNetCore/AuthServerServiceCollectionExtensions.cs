@@ -20,6 +20,7 @@ using AuthServer.Core.Email;
 using AuthServer.Core.Seeding;
 using AuthServer.Core.Sessions;
 using AuthServer.Core.Tenancy;
+using AuthServer.Core.Theming;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -29,6 +30,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
@@ -73,6 +75,7 @@ public static class AuthServerServiceCollectionExtensions
                 "written as days (365) or days and a time (365.00:00:00).");
         if ((options.RateLimits.Problem() ?? options.Connections.Problem()) is { } problem)
             throw new InvalidOperationException(problem);
+        var themes = ReadThemes(configuration);
         if (options.PublicOrigin is { } origin
             && (!origin.IsAbsoluteUri || (origin.Scheme != Uri.UriSchemeHttps && origin.Scheme != Uri.UriSchemeHttp)
                 || !string.IsNullOrEmpty(origin.Query) || !string.IsNullOrEmpty(origin.Fragment)))
@@ -191,6 +194,7 @@ public static class AuthServerServiceCollectionExtensions
         services.TryAddScoped<TenantService>();
         services.TryAddScoped<TenantSettingsService>();
         services.TryAddScoped<EmailTemplateService>();
+        services.TryAddSingleton(provider => new ThemeCatalog(themes, provider.GetService<ILogger<ThemeCatalog>>()));
         services.TryAddScoped<EmailComposer>();
         services.TryAddScoped<ITenantPublicUrls, HttpTenantPublicUrls>();
         services.TryAddScoped<TenantLook>();
@@ -246,6 +250,38 @@ public static class AuthServerServiceCollectionExtensions
             services.TryAddSingleton<IEmailSender, SmtpEmailSender>();
 
         return services;
+    }
+
+    // ADR-0037. Bound one by one, strictly: a color's name mistyped would leave AuthServer's own color, with nobody told, and binding
+    // the whole list hides what is wrong in it.
+    private static IReadOnlyList<Theme> ReadThemes(IConfiguration configuration)
+    {
+        const string setting = $"{AuthServerOptions.SectionName}:{nameof(AuthServerOptions.Themes)}";
+        var options = new List<ThemeOptions>();
+        foreach (var section in configuration.GetSection(nameof(AuthServerOptions.Themes)).GetChildren())
+        {
+            try
+            {
+                options.Add(section.Get<ThemeOptions>(binder => binder.ErrorOnUnknownConfiguration = true) ?? new ThemeOptions());
+            }
+            catch (InvalidOperationException exception)
+            {
+                throw new InvalidOperationException($"{setting}:{section.Key} can't be read: {exception.Message}", exception);
+            }
+        }
+
+        var themes = options.Select(theme => theme.ToTheme()).ToList();
+        List<string> problems =
+        [
+            .. options.Where(theme => theme.MissingDarkColors().Count > 0)
+                .Select(theme => $"Theme '{theme.Name}', DarkColors: it needs {string.Join(", ", theme.MissingDarkColors())} too."),
+        ];
+        // Contrast against a color that nobody chose would only add noise.
+        if (problems.Count == 0)
+            problems.AddRange(ThemeCatalog.Problems(themes));
+        return problems.Count == 0
+            ? themes
+            : throw new InvalidOperationException($"{setting} has problems:" + string.Concat(problems.Select(problem => $"{Environment.NewLine}- {problem}")));
     }
 
     private static void AddIdentity(IServiceCollection services)

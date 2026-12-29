@@ -23,6 +23,9 @@ public sealed record CurrentTenant(Guid Id, string Slug, string DisplayName, Sig
     /// <inheritdoc cref="Tenant.AccentColor"/>
     public string? AccentColor { get; init; }
 
+    /// <inheritdoc cref="Tenant.Theme"/>
+    public string? Theme { get; init; }
+
     /// <inheritdoc cref="Tenant.EmailSenderName"/>
     public string? EmailSenderName { get; init; }
 
@@ -46,6 +49,7 @@ public sealed record CurrentTenant(Guid Id, string Slug, string DisplayName, Sig
             Languages = [.. tenant.Languages],
             DefaultLanguage = tenant.DefaultLanguage,
             AccentColor = tenant.AccentColor,
+            Theme = tenant.Theme,
             EmailSenderName = tenant.EmailSenderName,
             Mfa = tenant.Mfa,
             PasswordMinLength = tenant.PasswordMinLength,

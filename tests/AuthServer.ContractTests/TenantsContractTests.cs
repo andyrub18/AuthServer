@@ -88,6 +88,25 @@ public sealed class TenantsContractTests(ContractServer server)
         }
     }
 
+    // Which themes a server has is its operators' choice (ADR-0037): none may be named as below, and none is always one.
+    [Fact]
+    public async Task A_tenant_has_no_theme_until_an_operator_picks_one_that_the_server_has()
+    {
+        var id = await CreateAsync(NewSlug());
+        try
+        {
+            using var unknown = await OperatorAsync(HttpMethod.Patch, $"tenants/{id}", Consumer.MergePatch("{\"theme\":\"no-theme-has-this-name\"}"));
+            using var none = await OperatorAsync(HttpMethod.Patch, $"tenants/{id}", Consumer.MergePatch("{\"theme\":null}"));
+
+            await Consumer.ProblemAsync(unknown, HttpStatusCode.BadRequest, "validation_failed");
+            Assert.Equal(JsonValueKind.Null, (await Consumer.JsonAsync(none, HttpStatusCode.OK)).GetProperty("theme").ValueKind);
+        }
+        finally
+        {
+            await SuspendAsync(id);
+        }
+    }
+
     [Fact]
     public async Task A_slug_is_taken_once()
     {

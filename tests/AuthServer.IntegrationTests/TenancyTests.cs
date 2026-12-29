@@ -152,7 +152,7 @@ public sealed class TenancyTests(AuthServerFactory factory)
     {
         var suspended = await factory.CreateTenantAsync();
         var result = await factory.UseAsync<TenantService, AdminResult>(factory.System, tenants =>
-            tenants.UpdateAsync(suspended.Id, new TenantUpdate("Test tenant", SignUpMode.Closed, TenantStatus.Suspended), Cancellation));
+            tenants.UpdateAsync(suspended.Id, new TenantUpdate("Test tenant", SignUpMode.Closed, TenantStatus.Suspended, Theme: null), Cancellation));
         Assert.True(result.Succeeded, string.Join(" ", result.Errors));
 
         using var browser = factory.CreateBrowser();

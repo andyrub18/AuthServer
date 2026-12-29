@@ -1,0 +1,40 @@
+@* For an app's own layout too (ADR-0037): the language picker, the link to the console and "Sign out", each only where it works. The
+   name is a promise. *@
+@inject ITenantContext TenantContext
+@{
+    var tenant = TenantContext.Current;
+    var language = PageLanguage.Of(Context);
+    var nothingStored = ViewData[TenantLook.NothingStored] is true;
+    var returnUrl = $"{Context.Request.PathBase}{Context.Request.Path}{Context.Request.QueryString}";
+    // An antiforgery token names the user of the page that shows the form, and is refused by a page that sees another. Where the user is
+    // the session's, the header posts to the account page, which sees the same one. Elsewhere, even in a signed-in browser, it shows no
+    // "Sign out", and its picker posts to a page that anyone may open. The error page may be outside the tenant, where neither answers.
+    var signedIn = !nothingStored && ServerSessions.HasAuthenticated(Context);
+}
+@if (!nothingStored && PageLanguage.OffersPicker(Context))
+{
+    <form method="post" asp-area="@AuthServerDefaults.Area" asp-page="@(signedIn ? "/Index" : "/Account/Language")" asp-page-handler="@(signedIn ? "Language" : null)" class="languages" aria-label="@PageTexts.Layout_Language">
+        <input type="hidden" name="ReturnUrl" value="@returnUrl" />
+        @foreach (var option in tenant!.Languages)
+        {
+            @if (option == language)
+            {
+                <span lang="@option" aria-current="true">@Languages.NativeName(option)</span>
+            }
+            else
+            {
+                <button type="submit" name="Language" value="@option" lang="@option" class="link">@Languages.NativeName(option)</button>
+            }
+        }
+    </form>
+}
+@if (signedIn)
+{
+    @if (User.IsAuthServerAdministrator())
+    {
+        <a asp-area="@AuthServerDefaults.Area" asp-page="/Admin/Index">@PageTexts.Layout_Administration</a>
+    }
+    <form method="post" asp-area="@AuthServerDefaults.Area" asp-page="/Index" asp-page-handler="SignOut">
+        <button type="submit" class="link">@PageTexts.Layout_SignOut</button>
+    </form>
+}

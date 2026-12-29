@@ -32,6 +32,12 @@ public sealed class Tenant
     /// <summary><c>#RRGGBB</c>, or null for AuthServer's own.</summary>
     public string? AccentColor { get; set; }
 
+    /// <summary>
+    /// The name of its theme (ADR-0037), an operators' setting; null for the look of a tenant without one. The theme may be gone since:
+    /// <see cref="Theming.ThemeCatalog.LookOf"/> says what its pages and emails look like.
+    /// </summary>
+    public string? Theme { get; set; }
+
     /// <summary>The name its emails come from, with the server's address; null for the server's own name.</summary>
     public string? EmailSenderName { get; set; }
 

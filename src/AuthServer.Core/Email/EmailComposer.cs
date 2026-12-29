@@ -1,6 +1,7 @@
 using System.Globalization;
 using AuthServer.Core.Localization;
 using AuthServer.Core.Tenancy;
+using AuthServer.Core.Theming;
 using AuthServer.Core.Users;
 
 namespace AuthServer.Core.Email;
@@ -50,7 +51,7 @@ public sealed record EmailRecipient(string Address, string? FirstName, string? L
 /// recipient's language, else AuthServer's, rendered by <see cref="EmailRenderer"/>, from the tenant's sender name.
 /// </summary>
 public sealed class EmailComposer(
-    ITenantContext tenantContext, IEmailTemplateStore templates, ITenantLogoStore logos, ITenantPublicUrls publicUrls)
+    ITenantContext tenantContext, IEmailTemplateStore templates, ITenantLogoStore logos, ITenantPublicUrls publicUrls, ThemeCatalog themes)
 {
     /// <summary>The format of <c>{{changed_at}}</c>, the same in every language: ICU has no Creole formats.</summary>
     public const string DateFormat = "yyyy-MM-dd HH:mm 'UTC'";
@@ -117,8 +118,7 @@ public sealed class EmailComposer(
     private async Task<EmailLook> LookAsync(CurrentTenant tenant, CancellationToken cancellationToken)
     {
         var logo = await logos.FindInfoAsync(cancellationToken);
-        var accent = tenant.AccentColor ?? Branding.DefaultAccentColor;
-        return new EmailLook(tenant.DisplayName, logo is null ? null : publicUrls.Logo(tenant, logo), accent, Branding.AccentTextFor(accent));
+        return new EmailLook(tenant.DisplayName, logo is null ? null : publicUrls.Logo(tenant, logo), themes.LookOf(tenant));
     }
 
     private static Dictionary<string, string> Values(

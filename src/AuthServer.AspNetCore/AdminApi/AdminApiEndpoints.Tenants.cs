@@ -47,7 +47,7 @@ internal static partial class AdminApiEndpoints
             return problem!;
 
         var result = await provisioning.CreateAsync(
-            new TenantInput(body.Slug, body.DisplayName, body.SignUp), body.Administrator.ToAdministrator(), context.Request, cancellationToken);
+            new TenantInput(body.Slug, body.DisplayName, body.SignUp, body.Theme), body.Administrator.ToAdministrator(), context.Request, cancellationToken);
         if (!result.Succeeded)
             return AdminApiResults.Problem(
                 result.Code == TenantService.SlugTaken.Code ? StatusCodes.Status409Conflict : StatusCodes.Status400BadRequest, result);
@@ -58,7 +58,7 @@ internal static partial class AdminApiEndpoints
         return AdminApiResults.Ok(TenantResponse.From(tenant, context.Request), StatusCodes.Status201Created);
     }
 
-    // A merge patch: the display name, sign-up mode and status. None can be cleared.
+    // A merge patch: the display name, sign-up mode, status and theme. Only the theme can be cleared.
     private static async Task<IResult> UpdateTenantAsync(
         HttpContext context, Guid id, [FromServices] TenantService tenants, CancellationToken cancellationToken)
     {
@@ -81,7 +81,8 @@ internal static partial class AdminApiEndpoints
 
         var result = await tenants.UpdateAsync(
             id,
-            new TenantUpdate(body.DisplayName ?? tenant.DisplayName, body.SignUp ?? tenant.SignUp, body.Status ?? tenant.Status),
+            new TenantUpdate(body.DisplayName ?? tenant.DisplayName, body.SignUp ?? tenant.SignUp, body.Status ?? tenant.Status,
+                body.Has(nameof(TenantPatchRequest.Theme)) ? body.Theme : tenant.Theme),
             cancellationToken);
         if (!result.Succeeded)
             return result.Code == TenantService.NotFound.Code ? TenantNotFound() : AdminApiResults.Problem(StatusCodes.Status400BadRequest, result);

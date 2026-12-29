@@ -86,7 +86,7 @@ public sealed class EmailLanguageTests(AuthServerFactory factory)
         var sent = await factory.Emails.WaitForAsync(user.Email!);
         Assert.Equal("Acme Support", sent.SenderName);
         Assert.Contains("background:#ffd700;color:#000000", sent.HtmlBody);
-        Assert.Contains("<strong style=\"font-size:18px;color:#1f2328\">Test tenant</strong>", sent.HtmlBody);
+        Assert.Contains("<strong style=\"font-size:18px;color:#1d2330\">Test tenant</strong>", sent.HtmlBody);
     }
 
     [Fact]

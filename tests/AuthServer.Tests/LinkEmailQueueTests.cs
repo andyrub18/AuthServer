@@ -2,6 +2,7 @@ using AuthServer.AspNetCore.Identity;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Email;
 using AuthServer.Core.Tenancy;
+using AuthServer.Core.Theming;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -88,6 +89,7 @@ public sealed class LinkEmailQueueTests
             .AddScoped<IEmailTemplateStore, EmailTemplateTests.FakeTemplateStore>()
             .AddScoped<ITenantLogoStore, EmailTemplateTests.FakeLogoStore>()
             .AddScoped<ITenantPublicUrls, EmailTemplateTests.FakePublicUrls>()
+            .AddSingleton(new ThemeCatalog([]))
             .AddScoped<EmailComposer>()
             .BuildServiceProvider();
 

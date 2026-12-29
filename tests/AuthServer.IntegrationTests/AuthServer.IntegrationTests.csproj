@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\AuthServer.Host\AuthServer.Host.csproj" />
+    <ProjectReference Include="..\AuthServer.EmbeddedLayout\AuthServer.EmbeddedLayout.csproj" />
   </ItemGroup>
 
   <ItemGroup>

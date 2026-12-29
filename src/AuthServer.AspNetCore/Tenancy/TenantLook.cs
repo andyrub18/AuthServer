@@ -1,14 +1,16 @@
 using AuthServer.Core.Tenancy;
+using AuthServer.Core.Theming;
+using Microsoft.AspNetCore.Html;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 
 namespace AuthServer.AspNetCore.Tenancy;
 
 /// <summary>
-/// The current tenant's look on pages (ADR-0016): its accent color, the text on it, and its logo's address. The logo is looked up
-/// once per request, and only when a page asks.
+/// The current tenant's look on pages (ADR-0016, ADR-0037): its theme with its accent color, as a style, and its logo's address. The
+/// style needs nothing stored but the tenant. The logo is looked up once per request, and only when a page asks.
 /// </summary>
-internal sealed class TenantLook(ITenantContext tenantContext, ITenantLogoStore logos)
+internal sealed class TenantLook(ITenantContext tenantContext, ITenantLogoStore logos, ThemeCatalog themes)
 {
     /// <summary>The logo's path under the tenant's root.</summary>
     public const string LogoPath = "/Auth/Branding/Logo";
@@ -23,11 +25,11 @@ internal sealed class TenantLook(ITenantContext tenantContext, ITenantLogoStore 
     private TenantLogoInfo? _logo;
     private bool _looked;
 
-    /// <summary>The tenant's own accent color; null for AuthServer's, which the style sheet has.</summary>
-    public string? AccentColor => tenantContext.Current?.AccentColor;
+    /// <summary>The page's <c>style</c> element; null when the style sheet says it all.</summary>
+    public IHtmlContent? Style => LookStyle.Css(themes.LookOf(tenantContext.Current)) is { } css ? new HtmlString($"<style>{css}</style>") : null;
 
-    /// <summary>The text color on <see cref="AccentColor"/>.</summary>
-    public string? AccentText => AccentColor is { } color ? Branding.AccentTextFor(color) : null;
+    /// <summary>The accent color that the tenant gets without one of its own: its theme's.</summary>
+    public string ThemeAccentColor => themes.LookOf(tenantContext.Current is { } tenant ? tenant with { AccentColor = null } : null).Colors.Accent;
 
     /// <summary>The logo's address for this request's pages, with its version: a new logo gets past the caches.</summary>
     public async Task<string?> LogoUrlAsync(HttpRequest request, CancellationToken cancellationToken = default)

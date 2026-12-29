@@ -36,7 +36,8 @@ internal sealed class TenantStore(AuthServerDbContext db) : ITenantStore
         db.Tenants.Where(row => row.Id == tenant.Id).ExecuteUpdateAsync(set => set
             .SetProperty(row => row.DisplayName, tenant.DisplayName)
             .SetProperty(row => row.SignUp, tenant.SignUp)
-            .SetProperty(row => row.Status, tenant.Status), cancellationToken);
+            .SetProperty(row => row.Status, tenant.Status)
+            .SetProperty(row => row.Theme, tenant.Theme), cancellationToken);
 
     public Task ChangeSettingsAsync(Guid id, Func<Tenant, bool> change, CancellationToken cancellationToken = default)
     {

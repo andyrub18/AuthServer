@@ -1,5 +1,6 @@
 @page "{id:guid}"
 @model EditModel
+@using Microsoft.AspNetCore.Mvc.Rendering
 @{
     ViewData["Title"] = "Edit tenant";
 }
@@ -29,6 +30,25 @@
         {
             <input type="hidden" asp-for="Input.SignUp" />
             <input type="hidden" asp-for="Input.Status" />
+        }
+
+        @if (Model.Themes.Count > 0 || Model.MissingTheme is not null)
+        {
+            <label asp-for="Input.Theme">Theme</label>
+            <select asp-for="Input.Theme" asp-items="@(new SelectList(Model.Themes))">
+                <option value="">None</option>
+                @if (Model.MissingTheme is { } missing)
+                {
+                    <option value="@missing">@missing (gone)</option>
+                }
+            </select>
+            @if (Model.MissingTheme is not null)
+            {
+                <span class="field-error">The server's configuration no longer defines this tenant's theme. Until it does, or you pick another,
+                    the tenant has the look of one without a theme.</span>
+            }
+            <span class="hint">Its pages' and emails' colors, fonts and corners, under its own logo and accent color. The server's configuration
+                defines them (AuthServer:Themes). None: the theme named default, if there is one, else AuthServer's own look.</span>
         }
 
         <div class="actions">

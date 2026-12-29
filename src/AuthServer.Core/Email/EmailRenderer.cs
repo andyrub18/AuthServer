@@ -2,12 +2,13 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.RegularExpressions;
 using System.Text.Unicode;
+using AuthServer.Core.Theming;
 
 namespace AuthServer.Core.Email;
 
-/// <summary>A tenant's look in its emails: its name, its logo's address, its accent color and the text on it.</summary>
+/// <summary>A tenant's look in its emails: its name, its logo's address, and its colors, fonts and corners (ADR-0037).</summary>
 /// <param name="LogoUrl">An absolute URL, or null to show the name instead.</param>
-public sealed record EmailLook(string TenantName, string? LogoUrl, string AccentColor, string AccentText);
+public sealed record EmailLook(string TenantName, string? LogoUrl, Look Style);
 
 public sealed record RenderedEmail(string Subject, string HtmlBody, string TextBody)
 {
@@ -25,7 +26,8 @@ public static partial class EmailRenderer
     // Letters of every script stay as they are; markup characters are encoded.
     private static readonly HtmlEncoder Html = HtmlEncoder.Create(UnicodeRanges.All);
 
-    private const string Font = "font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+    // Mail clients know fewer names than browsers, such as system-ui: the list isn't the pages'.
+    private const string DefaultFonts = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
     /// <param name="values">Each placeholder's value but <c>{{link}}</c>'s. A placeholder without one is left as written.</param>
     /// <param name="link">The link, for <c>{{link}}</c>; null in a message without one.</param>
@@ -84,29 +86,32 @@ public static partial class EmailRenderer
 
     // The button carries the subject, and the address follows as text, for mail clients that hold links back.
     private static string Button(string link, string subject, EmailLook look) =>
-        $"<a href=\"{Html.Encode(link)}\" style=\"display:inline-block;padding:10px 18px;border-radius:6px;background:{Html.Encode(look.AccentColor)};" +
-        $"color:{Html.Encode(look.AccentText)};text-decoration:none;font-weight:600\">{Html.Encode(subject)}</a>" +
-        $"<br><span style=\"display:inline-block;margin-top:8px;font-size:13px;color:#57606a;word-break:break-all\">{Html.Encode(link)}</span>";
+        $"<a href=\"{Html.Encode(link)}\" style=\"display:inline-block;padding:10px 18px;border-radius:{look.Style.SmallCornerRadius}px;background:{look.Style.Colors.Accent};" +
+        $"color:{look.Style.Colors.AccentText};text-decoration:none;font-weight:600\">{Html.Encode(subject)}</a>" +
+        $"<br><span style=\"display:inline-block;margin-top:8px;font-size:13px;color:{look.Style.Colors.Muted};word-break:break-all\">{Html.Encode(link)}</span>";
 
     // Line breaks inside a paragraph stay.
     private static string Encode(string text) => Html.Encode(text).Replace("&#xA;", "<br>", StringComparison.Ordinal);
 
     private static string Layout(string subject, string paragraphs, EmailLook look, string language)
     {
+        // The look's values were checked before they got here (ADR-0037): colors, whole numbers and quoted names, in style attributes.
+        var (colors, font) = (look.Style.Colors, $"font-family:{look.Style.FontFamily ?? DefaultFonts}");
+        var plate = colors.IsDark ? $";background:#ffffff;padding:4px 8px;border-radius:{look.Style.SmallCornerRadius}px" : string.Empty;
         var heading = look.LogoUrl is null
-            ? $"<strong style=\"font-size:18px;color:#1f2328\">{Html.Encode(look.TenantName)}</strong>"
+            ? $"<strong style=\"font-size:18px;color:{colors.Text}\">{Html.Encode(look.TenantName)}</strong>"
             : $"<img src=\"{Html.Encode(look.LogoUrl)}\" alt=\"{Html.Encode(look.TenantName)}\" height=\"48\" " +
-              "style=\"display:block;height:48px;max-width:240px;border:0\">";
+              $"style=\"display:block;height:48px;max-width:240px;border:0{plate}\">";
 
         return $"<!DOCTYPE html><html lang=\"{Html.Encode(language)}\"><head><meta charset=\"utf-8\">" +
                $"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{Html.Encode(subject)}</title></head>" +
-               $"<body style=\"margin:0;padding:0;background:#f5f6f8\">" +
-               "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f5f6f8\"><tr>" +
+               $"<body style=\"margin:0;padding:0;background:{colors.Background}\">" +
+               $"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:{colors.Background}\"><tr>" +
                "<td align=\"center\" style=\"padding:24px 12px\">" +
                "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" " +
-               $"style=\"max-width:560px;background:#ffffff;border-radius:8px;border-top:4px solid {Html.Encode(look.AccentColor)}\">" +
-               $"<tr><td style=\"padding:24px 28px 8px;{Font}\">{heading}</td></tr>" +
-               $"<tr><td style=\"padding:8px 28px 12px;{Font};font-size:15px;line-height:1.5;color:#1f2328\">{paragraphs}</td></tr>" +
+               $"style=\"max-width:560px;background:{colors.Surface};border-radius:{look.Style.CornerRadius}px;border-top:4px solid {colors.Accent}\">" +
+               $"<tr><td style=\"padding:24px 28px 8px;{font}\">{heading}</td></tr>" +
+               $"<tr><td style=\"padding:8px 28px 12px;{font};font-size:15px;line-height:1.5;color:{colors.Text}\">{paragraphs}</td></tr>" +
                "</table></td></tr></table></body></html>";
     }
 

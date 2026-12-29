@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using AuthServer.Core.Audit;
+using AuthServer.Core.Theming;
 
 namespace AuthServer.Core.Tenancy;
 
@@ -7,13 +8,16 @@ namespace AuthServer.Core.Tenancy;
 /// Creates and edits tenants. Only the system tenant's administrators (the operators) may use it, and only in that tenant, where the
 /// changes' audit events go (ADR-0006).
 /// </summary>
-public sealed partial class TenantService(ITenantStore tenants, ITenantContext tenantContext, AuditService audit, TimeProvider timeProvider)
+public sealed partial class TenantService(
+    ITenantStore tenants, ITenantContext tenantContext, ThemeCatalog themes, AuditService audit, TimeProvider timeProvider)
 {
     public const int MaxDisplayNameLength = 200;
     public const int DefaultPageSize = 50;
     public const int MaxPageSize = 200;
 
     public static readonly AdminError NotFound = new("tenant.not_found", "No tenant has this id.");
+    private const string UnknownTheme = "The server has no theme with this name (AuthServer:Themes).";
+
     public static readonly AdminError SlugTaken = new("tenant.slug_taken", "A tenant with this slug already exists.");
 
     public Task<IReadOnlyList<Tenant>> ListAsync(CancellationToken cancellationToken = default) => tenants.ListAsync(cancellationToken);
@@ -41,6 +45,9 @@ public sealed partial class TenantService(ITenantStore tenants, ITenantContext t
         var errors = Validate(slug, input.DisplayName);
         if (!Enum.IsDefined(input.SignUp))
             errors.Add("Unknown sign-up mode.");
+        var theme = ThemeName(input.Theme);
+        if (theme is not null && !themes.Has(theme))
+            errors.Add(UnknownTheme);
 
         if (errors.Count > 0)
             return AdminResult<Tenant>.Failure(errors);
@@ -53,6 +60,7 @@ public sealed partial class TenantService(ITenantStore tenants, ITenantContext t
             Slug = slug,
             DisplayName = input.DisplayName.Trim(),
             SignUp = input.SignUp,
+            Theme = theme,
             CreatedAt = timeProvider.GetUtcNow(),
         };
         await tenants.AddAsync(tenant, cancellationToken);
@@ -78,16 +86,25 @@ public sealed partial class TenantService(ITenantStore tenants, ITenantContext t
             errors.Add("Unknown status.");
         if (tenant.IsSystem && (update.Status != TenantStatus.Active || update.SignUp != SignUpMode.Closed))
             errors.Add("The operators' tenant can't be suspended or opened to sign-up.");
+        // A theme that the server no longer defines stays until someone picks another: it mustn't hold up any other change (ADR-0037).
+        var theme = ThemeName(update.Theme);
+        if (theme is not null && theme != tenant.Theme && !themes.Has(theme))
+            errors.Add(UnknownTheme);
 
         if (errors.Count > 0)
             return AdminResult.Failure(errors);
 
+        var data = new Dictionary<string, string> { ["status"] = update.Status.ToString().ToLowerInvariant() };
+        // Empty when this change takes the theme away: without it, the event would look like any other change.
+        if ((theme ?? tenant.Theme) is not null)
+            data["theme"] = theme ?? string.Empty;
+
         tenant.DisplayName = update.DisplayName.Trim();
         tenant.SignUp = update.SignUp;
         tenant.Status = update.Status;
+        tenant.Theme = theme;
         await tenants.UpdateAsync(tenant, cancellationToken);
-        await audit.RecordAsync(new AuditRecord(AuditActions.TenantUpdated, AuditSubject.Tenant(tenant.Id),
-            Data: new Dictionary<string, string> { ["status"] = tenant.Status.ToString().ToLowerInvariant() }));
+        await audit.RecordAsync(new AuditRecord(AuditActions.TenantUpdated, AuditSubject.Tenant(tenant.Id), Data: data));
         return AdminResult.Success();
     }
 
@@ -110,6 +127,9 @@ public sealed partial class TenantService(ITenantStore tenants, ITenantContext t
             throw new InvalidOperationException(
                 "Tenants are created and changed in the operators' tenant, where their audit events go: use it as the current tenant first.");
     }
+
+    // An empty choice, as a form posts it, is none.
+    private static string? ThemeName(string? theme) => string.IsNullOrWhiteSpace(theme) ? null : theme.Trim();
 
     /// <summary>Whether a tenant could have this slug.</summary>
     public static bool IsSlug(string? slug) => slug is not null && SlugFormat().IsMatch(slug);

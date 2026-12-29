@@ -1,0 +1,23 @@
+@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
+@* As the README's "Your own layout" shows it, with a footer to tell it by. *@
+<!DOCTYPE html>
+<html lang="@System.Globalization.CultureInfo.CurrentUICulture.Name">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] · The app</title>
+    <partial name="_AuthServerHead" />
+</head>
+<body>
+    <header class="topbar">
+        <partial name="_AuthServerBrand" />
+        <nav>
+            <partial name="_AuthServerNavigation" />
+        </nav>
+    </header>
+    <main>
+        @RenderBody()
+    </main>
+    <footer>The app's own footer</footer>
+</body>
+</html>

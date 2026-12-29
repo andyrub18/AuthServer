@@ -359,8 +359,9 @@ internal sealed record ConnectionResponse(
 internal sealed record CertificateResponse(string Thumbprint, DateTimeOffset EndsAt);
 
 /// <param name="Administrator">The tenant's first administrator, invited by email.</param>
+/// <param name="Theme">The name of one of the server's themes (ADR-0037); null for none.</param>
 internal sealed record CreateTenantRequest(
-    string Slug, string DisplayName, TenantAdministratorRequest Administrator, SignUpMode SignUp = SignUpMode.Closed);
+    string Slug, string DisplayName, TenantAdministratorRequest Administrator, SignUpMode SignUp = SignUpMode.Closed, string? Theme = null);
 
 /// <param name="Language">A BCP 47 tag; null for the tenant's default.</param>
 internal sealed record TenantAdministratorRequest(string Email, string? FirstName = null, string? LastName = null, string? Language = null)
@@ -376,14 +377,18 @@ internal sealed class TenantPatchRequest : MergePatch
     public SignUpMode? SignUp { get; set => field = Present(value); }
 
     public TenantStatus? Status { get; set => field = Present(value); }
+
+    /// <summary>The name of one of the server's themes (ADR-0037); null for none.</summary>
+    public string? Theme { get; set => field = Present(value); }
 }
 
+/// <param name="Theme">Null for none. The server may no longer define it (ADR-0037).</param>
 /// <param name="Issuer">The tenant's issuer, as this request reaches the server.</param>
 internal sealed record TenantResponse(
-    Guid Id, string Slug, string DisplayName, SignUpMode SignUp, TenantStatus Status, DateTimeOffset CreatedAt, string Issuer)
+    Guid Id, string Slug, string DisplayName, SignUpMode SignUp, TenantStatus Status, string? Theme, DateTimeOffset CreatedAt, string Issuer)
 {
     public static TenantResponse From(Tenant tenant, HttpRequest request) => new(
-        tenant.Id, tenant.Slug, tenant.DisplayName, tenant.SignUp, tenant.Status, tenant.CreatedAt, TenantPaths.Issuer(request, tenant.Slug));
+        tenant.Id, tenant.Slug, tenant.DisplayName, tenant.SignUp, tenant.Status, tenant.Theme, tenant.CreatedAt, TenantPaths.Issuer(request, tenant.Slug));
 }
 
 /// <summary>The tenant's own settings (ADR-0016). A lifetime (ADR-0029) is null when it follows the server's.</summary>

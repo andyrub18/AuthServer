@@ -1,4 +1,7 @@
+/* AuthServer's own look. A theme or a tenant's accent color sets these variables again, in the page (ADR-0037): LookStyle.cs. Colors go
+   through them everywhere, or a dark theme leaves something behind. LookStyleTests compares them with Core's. */
 :root {
+    color-scheme: light;
     --text: #1d2330;
     --muted: #5d6675;
     --border: #d9dde4;
@@ -6,11 +9,17 @@
     --background: #f4f5f7;
     --accent: #2457c5;
     --accent-text: #ffffff;
+    --link: #2457c5;
     --danger: #b42318;
+    --danger-text: #ffffff;
     --danger-surface: #fdecea;
     --success-surface: #e8f5ee;
+    --plate: transparent;
+    --plate-padding: 0;
     --radius: 8px;
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --radius-small: calc(var(--radius) - 2px);
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--font);
     color: var(--text);
     background: var(--background);
 }
@@ -22,7 +31,7 @@
 
 body { margin: 0; line-height: 1.5; }
 
-a { color: var(--accent); }
+a { color: var(--link); }
 
 .topbar {
     display: flex;
@@ -37,6 +46,8 @@ a { color: var(--accent); }
 .topbar nav { display: flex; align-items: center; gap: 1.25rem; }
 .topbar form { margin: 0; }
 .topbar .logo { display: block; max-height: 2.5rem; max-width: 12rem; }
+/* A logo is usually made for white: on a dark surface it gets a white plate. */
+.logo, .logo-preview { background: var(--plate); padding: var(--plate-padding); border-radius: var(--radius-small); }
 .topbar .languages { display: flex; gap: 0.75rem; }
 .topbar .languages [aria-current] { font-weight: 600; }
 
@@ -66,13 +77,13 @@ input[type="text"], input[type="email"], input[type="password"], input[type="num
     width: 100%;
     padding: 0.5rem 0.65rem;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--radius-small);
     background: var(--surface);
 }
 
 textarea { min-height: 5rem; font-family: ui-monospace, monospace; font-size: 0.9rem; }
 
-input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--link); outline-offset: 1px; }
 
 label.checkbox { display: flex; gap: 0.5rem; align-items: center; font-weight: 400; }
 
@@ -81,19 +92,19 @@ button, .button {
     cursor: pointer;
     padding: 0.5rem 1.1rem;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-small);
     background: var(--accent);
     color: var(--accent-text);
     text-decoration: none;
     display: inline-block;
 }
 
-button.link { background: none; color: var(--accent); padding: 0; }
+button.link { background: none; color: var(--link); padding: 0; }
 form.inline { display: inline; margin-left: 0.75rem; }
 form.inline-block { display: inline-block; margin: 0; }
 
-button.secondary, .button.secondary { background: var(--surface); color: var(--accent); border: 1px solid var(--border); }
-button.danger, .button.danger { background: var(--danger); color: #ffffff; }
+button.secondary, .button.secondary { background: var(--surface); color: var(--link); border: 1px solid var(--border); }
+button.danger, .button.danger { background: var(--danger); color: var(--danger-text); }
 
 .card + .card { margin-top: 1.25rem; }
 .card .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
@@ -122,12 +133,14 @@ form.search .errors { flex-basis: 100%; }
 .errors {
     background: var(--danger-surface);
     color: var(--danger);
-    border-radius: 6px;
+    border-radius: var(--radius-small);
     padding: 0.6rem 0.9rem;
 }
 .errors ul { margin: 0; padding-left: 1.1rem; }
+/* A link in the box's own color: the shade of --link is only known to read on cards and on the page. */
+.errors a, .notice a { color: inherit; }
 
-.notice { background: var(--success-surface); border-radius: 6px; padding: 0.75rem 1rem; }
+.notice { background: var(--success-surface); border-radius: var(--radius-small); padding: 0.75rem 1rem; }
 
 .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
 .toolbar h1 { margin: 0; }
@@ -140,10 +153,10 @@ dl.details { display: grid; grid-template-columns: max-content 1fr; gap: 0.4rem 
 dl.details dt { color: var(--muted); }
 dl.details dd { margin: 0; }
 
-code.secret { display: block; padding: 0.6rem; background: var(--background); border-radius: 6px; word-break: break-all; }
+code.secret { display: block; padding: 0.6rem; background: var(--background); border-radius: var(--radius-small); word-break: break-all; }
 
 /* Two-step sign-in (ADR-0021): the QR code on white whatever the theme, so apps can scan it; the key and codes easy to copy. */
-.qr img { display: block; background: #ffffff; padding: 0.5rem; border-radius: 6px; }
+.qr img { display: block; background: #ffffff; padding: 0.5rem; border-radius: var(--radius-small); }
 code.key { font-size: 1.1rem; letter-spacing: 0.05em; word-break: break-word; }
 ul.codes { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(2, max-content); gap: 0.4rem 2rem; }
 ul.codes code { font-size: 1.05rem; }
@@ -156,4 +169,4 @@ form.passkey button { width: 100%; }
 ul.links { list-style: none; padding: 0; display: grid; gap: 0.75rem; }
 
 .logo-preview { max-height: 4rem; max-width: 16rem; }
-.preview { width: 100%; min-height: 28rem; border: 1px solid var(--border); border-radius: 6px; background: #ffffff; }
+.preview { width: 100%; min-height: 28rem; border: 1px solid var(--border); border-radius: var(--radius-small); background: #ffffff; }

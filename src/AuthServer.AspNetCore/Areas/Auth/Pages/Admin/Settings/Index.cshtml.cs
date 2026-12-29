@@ -87,6 +87,9 @@ public sealed class IndexModel(TenantSettingsService settings, IOptions<Lifetime
         return Page();
     }
 
+    /// <summary>What counts without an accent color of the tenant's own (ADR-0037).</summary>
+    public string ThemeAccentColor => Look.ThemeAccentColor;
+
     // Internal, so resolved here rather than in the public constructor.
     private TenantLook Look => HttpContext.RequestServices.GetRequiredService<TenantLook>();
 
