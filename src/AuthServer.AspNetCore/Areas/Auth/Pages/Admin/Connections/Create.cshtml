@@ -10,7 +10,8 @@
     <p class="notice">Trusting a provider means that it can sign in as any of this tenant's users whose address is in the domains you list,
         administrators apart.</p>
     <p class="muted">First register an application at the provider: a web application, with the authorization code flow and a client
-        secret. The page after this one shows the redirect URI to give it.</p>
+        secret. The page after this one shows the redirect URI to give it. For SAML 2.0, all you need from the provider is its metadata
+        document, and the next page shows the two addresses to give it.</p>
 
     <form method="post" class="stacked">
         <div asp-validation-summary="ModelOnly" class="errors"></div>
@@ -22,7 +23,8 @@
                 <option value="@kind">@ConnectionKinds.Describe(kind)</option>
             }
         </select>
-        <span class="hint">It can't be changed later, nor can its directory or issuer.</span>
+        <span class="hint">It can't be changed later, nor can its directory, issuer or subject attribute. Prefer the kinds of Microsoft
+            Entra ID and Google Workspace to SAML 2.0 for these two: they keep a user's own id whatever their address becomes.</span>
         <span asp-validation-for="Input.Kind" class="field-error"></span>
 
         <label asp-for="Input.DirectoryId">Directory (tenant) id</label>
@@ -31,8 +33,8 @@
 
         <label asp-for="Input.Issuer">Issuer</label>
         <input asp-for="Input.Issuer" autocomplete="off" />
-        <span class="hint">For another OpenID Connect provider alone: its <code>https</code> address, exactly as the <code>issuer</code> of its
-            discovery document writes it.</span>
+        <span class="hint">For another OpenID Connect provider: its <code>https</code> address, exactly as the <code>issuer</code> of its
+            discovery document writes it. For SAML 2.0: its entity id, unless its metadata document is below.</span>
 
         <label asp-for="Input.Name">Name</label>
         <input asp-for="Input.Name" autocomplete="off" />
@@ -41,12 +43,35 @@
 
         <label asp-for="Input.ClientId">Client id</label>
         <input asp-for="Input.ClientId" autocomplete="off" />
-        <span asp-validation-for="Input.ClientId" class="field-error"></span>
+        <span class="hint">For every kind but SAML 2.0, as the secret.</span>
 
         <label for="client-secret">Client secret</label>
         <input id="client-secret" name="ClientSecret" type="password" autocomplete="new-password" />
         <span class="hint">Its value, not its id. It is stored encrypted and never shown again.</span>
 
+        <h2>For SAML 2.0 alone</h2>
+        <p class="notice">SAML can't say whether an address was verified, so the provider's word is enough. Only connect a provider where
+            people can't change their own address.</p>
+
+        <label asp-for="Input.Metadata">Metadata document</label>
+        <textarea asp-for="Input.Metadata" spellcheck="false"></textarea>
+        <span class="hint">The provider's XML document, whole. It gives the issuer, the sign-in address and the certificates. Without one,
+            type these three.</span>
+
+        <label asp-for="Input.SignInUrl">Sign-in address</label>
+        <input asp-for="Input.SignInUrl" autocomplete="off" />
+        <span class="hint">Where the provider takes requests by redirect: an <code>https</code> address.</span>
+
+        <label asp-for="Input.Certificates">Certificates</label>
+        <textarea asp-for="Input.Certificates" spellcheck="false"></textarea>
+        <span class="hint">What the provider signs its answers with: one to five PEM blocks, or one certificate's base64 text.</span>
+
+        <label asp-for="Input.SubjectAttribute">Subject attribute</label>
+        <input asp-for="Input.SubjectAttribute" autocomplete="off" />
+        <span class="hint">The name of the attribute that holds the provider's lasting id for a user. Empty: its NameID does. Choose one
+            that is never given to someone else, as an address can be.</span>
+
+        <h2>Who it signs in</h2>
         <partial name="_Rules" for="Input" />
 
         <partial name="_YourPassword" model="Model" />

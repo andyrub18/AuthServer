@@ -211,6 +211,7 @@ public static class AuthServerServiceCollectionExtensions
         services.TryAddSingleton<UpstreamBackchannel>();
         services.TryAddSingleton<UpstreamMetadata>();
         services.TryAddScoped<UpstreamProvider>();
+        services.TryAddScoped<SamlProvider>();
         services.TryAddScoped<UpstreamCallbackEndpoint>();
         // AuthServer's own counters (ADR-0023), never the app's rate limiting middleware or its options.
         services.TryAddSingleton<RateLimits>();

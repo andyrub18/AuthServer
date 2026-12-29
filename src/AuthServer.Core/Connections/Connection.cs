@@ -13,6 +13,9 @@ public enum ConnectionKind
 
     /// <summary>Any other OpenID Connect provider.</summary>
     Oidc,
+
+    /// <summary>A SAML 2.0 provider (ADR-0034).</summary>
+    Saml,
 }
 
 /// <summary>
@@ -32,12 +35,29 @@ public sealed class Connection : ITenantOwned
     /// <summary>On the sign-in page's button.</summary>
     public string Name { get; set; } = string.Empty;
 
+    /// <summary>The provider's name for itself, as its answers write it: OpenID Connect's <c>iss</c>, SAML's entity id.</summary>
     public string Issuer { get; set; } = string.Empty;
 
-    public string ClientId { get; set; } = string.Empty;
+    /// <summary>For OpenID Connect; null for <see cref="ConnectionKind.Saml"/>.</summary>
+    public string? ClientId { get; set; }
 
-    /// <summary>The client secret, protected with Data Protection under a purpose that names the tenant and the connection.</summary>
-    public string ProtectedSecret { get; set; } = string.Empty;
+    /// <summary>
+    /// For OpenID Connect: the client secret, protected with Data Protection under a purpose that names the tenant and the connection.
+    /// Null for <see cref="ConnectionKind.Saml"/>, which has none.
+    /// </summary>
+    public string? ProtectedSecret { get; set; }
+
+    /// <summary>For <see cref="ConnectionKind.Saml"/> alone: where a browser is sent to sign in.</summary>
+    public string? SignInUrl { get; set; }
+
+    /// <summary>For <see cref="ConnectionKind.Saml"/> alone: the certificates its answers are signed with, in base64 (<see cref="ProviderCertificate"/>).</summary>
+    public List<string>? Certificates { get; set; }
+
+    /// <summary>
+    /// For <see cref="ConnectionKind.Saml"/> alone: the attribute that says who the user is; null when the NameID does. Fixed, as
+    /// <see cref="Issuer"/> is.
+    /// </summary>
+    public string? SubjectAttribute { get; set; }
 
     /// <summary>Whether someone without an account gets one at their first sign-in.</summary>
     public bool CreateUsers { get; set; }
@@ -61,7 +81,7 @@ public sealed class Connection : ITenantOwned
     /// <summary>Everything but its secret, for whoever asks its store.</summary>
     public ConnectionDetails ToDetails() => new(
         Id, Kind, Name, Issuer, ClientId, [.. Domains.Select(domain => domain.Domain).Order(StringComparer.Ordinal)], CreateUsers, Required,
-        TrustsSecondFactor, Enabled, CreatedAt, UpdatedAt);
+        TrustsSecondFactor, Enabled, CreatedAt, UpdatedAt, SignInUrl, Certificates is null ? null : [.. Certificates], SubjectAttribute);
 }
 
 /// <summary>An email domain of a connection, as <see cref="EmailDomain"/> writes it. One connection of the tenant has it.</summary>
@@ -100,21 +120,42 @@ public sealed class ExternalLogin : ITenantOwned
     public DateTimeOffset? LastUsedAt { get; set; }
 }
 
+/// <summary>
+/// The id of a SAML request whose answer signed someone in (ADR-0034): a second answer to it, or the same one again, is refused by any
+/// server of the installation. Kept until no answer to it could be taken anyway.
+/// </summary>
+public sealed class AnsweredRequest : ITenantOwned
+{
+    public Guid TenantId { get; set; }
+
+    public string RequestId { get; set; } = string.Empty;
+
+    public DateTimeOffset ForgetAt { get; set; }
+}
+
 /// <summary>A connection as everything but its store sees it: without its secret.</summary>
+/// <param name="ClientId">Null for <see cref="ConnectionKind.Saml"/>.</param>
+/// <param name="SignInUrl">For <see cref="ConnectionKind.Saml"/> alone, as the two after it.</param>
 public sealed record ConnectionDetails(
     Guid Id,
     ConnectionKind Kind,
     string Name,
     string Issuer,
-    string ClientId,
+    string? ClientId,
     IReadOnlyList<string> Domains,
     bool CreateUsers,
     bool Required,
     bool TrustsSecondFactor,
     bool Enabled,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt)
+    DateTimeOffset UpdatedAt,
+    string? SignInUrl = null,
+    IReadOnlyList<string>? Certificates = null,
+    string? SubjectAttribute = null)
 {
+    /// <summary>The certificates its answers are signed with, in base64; none for a kind that has none.</summary>
+    public IReadOnlyList<string> Certificates { get; } = Certificates ?? [];
+
     /// <summary>Whether the provider answers for <paramref name="email"/>: its domain is exactly one of the connection's.</summary>
     public bool Serves(string? email) => EmailDomain.Of(email) is { } domain && Domains.Contains(domain, StringComparer.Ordinal);
 }
@@ -131,8 +172,8 @@ public interface IConnectionStore
     Task<ConnectionDetails?> FindAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// The connection's client secret, for a sign-in; null when there's no such connection, or when the keys that protected the secret
-    /// are gone (logged): then it must be typed again.
+    /// The connection's client secret, for a sign-in; null when there's no such connection or its kind has no secret, or when the keys
+    /// that protected the secret are gone (logged): then it must be typed again.
     /// </summary>
     Task<string?> FindSecretAsync(Guid id, CancellationToken cancellationToken = default);
 
@@ -140,9 +181,10 @@ public interface IConnectionStore
     Task<Guid?> FindRequiredForAsync(string domain, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Stores a new connection with its domains, unless the tenant has <paramref name="most"/> already. The secret is protected here.
+    /// Stores a new connection with its domains, unless the tenant has <paramref name="most"/> already. The secret, for a kind that has
+    /// one, is protected here.
     /// </summary>
-    Task<ConnectionSave> AddAsync(Connection connection, string secret, int most, CancellationToken cancellationToken = default);
+    Task<ConnectionSave> AddAsync(Connection connection, string? secret, int most, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Runs <paramref name="change"/> on the connection as stored now, while holding its row, and saves it if it returns true. A null
@@ -197,4 +239,15 @@ public interface IExternalLoginStore
 
     /// <summary>Deletes the user's links but <paramref name="keptId"/>, and gives their connections.</summary>
     Task<IReadOnlyList<Guid>> RemoveOthersAsync(Guid userId, Guid keptId, CancellationToken cancellationToken = default);
+}
+
+/// <summary>The SAML requests of the current tenant that were answered (ADR-0034).</summary>
+public interface IAnsweredRequestStore
+{
+    /// <summary>
+    /// Records that the request was answered, and forgets those that nothing could answer any more. False when it was answered before:
+    /// of two answers at once, one gets true.
+    /// </summary>
+    /// <param name="forgetAt">When no answer to it could be taken any more.</param>
+    Task<bool> AddAsync(string requestId, DateTimeOffset forgetAt, DateTimeOffset now, CancellationToken cancellationToken = default);
 }

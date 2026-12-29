@@ -16,11 +16,13 @@ namespace AuthServer.AspNetCore.Endpoints;
 
 /// <summary>
 /// <c>/connect/upstream/{id}/callback</c>: a connection's identity provider sends the browser back here (ADR-0030). It writes no page:
-/// signed in or not, the browser goes on to one, which speaks the person's language.
+/// signed in or not, the browser goes on to one, which speaks the person's language. A SAML provider's answer is posted next to it, to
+/// <c>/acs</c>, and comes here once it's checked (ADR-0034).
 /// </summary>
 internal sealed class UpstreamCallbackEndpoint(
     ConnectionService connections,
     UpstreamProvider provider,
+    SamlProvider saml,
     ExternalLoginService externalLogins,
     AuthServerSignInManager signInManager,
     UserManager<User> userManager,
@@ -34,22 +36,51 @@ internal sealed class UpstreamCallbackEndpoint(
     /// <summary>The <c>error</c> of an event about a provider that couldn't be called.</summary>
     private const string UnreachableError = "unreachable";
 
-    public static Task<IResult> HandleAsync(Guid id, HttpContext context, UpstreamCallbackEndpoint endpoint) => endpoint.HandleAsync(id, context);
+    public static Task<IResult> HandleAsync(Guid id, HttpContext context, UpstreamCallbackEndpoint endpoint) =>
+        endpoint.HandleCallbackAsync(id, context);
 
-    private async Task<IResult> HandleAsync(Guid id, HttpContext context)
+    /// <summary><c>/connect/upstream/{id}/acs</c>, where a SAML provider has the browser post its answer.</summary>
+    public static Task<IResult> HandlePostAsync(Guid id, HttpContext context, UpstreamCallbackEndpoint endpoint) =>
+        endpoint.HandlePostAsync(id, context);
+
+    private Task<IResult> HandleCallbackAsync(Guid id, HttpContext context) =>
+        HandleAsync(id, context, connection => true, limits.EnterProviderAnswerAsync, (connection, turn) => FinishAsync(context, connection, turn));
+
+    private async Task<IResult> HandlePostAsync(Guid id, HttpContext context)
     {
-        // The URL holds the provider's code.
+        // Read before the turn: whoever sends it slowly would hold one of their address's places meanwhile.
+        var form = await saml.ReadFormAsync();
+        return await HandleAsync(
+            id, context, connection => connection.Kind is ConnectionKind.Saml, () => limits.EnterSignInAsync(normalizedEmail: null),
+            (connection, turn) => ReceivePostAsync(context, connection, form, turn));
+    }
+
+    private async Task<IResult> HandleAsync(
+        Guid id, HttpContext context, Func<ConnectionDetails, bool> applies, Func<Task<LimitedTurn>> enter,
+        Func<ConnectionDetails, LimitedTurn, Task<IResult>> answer)
+    {
+        // The URL holds the provider's code, or the form its answer.
         context.Response.Headers.CacheControl = "no-store";
-        if (await connections.FindAsync(id, context.RequestAborted) is not { } connection)
+        if (await connections.FindAsync(id, context.RequestAborted) is not { } connection || !applies(connection))
             return Results.NotFound();
 
         // ADR-0023: before anything is checked, and before the provider is called.
-        using var turn = await limits.EnterProviderAnswerAsync();
+        using var turn = await enter();
         if (turn.IsRefused)
             return ToSignIn(context, SignInProblem.TooManyAttempts, returnUrl: null);
-        if (!connection.Enabled)
-            return ToSignIn(context, SignInProblem.Refused, returnUrl: null);
+        return connection.Enabled ? await answer(connection, turn) : ToSignIn(context, SignInProblem.Refused, returnUrl: null);
+    }
 
+    // The post comes from the provider's site, so the browser leaves the session's cookie out. A right answer goes on to the callback, where
+    // the cookie is back.
+    private async Task<IResult> ReceivePostAsync(HttpContext context, ConnectionDetails connection, SamlPost? form, LimitedTurn turn)
+    {
+        var (next, refusal) = saml.Receive(connection, form);
+        return refusal is null ? Results.LocalRedirect(next!) : await RefuseAsync(context, connection, refusal, turn);
+    }
+
+    private async Task<IResult> FinishAsync(HttpContext context, ConnectionDetails connection, LimitedTurn turn)
+    {
         var result = await provider.ReceiveAsync(connection);
         if (result is { Outcome: UpstreamOutcome.Accepted, Journey: { } journey, Answer: { } answer })
         {
@@ -58,8 +89,14 @@ internal sealed class UpstreamCallbackEndpoint(
                 : await SignInAsync(context, connection, answer, journey, turn);
         }
 
-        // Someone who changed their mind, and a provider that is down, are nobody's guess.
-        if (result.Outcome is UpstreamOutcome.Refused)
+        return await RefuseAsync(context, connection, result, turn);
+    }
+
+    private async Task<IResult> RefuseAsync(HttpContext context, ConnectionDetails connection, UpstreamResult result, LimitedTurn turn)
+    {
+        // A provider that is down is nobody's doing. Someone who gave up there counts: anyone can write that answer, and each one leaves
+        // an event.
+        if (result.Outcome is not UpstreamOutcome.Unreachable)
             turn.CountFailure();
         var problem = result.Outcome switch
         {

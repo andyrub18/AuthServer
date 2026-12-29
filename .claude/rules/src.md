@@ -113,9 +113,10 @@ AuthServer can share a process, a DI container and a database with an app that h
 - **Rate limits** ([ADR-0023](../../docs/adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)): `RateLimits` holds the counters
   (one singleton, in memory), and `RequestLimits` applies them to a request: it sets 429 and `Retry-After`, and records `request.limited`
   once per limit, key, tenant and window. Never ASP.NET Core's rate limiting middleware or `RateLimiterOptions`, which are the host app's.
-  A new way to sign in goes through `EnterSignInAsync` (a provider's answer through `EnterProviderAnswerAsync`, which takes no place: nothing
-  slow is computed here, and the provider may take its time), counts its failures with `turn.CountFailure()` before the turn is disposed, and
-  answers a refused turn without checking anything; a password asked again goes through `EnterCheckAsync`. A new anonymous form that
+  A new way to sign in goes through `EnterSignInAsync` (an OpenID Connect provider's answer through `EnterProviderAnswerAsync`, which takes no
+  place: nothing slow is computed here, and the provider may take its time; a SAML provider's takes one, and its form is read before),
+  counts its failures with `turn.CountFailure()` before the turn is disposed, and answers a refused turn without checking anything; a
+  password asked again goes through `EnterCheckAsync`. A new anonymous form that
   can send an email asks `MayAskForEmailAsync` before it looks the address up. Wait for a turn before opening a transaction, never inside
   `RunLockedAsync`, and never twice in one request: with every place held, it waits on itself. (Identity's `PasswordSignInAsync` with an
   email calls the overridden one with a user: never call it.) A budget taken from only after the work gets an overdraft, as many as can
@@ -243,6 +244,21 @@ AuthServer can share a process, a DI container and a database with an app that h
   sent before the rule. The sign-in page's first step depends on the typed
   address's domain alone, never on an account. Never put the address in a provider's URL (`login_hint`). A connection's secret goes in and
   never comes out: no page, answer, event, log or `ToString`.
+- **SAML providers** ([ADR-0034](../../docs/adr/0034-sign-in-through-a-saml-identity-provider.md)) are connections of a fourth kind, and everything
+  after a checked answer is ADR-0030's code. `SamlProtocol` is the only class that uses ITfoxtec.Identity.Saml2, never its MVC package: the
+  library parses and verifies the signature, and `SamlProtocol` compares what it leaves to its caller (issuer, `bearer`, `Recipient`,
+  `InResponseTo`, the confirmation's end, SHA-1 digests), on the assertion that was verified. Never read a value from the document around it,
+  except that it reports a failure. Its exceptions can quote the provider's text: log a type or a fixed word. Never use another version
+  without its hostile answers passing (`SamlProtocolTests`), nor a deprecated one.
+  Before any XML is read: 256 KB for the whole body, one of the address's places, and the journey's cookie; then no DTD, 64 levels and 64
+  attributes in scope (an element's and those of all around it, declared names included), scanned with a reader of our own, since the
+  library's time grows with the square of both. That goes for a metadata document too. Every refused answer counts for its address, one that
+  says the person gave up included: anyone can write it.
+  The provider's post comes from another site, so the browser leaves the session's cookie out: `SamlProvider.Receive` signs no one in and
+  touches no session. What the answer said waits in a protected `Lax` cookie for our own redirect to `/callback`, where
+  `TakeAsync` takes it once (`answered_requests`). The journey's cookie alone is `SameSite=None`: never make another so.
+  AuthServer never calls a SAML provider. SAML can't say that an address is verified, so the connection's domains are all that limits
+  one: `SamlClaims.Read` says what an answer is worth, and a new attribute name goes there and into the README's table.
 - **A lockout protects the password alone.** `IsAllowedAsync(user, signIn)`, at the authorization and token endpoints, looks at it only for
   a sign-in that a password opened (`AuthenticationMethods.IncludePassword`): a passkey's or a provider's goes on (ADR-0026, ADR-0030).
 - A disabled user (`DisabledAt`) is refused in `AuthServerSignInManager.CanSignInAsync`, so every sign-in and refresh path refuses them.
@@ -433,6 +449,8 @@ AuthServer can share a process, a DI container and a database with an app that h
 ## Dependencies
 
 - Versions live in `Directory.Packages.props` (central package management, transitive pinning). No `Version` on a `PackageReference`.
-- A new package needs a reason: what it saves us that a short helper wouldn't. Check its license first. No Duende packages.
+- A new package needs a reason: what it saves us that a short helper wouldn't. Check its license first. No Duende packages. One that ships
+  gets a line in `THIRD-PARTY-NOTICES.txt`, with its license's text (`ThirdPartyNoticesTests`).
+- CI refuses a package that NuGet marks as deprecated, transitive ones too: some fix a security flaw without an advisory (ADR-0034).
 - The build treats warnings as errors. Vulnerability warnings (NU1901–NU1904) stay visible without failing the build: fix them by
   pinning a patched version, as `Microsoft.Bcl.Cryptography` is.

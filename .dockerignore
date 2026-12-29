@@ -1,10 +1,11 @@
-# The image is built from src/ and the build settings, nothing else (an allowlist: a new file stays out until it's named here).
+# The image is built from src/, the build settings and the packages' notices, nothing else (an allowlist: a new file stays out until it's named here).
 **
 !global.json
 !Directory.Build.props
 !Directory.Packages.props
 !.editorconfig
 !src/
+!THIRD-PARTY-NOTICES.txt
 
 # Never in the build, even from inside src/: build output, Development settings, secrets, keys and certificates.
 **/bin/

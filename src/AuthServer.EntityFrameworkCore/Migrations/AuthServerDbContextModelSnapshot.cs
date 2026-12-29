@@ -181,6 +181,30 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                     b.ToTable("audit_events", "auth");
                 });
 
+            modelBuilder.Entity("AuthServer.Core.Connections.AnsweredRequest", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("RequestId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("request_id");
+
+                    b.Property<DateTimeOffset>("ForgetAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("forget_at");
+
+                    b.HasKey("TenantId", "RequestId")
+                        .HasName("pk_answered_requests");
+
+                    b.HasIndex("TenantId", "ForgetAt")
+                        .HasDatabaseName("ix_answered_requests_tenant_id_forget_at");
+
+                    b.ToTable("answered_requests", "auth");
+                });
+
             modelBuilder.Entity("AuthServer.Core.Connections.Connection", b =>
                 {
                     b.Property<Guid>("Id")
@@ -188,8 +212,11 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.PrimitiveCollection<List<string>>("Certificates")
+                        .HasColumnType("text[]")
+                        .HasColumnName("certificates");
+
                     b.Property<string>("ClientId")
-                        .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("client_id");
@@ -225,13 +252,22 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                         .HasColumnName("name");
 
                     b.Property<string>("ProtectedSecret")
-                        .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("protected_secret");
 
                     b.Property<bool>("Required")
                         .HasColumnType("boolean")
                         .HasColumnName("required");
+
+                    b.Property<string>("SignInUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("sign_in_url");
+
+                    b.Property<string>("SubjectAttribute")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("subject_attribute");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -251,7 +287,10 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                     b.HasIndex("TenantId")
                         .HasDatabaseName("ix_connections_tenant_id");
 
-                    b.ToTable("connections", "auth");
+                    b.ToTable("connections", "auth", t =>
+                        {
+                            t.HasCheckConstraint("ck_connections_kind_settings", "CASE WHEN kind = 'Saml'\n    THEN client_id IS NULL AND protected_secret IS NULL\n        AND sign_in_url IS NOT NULL AND certificates IS NOT NULL AND cardinality(certificates) > 0\n    ELSE client_id IS NOT NULL AND protected_secret IS NOT NULL\n        AND sign_in_url IS NULL AND certificates IS NULL AND subject_attribute IS NULL\nEND");
+                        });
                 });
 
             modelBuilder.Entity("AuthServer.Core.Connections.ConnectionDomain", b =>
@@ -1307,6 +1346,16 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_audit_events_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("AuthServer.Core.Connections.AnsweredRequest", b =>
+                {
+                    b.HasOne("AuthServer.Core.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_answered_requests_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("AuthServer.Core.Connections.Connection", b =>

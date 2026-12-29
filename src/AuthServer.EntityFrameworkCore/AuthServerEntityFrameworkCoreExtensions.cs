@@ -53,6 +53,7 @@ public static class AuthServerEntityFrameworkCoreExtensions
         services.TryAddScoped<IPasskeyStore, PasskeyStore>();
         services.TryAddScoped<IConnectionStore, ConnectionStore>();
         services.TryAddScoped<IExternalLoginStore, ExternalLoginStore>();
+        services.TryAddScoped<IAnsweredRequestStore, AnsweredRequestStore>();
         services.TryAddScoped<IDirectoryStore, DirectoryStore>();
         services.AddHostedService<DatabaseRoleCheck>();
 

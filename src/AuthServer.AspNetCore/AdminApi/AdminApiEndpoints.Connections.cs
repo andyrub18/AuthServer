@@ -11,7 +11,7 @@ using Microsoft.Extensions.Options;
 namespace AuthServer.AspNetCore.AdminApi;
 
 /// <summary>
-/// The tenant's connections to its own identity providers, under <c>admin.connections.manage</c> (ADR-0030): a client that holds it can
+/// The tenant's connections to its own identity providers, under <c>admin.connections.manage</c> (ADR-0030, ADR-0034): a client that holds it can
 /// let a provider sign in as the tenant's users, administrators apart. A connection's secret goes in and never comes out.
 /// </summary>
 internal static partial class AdminApiEndpoints
@@ -48,14 +48,18 @@ internal static partial class AdminApiEndpoints
         var (body, problem) = await AdminApiResults.ReadAsync<CreateConnectionRequest>(context.Request, cancellationToken);
         if (body is null)
             return problem!;
-        if (NullItems(("domains", body.Domains)) is { } nulls)
+        if (NullItems(("domains", body.Domains), ("certificates", body.Certificates)) is { } nulls)
             return nulls;
 
-        var result = await connections.CreateAsync(
+        var input = SamlSettings.Fill(
             new ConnectionInput(
                 body.Kind, body.Name, body.ClientId, body.ClientSecret, body.Domains, body.DirectoryId, body.Issuer, body.CreateUsers, body.Required,
-                body.TrustsSecondFactor, body.Enabled),
-            cancellationToken);
+                body.TrustsSecondFactor, body.Enabled, body.SignInUrl, body.Certificates, body.SubjectAttribute),
+            body.Metadata, out var error);
+        if (input is null)
+            return AdminApiResults.Invalid(error!);
+
+        var result = await connections.CreateAsync(input, cancellationToken);
         if (!result.Succeeded)
             return ConnectionFailure(result);
 
@@ -65,7 +69,7 @@ internal static partial class AdminApiEndpoints
         return AdminApiResults.Ok(Shown(context, tenants, options, connection), StatusCodes.Status201Created);
     }
 
-    // A merge patch: the domains are replaced whole, and nothing can be cleared. The kind and the issuer aren't members of it.
+    // A merge patch: the domains and the certificates are replaced whole, and nothing can be cleared. What's fixed isn't a member of it.
     private static async Task<IResult> UpdateConnectionAsync(
         HttpContext context, Guid id, [FromServices] ConnectionService connections, [FromServices] ITenantContext tenants,
         [FromServices] IOptions<AuthServerOptions> options, CancellationToken cancellationToken)
@@ -75,14 +79,18 @@ internal static partial class AdminApiEndpoints
             return problem!;
         if (body.Cleared() is { Count: > 0 } cleared)
             return AdminApiResults.Invalid([.. cleared.Select(member => $"'{member}' can't be cleared.")]);
-        if (NullItems(("domains", body.Domains)) is { } nulls)
+        if (NullItems(("domains", body.Domains), ("certificates", body.Certificates)) is { } nulls)
             return nulls;
 
-        var result = await connections.UpdateAsync(
-            id,
+        var changes = SamlSettings.Fill(
             new ConnectionChanges(
-                body.Name, body.ClientId, body.ClientSecret, body.Domains, body.CreateUsers, body.Required, body.TrustsSecondFactor, body.Enabled),
-            cancellationToken);
+                body.Name, body.ClientId, body.ClientSecret, body.Domains, body.CreateUsers, body.Required, body.TrustsSecondFactor, body.Enabled,
+                body.SignInUrl, body.Certificates),
+            body.Metadata, out var error);
+        if (changes is null)
+            return AdminApiResults.Invalid(error!);
+
+        var result = await connections.UpdateAsync(id, changes, cancellationToken);
         if (!result.Succeeded)
             return ConnectionFailure(result);
 
@@ -102,9 +110,13 @@ internal static partial class AdminApiEndpoints
     }
 
     private static ConnectionResponse Shown(
-        HttpContext context, ITenantContext tenants, IOptions<AuthServerOptions> options, ConnectionDetails connection) =>
-        ConnectionResponse.From(
-            connection, UpstreamProvider.RedirectUri(context, tenants.Current!.Slug, options.Value.PublicOrigin, connection.Id));
+        HttpContext context, ITenantContext tenants, IOptions<AuthServerOptions> options, ConnectionDetails connection)
+    {
+        var (slug, origin) = (tenants.Current!.Slug, options.Value.PublicOrigin);
+        return connection.Kind is ConnectionKind.Saml
+            ? ConnectionResponse.From(connection, redirectUri: null, SamlAddresses.Of(context, slug, origin, connection.Id))
+            : ConnectionResponse.From(connection, UpstreamProvider.RedirectUri(context, slug, origin, connection.Id), saml: null);
+    }
 
     private static IResult ConnectionNotFound() => AdminApiResults.NotFound(ConnectionService.NotFound.Code, ConnectionService.NotFound.Message);
 

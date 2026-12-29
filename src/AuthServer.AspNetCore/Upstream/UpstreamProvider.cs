@@ -17,7 +17,8 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 namespace AuthServer.AspNetCore.Upstream;
 
 /// <summary>
-/// What a browser went to a provider for, kept in the protected <c>state</c> until it comes back (ADR-0030).
+/// What a browser went to a provider for, kept until it comes back: in the protected <c>state</c> (ADR-0030), or in a cookie of
+/// <see cref="SamlProvider"/>'s (ADR-0034).
 /// </summary>
 /// <param name="ReturnUrl">Where to go once signed in: a local address, checked before it's put here.</param>
 /// <param name="IsPersistent">"Keep me signed in".</param>
@@ -44,12 +45,13 @@ internal enum UpstreamOutcome
 
 /// <param name="Journey">Null when the answer isn't one that this browser waited for.</param>
 /// <param name="Answer">Only with <see cref="UpstreamOutcome.Accepted"/>.</param>
-/// <param name="Error">The provider's OAuth error code, when it's a known one: never its own text.</param>
+/// <param name="Error">The provider's OAuth error code, or its SAML status, when it's a known one: never its own text.</param>
 internal sealed record UpstreamResult(UpstreamOutcome Outcome, UpstreamJourney? Journey, UpstreamAnswer? Answer = null, string? Error = null);
 
 /// <summary>
 /// Speaks OpenID Connect with a connection's provider (ADR-0030), through ASP.NET Core's own handler: the code flow with PKCE, a nonce,
-/// and a <c>state</c> that only this browser, this tenant and this connection can use.
+/// and a <c>state</c> that only this browser, this tenant and this connection can use. A SAML connection's browser goes on to
+/// <see cref="SamlProvider"/>, so that a caller needn't know which protocol its provider speaks.
 /// </summary>
 /// <remarks>
 /// The handler is made for one request, with that connection's options. Nothing is registered: no scheme, no options, so a host app
@@ -59,6 +61,7 @@ internal sealed record UpstreamResult(UpstreamOutcome Outcome, UpstreamJourney? 
 internal sealed partial class UpstreamProvider(
     IHttpContextAccessor accessor,
     IConnectionStore connections,
+    SamlProvider saml,
     UpstreamBackchannel backchannel,
     UpstreamMetadata metadata,
     IDataProtectionProvider dataProtection,
@@ -70,7 +73,7 @@ internal sealed partial class UpstreamProvider(
     private const string LinkSessionItem = "authserver.link_session";
 
     /// <summary>How long a person has at the provider. The handler's cookies and its nonce last as long.</summary>
-    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(15);
+    internal static readonly TimeSpan Patience = TimeSpan.FromMinutes(15);
 
     // OAuth's and OpenID Connect's codes. Any other text may be the provider's own words.
     private static readonly HashSet<string> KnownErrors = new(StringComparer.Ordinal)
@@ -92,7 +95,7 @@ internal sealed partial class UpstreamProvider(
         return TenantPaths.PublicRoot(context.Request, tenantSlug, publicOrigin) + CallbackPath(connectionId);
     }
 
-    private static string CallbackPath(Guid connectionId) => $"/connect/upstream/{connectionId}/callback";
+    private static string CallbackPath(Guid connectionId) => SamlAddresses.Path(connectionId) + "/callback";
 
     /// <summary>
     /// Sends the browser to the provider: the response is written. False, with nothing written, when the provider can't be reached or
@@ -103,6 +106,12 @@ internal sealed partial class UpstreamProvider(
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(journey);
+
+        if (connection.Kind is ConnectionKind.Saml)
+        {
+            saml.Send(connection, journey, fresh);
+            return true;
+        }
 
         if (await HandlerAsync(connection, new OpenIdConnectEvents
         {
@@ -138,6 +147,8 @@ internal sealed partial class UpstreamProvider(
     public async Task<UpstreamResult> ReceiveAsync(ConnectionDetails connection)
     {
         ArgumentNullException.ThrowIfNull(connection);
+        if (connection.Kind is ConnectionKind.Saml)
+            return await saml.TakeAsync(connection);
 
         UpstreamResult? result = null;
         JsonElement? userInfo = null;

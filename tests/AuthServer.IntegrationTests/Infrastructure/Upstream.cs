@@ -111,12 +111,15 @@ public static class Upstream
     }
 
     /// <summary>Checks that the browser came back to the sign-in page with <paramref name="problem"/>, without a session.</summary>
-    public static async Task AssertNotSignedInAsync(this TestBrowser browser, TestConnection connection, HttpResponseMessage response, string problem)
+    public static Task AssertNotSignedInAsync(this TestBrowser browser, TestConnection connection, HttpResponseMessage response, string problem) =>
+        browser.AssertNotSignedInAsync(connection.Tenant, response, problem);
+
+    public static async Task AssertNotSignedInAsync(this TestBrowser browser, TestTenant tenant, HttpResponseMessage response, string problem)
     {
         var location = new Uri("https://localhost" + Oidc.PathOf(response.Headers.Location!));
-        Assert.Equal(connection.Tenant.Url("Auth/Account/Login"), location.AbsolutePath);
+        Assert.Equal(tenant.Url("Auth/Account/Login"), location.AbsolutePath);
         Assert.Equal(problem, Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(location.Query)["problem"]);
-        Assert.Equal(HttpStatusCode.Redirect, (await browser.GetAsync(connection.Tenant.Url("Auth"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, (await browser.GetAsync(tenant.Url("Auth"))).StatusCode);
     }
 
     public static Task<List<ExternalLogin>> ExternalLoginsOfAsync(this AuthServerFactory factory, TestTenant tenant, Guid userId) =>

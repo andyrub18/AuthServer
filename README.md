@@ -464,14 +464,16 @@ should remove the old ones on their account page. An administrator's reset helps
 ## Sign-in with a tenant's own provider
 
 A tenant's users can sign in with the account they have at work ([ADR-0030](docs/adr/0030-upstream-openid-connect-per-tenant.md)):
-Microsoft Entra ID, Google Workspace, or any provider that speaks OpenID Connect with the code flow, signed ID tokens and a discovery
-document. A tenant has up to 20 connections to such providers. Its administrator makes them on the console's **Sign-in providers** page,
+Microsoft Entra ID, Google Workspace, any provider that speaks OpenID Connect with the code flow, signed ID tokens and a discovery
+document, or one that speaks SAML 2.0 ([ADR-0034](docs/adr/0034-sign-in-through-a-saml-identity-provider.md)). A tenant has up to 20 connections to such providers. Its administrator makes them on the console's **Sign-in providers** page,
 which asks for their password, or a back end through the admin API (`/connections`).
 
 **A connection trusts its provider.** Whoever runs the provider can sign in as any of the tenant's users whose address is in the
 connection's domains, administrators apart. List only domains that belong to them.
 
 ### Set one up
+
+For a SAML provider, see the next section.
 
 1. At the provider, register a web application with a client secret:
    - **Entra ID:** an app registration for accounts in this directory only. In **Token configuration**, add these optional claims to the ID
@@ -488,6 +490,55 @@ connection's domains, administrators apart. List only domains that belong to the
 4. Tick **Enabled**. The console leaves a new connection off until you do. Note when the client secret expires: sign-in through the
    provider stops that day.
 
+### Set up a SAML 2.0 provider
+
+For Entra ID and Google Workspace, prefer their own kinds above: they keep a user's own id, whatever their address becomes, and Entra
+says whether an address is verified.
+
+**SAML can't say whether an address was verified, so the provider's word is enough.** Only connect a provider where people can't change
+their own address: someone could take a colleague's account at their first sign-in, administrators apart.
+
+1. At the provider, start a SAML application, and get the provider's metadata document (an XML file).
+2. In the console, **Sign-in providers**, **New provider**, **SAML 2.0**: a name for the button, the email domains, and the metadata
+   document, which gives the provider's issuer, its sign-in address and its certificates. You can also type these three. Choose what
+   says who a user is (the table below): the NameID, or an attribute whose name you type in **Subject attribute**. The kind, the
+   issuer and the subject attribute can't change later.
+3. Give the provider the two addresses that the next page shows:
+
+   | Address | What providers call it |
+   | --- | --- |
+   | `https://<server>/t/<tenant>/connect/upstream/<id>/metadata` | Entity id, identifier, audience, client id. AuthServer's own metadata document is there too |
+   | `https://<server>/t/<tenant>/connect/upstream/<id>/acs` | ACS URL, reply URL, assertion consumer service |
+
+4. Tick **Enabled**.
+
+| Provider | What to set there | Who the user is |
+| --- | --- | --- |
+| Entra ID (an enterprise application) | Leave the signature at SHA-256, and token encryption off. The claims it sends by default have the address and the names | Subject attribute `http://schemas.microsoft.com/identity/claims/objectidentifier`: the directory's own id. The NameID is the user name by default, which can go to someone else |
+| Google Workspace (a custom SAML app) | Map the primary email to `email`, the first name to `firstName` and the last name to `lastName` | The NameID is the main address by default, which can go to someone else: better an attribute that you map to an id that never does, such as an employee id |
+| Keycloak (a SAML client, which can be imported from AuthServer's metadata document) | Turn **Client signature required** off: importing turns it on. Add a mapper for the user's email, with the SAML attribute name `email`. Leave the encryption of assertions off | The NameID, with the client's NameID format set to `persistent`. The user name is sent by default |
+
+What AuthServer reads, whatever the provider: the first of these attributes that is present, and none that has several values.
+
+| | Attribute names |
+| --- | --- |
+| Address | `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress`, `email`, `mail`, `urn:oid:0.9.2342.19200300.100.1.3`; else the NameID, when its format is an email address |
+| First name | `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname`, `givenName`, `firstName`, `urn:oid:2.5.4.42` |
+| Last name | `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname`, `surname`, `lastName`, `sn`, `urn:oid:2.5.4.4` |
+| Second factor, for `trustsSecondFactor` | `http://schemas.microsoft.com/claims/authnmethodsreferences` with the value `http://schemas.microsoft.com/claims/multipleauthn`, or the authentication context `https://refeds.org/profile/mfa` |
+
+- **The provider must sign its answers** (the assertion, the response or both) with RSA and SHA-256 or better, name itself in the response,
+  and post them. A NameID whose format is `transient`, new at each sign-in, is refused: name a subject attribute instead.
+- **Not supported:** encrypted assertions, a provider that requires signed requests, and sign-in that starts at the provider. A tile on the
+  provider's portal must lead to your app's address, not to AuthServer's. The server's log says why an answer was refused
+  (`EncryptedAssertion`, or `NotAsked` for one that started at the provider), with the connection's id. A request that the provider
+  wanted signed is refused there, on its own page.
+- **Replace the certificate in time.** Providers change theirs, every three years for Entra ID by default. Add the new one on the connection's
+  page before the provider uses it, or its users can't sign in; administrators still can, with their password. Up to five work side by
+  side. A new metadata document replaces them all. The console warns 30 days before the last one ends. That date is only a
+  reminder: AuthServer goes on taking a certificate after it.
+- **Nothing is called.** AuthServer never contacts a SAML provider, so one on your own network works without any setting.
+
 ### What users see
 
 - **The sign-in page asks for the address first,** and shows a button for each provider, "Continue with Contoso". An address in a
@@ -502,7 +553,7 @@ connection's domains, administrators apart. List only domains that belong to the
 1. **Someone already linked:** by the provider's own id for them, whatever their address has become there.
 2. **Else a user with their address,** who is then linked. The address must be in one of the connection's domains (exactly: `contoso.com`
    isn't `mail.contoso.com`), and the provider must vouch for it: `email_verified` for Google, with the Workspace's domain (`hd`), and for
-   another provider; Entra's word is enough, unless `xms_edov` is false. An invited user becomes active, and their invitation stops working.
+   another OpenID Connect provider; Entra's word is enough, unless `xms_edov` is false, and so is a SAML provider's. An invited user becomes active, and their invitation stops working.
    A user who could sign in already gets an email about it. If nobody had confirmed the account's address, its password, passkeys, authenticator
    app, links to other providers and sessions go: whoever set them never proved the address was theirs.
 3. **Else a new user,** if the connection has `createUsers`. Without it, the page tells them to ask their administrator.
@@ -524,14 +575,14 @@ connection's domains, administrators apart. List only domains that belong to the
 | --- | --- |
 | `createUsers` | Someone without an account gets one at their first sign-in. Off by default |
 | `required` | The provider is the only way in for users of its domains: passwords, passkeys and links to the tenant's other providers are refused, and "Forgot your password?" sends nothing, with the answers those pages always give. It counts from the next sign-in. They can't change their own address either, which would take them out of its domains: an administrator does ([ADR-0031](docs/adr/0031-an-address-whose-provider-is-required.md)). Never for administrators, so a provider that is down doesn't lock the tenant out. Off by default |
-| `trustsSecondFactor` | Someone whose ID token's `amr` has `mfa` isn't asked for a second factor here. If the provider says nothing, they still are. Off by default: AuthServer asks as after a password, when the user has a second factor or needs one |
+| `trustsSecondFactor` | Someone whose ID token's `amr` has `mfa`, or whose SAML answer says the same (above), isn't asked for a second factor here. If the provider says nothing, they still are. Off by default: AuthServer asks as after a password, when the user has a second factor or needs one |
 | `enabled` | The provider signs users in. Off: no button, and its answers are refused. Sessions already open go on |
 
 Deleting a connection deletes its links and keeps the users; one without a password sets one with "Forgot your password?".
 
 ### Calls to providers
 
-The server calls the provider for its discovery document, its keys and its tokens, and for another provider's user info: `https` only, without redirects or a proxy, for at most 10
+The server never calls a SAML provider. It calls the others for their discovery document, their keys and their tokens, and for another provider's user info: `https` only, without redirects or a proxy, for at most 10
 seconds and 1 MB. **It never calls a private or local address,** checked when it connects: a tenant's administrator chooses the
 provider's address, and could otherwise reach your internal network. For a provider on your own network, set
 `AuthServer:Connections:AllowPrivateNetworks` to `true`, if you trust every tenant's administrators with that. The provider's tokens
@@ -727,9 +778,9 @@ A product's back end manages the tenant's users, clients and API scopes through 
 | `GET /tenant/email-templates/{message}/{language}` | The template in effect: `subject`, `body`, and `custom` (whether it's the tenant's own) | `admin.tenant.manage` |
 | `PUT /tenant/email-templates/{message}/{language}` | Saves the tenant's template: `subject`, `body`. Answers the template | `admin.tenant.manage` |
 | `DELETE /tenant/email-templates/{message}/{language}` | Goes back to AuthServer's template. Answers 204 | `admin.tenant.manage` |
-| `GET /connections`, `GET /connections/{id}` | Lists the tenant's connections to sign-in providers, reads one: `kind`, `name`, `issuer`, `clientId`, `domains`, the rules, and `redirectUri`, to register at the provider. Never the secret | `admin.connections.manage` |
-| `POST /connections` | Creates a connection: `kind` (`entra`, `google` or `oidc`), `name`, `clientId`, `clientSecret`, `domains`, `directoryId` (for `entra`), `issuer` (for `oidc`), and optionally `createUsers`, `required`, `trustsSecondFactor` (default `false`) and `enabled` (default `true`). Answers 201 | `admin.connections.manage` |
-| `PATCH /connections/{id}` | Changes `name`, `clientId`, `clientSecret`, `domains` (replaced whole) or the rules. The kind and the issuer are fixed | `admin.connections.manage` |
+| `GET /connections`, `GET /connections/{id}` | Lists the tenant's connections to sign-in providers, reads one: `kind`, `name`, `issuer`, `clientId`, `domains`, the rules, and `redirectUri`, to register at the provider. For `saml`, instead of `clientId` and `redirectUri`: `signInUrl`, `certificates` (`thumbprint`, SHA-256, and `endsAt`), `subjectAttribute`, and the two addresses to register, `entityId` and `acsUrl`. Never the secret | `admin.connections.manage` |
+| `POST /connections` | Creates a connection: `kind` (`entra`, `google`, `oidc` or `saml`), `name`, `clientId` and `clientSecret` (for all but `saml`), `domains`, `directoryId` (for `entra`), `issuer` (for `oidc`), for `saml` either `metadata` (the provider's document, as text) or `issuer`, `signInUrl` and `certificates` (one to five, PEM or base64), with an optional `subjectAttribute`, and optionally `createUsers`, `required`, `trustsSecondFactor` (default `false`) and `enabled` (default `true`). Answers 201 | `admin.connections.manage` |
+| `PATCH /connections/{id}` | Changes `name`, `clientId`, `clientSecret`, `domains` (replaced whole) or the rules; for `saml`, `signInUrl` and `certificates` (replaced whole), or `metadata`, a new document of the same issuer in place of both. The kind, the issuer and the subject attribute are fixed | `admin.connections.manage` |
 | `DELETE /connections/{id}` | Deletes the connection and its users' links. Answers 204 | `admin.connections.manage` |
 
 Users have a `status`: `invited` (no way to sign in yet: invited, or registered without having used the link), `active` (a password, or a
@@ -864,8 +915,8 @@ All settings live under `AuthServer` unless noted.
 | `LinkRequestInterval` | The shortest time between two links of one kind that users ask for themselves: "Forgot your password?", a new confirmation link, an email change. Registration's link counts as one: "Forgot your password?" sends a new one only after this time, unless registration's email couldn't be sent. Default: 5 minutes. `00:00:00` turns it off; at most 1 day. |
 | `AuditRetention` | How long audit events, with their IP addresses, are kept in every tenant; older ones are deleted each hour. Days (`365`), or days and a time (`365.00:00:00`): `24:00:00` means 24 days in .NET, not a day. Default: 365 days. From 1 to 36,500 days (100 years). |
 | `Connections:AllowPrivateNetworks` | Lets the server call tenants' sign-in providers at private or local addresses, for a provider on your own network. Default: `false`. Tenants' administrators choose the addresses it calls: never turn it on for a server whose tenants you don't trust with that network. See "Sign-in with a tenant's own provider". |
-| `RateLimits:FailedSignInsPerIp:Permits` / `Window` | Failed sign-ins, passwords, codes, passkeys and refused answers of sign-in providers, from one IP address in all tenants together (an IPv6 address counts by its /64 network). Default: 100 per 15 minutes. As for each limit with a window: that many at once, then refilled evenly; `Permits` is at most 1,000,000 and 0 turns the limit off; `Window` is from 1 second to 1 day. |
-| `RateLimits:ChecksAtOncePerIp` | Password and code checks running at the same moment for one IP address; 100 more wait their turn. Default: 4. At most 1,000; 0 turns it off. With 0, or a high number, more failures sent at once get past `FailedSignInsPerIp`, and their address stays refused for longer afterwards: each one is paid back first. |
+| `RateLimits:FailedSignInsPerIp:Permits` / `Window` | Failed sign-ins, passwords, codes, passkeys and refused answers of sign-in providers (someone who gave up there included), from one IP address in all tenants together (an IPv6 address counts by its /64 network). Default: 100 per 15 minutes. As for each limit with a window: that many at once, then refilled evenly; `Permits` is at most 1,000,000 and 0 turns the limit off; `Window` is from 1 second to 1 day. |
+| `RateLimits:ChecksAtOncePerIp` | Password and code checks, and checks of SAML answers, running at the same moment for one IP address; 100 more wait their turn. Default: 4. At most 1,000; 0 turns it off. With 0, or a high number, more failures sent at once get past `FailedSignInsPerIp`, and their address stays refused for longer afterwards: each one is paid back first. |
 | `RateLimits:SignInsPerEmail:Permits` / `Window` | Sign-in attempts, right or wrong, for one typed email address in one tenant. Default: 30 per 5 minutes. |
 | `RateLimits:EmailRequestsPerIp:Permits` / `Window` | "Forgot your password?" and registration forms from one IP address, in all tenants together. Default: 30 per 15 minutes. |
 | `RateLimits:RequestsPerServiceClient:Permits` / `Window` | One service client's admin API requests and client credentials tokens. Default: 1,200 per minute. |

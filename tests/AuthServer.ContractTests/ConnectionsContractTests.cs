@@ -1,9 +1,11 @@
 using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using AuthServer.ContractTests.Hosting;
 
 namespace AuthServer.ContractTests;
 
-/// <summary>The admin API's connections to a tenant's own identity providers (ADR-0030), under <c>admin.connections.manage</c>.</summary>
+/// <summary>The admin API's connections to a tenant's own identity providers (ADR-0030, ADR-0034), under <c>admin.connections.manage</c>.</summary>
 public sealed class ConnectionsContractTests(ContractServer server)
 {
     private readonly Consumer _consumer = new(server);
@@ -95,6 +97,48 @@ public sealed class ConnectionsContractTests(ContractServer server)
         using var again = await AdminAsync(HttpMethod.Delete, $"connections/{id}");
         await Consumer.ProblemAsync(read, HttpStatusCode.NotFound, "connection.not_found");
         await Consumer.ProblemAsync(again, HttpStatusCode.NotFound, "connection.not_found");
+    }
+
+    [Fact]
+    public async Task A_saml_connection_has_two_addresses_to_register_and_no_client()
+    {
+        await using var cleanup = _consumer.Cleanup();
+        using var key = RSA.Create(2048);
+        using var certificate = new CertificateRequest("CN=idp.example.test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+            .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+
+        using var response = await AdminAsync(HttpMethod.Post, "connections", new
+        {
+            kind = "saml",
+            name = "Contract provider",
+            issuer = "urn:contract:idp",
+            signInUrl = "https://idp.example.test/saml",
+            certificates = new[] { certificate.ExportCertificatePem() },
+            subjectAttribute = "employeeNumber",
+            domains = new[] { NewDomain() },
+            enabled = false,
+        });
+        var created = await cleanup.CreatedAsync(response, "connections");
+        var id = created.GetProperty("id").GetGuid();
+        using var patched = await AdminAsync(HttpMethod.Patch, $"connections/{id}", Consumer.MergePatch("{\"signInUrl\":\"https://idp.example.test/new\"}"));
+        using var issuer = await AdminAsync(HttpMethod.Patch, $"connections/{id}", Consumer.MergePatch("{\"issuer\":\"urn:contract:other\"}"));
+        var changed = await Consumer.JsonAsync(patched, HttpStatusCode.OK);
+
+        Assert.Equal("saml", created.GetProperty("kind").GetString());
+        Assert.Equal("urn:contract:idp", created.GetProperty("issuer").GetString());
+        Assert.Equal("employeeNumber", created.GetProperty("subjectAttribute").GetString());
+        Assert.EndsWith($"/connect/upstream/{id}/metadata", created.GetProperty("entityId").GetString());
+        Assert.EndsWith($"/connect/upstream/{id}/acs", created.GetProperty("acsUrl").GetString());
+        var stored = Assert.Single(created.GetProperty("certificates").EnumerateArray());
+        Assert.Equal(certificate.GetCertHashString(HashAlgorithmName.SHA256), stored.GetProperty("thumbprint").GetString(), ignoreCase: true);
+        Assert.InRange(stored.GetProperty("endsAt").GetDateTimeOffset(), DateTimeOffset.UtcNow.AddDays(29), DateTimeOffset.UtcNow.AddDays(31));
+        Assert.Equal("https://idp.example.test/new", changed.GetProperty("signInUrl").GetString());
+        await Consumer.ProblemAsync(issuer, HttpStatusCode.BadRequest, "validation_failed");
+
+        // What the provider reads, at the address that names this connection there.
+        using var metadata = await server.Http.GetAsync(created.GetProperty("entityId").GetString(), TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, metadata.StatusCode);
+        Assert.Contains($"/connect/upstream/{id}/acs", await metadata.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
     // Disabled: no one signs in to the suite's tenant through it, and its sign-in page stays as it is.

@@ -32,12 +32,12 @@ internal sealed partial class ConnectionStore(AuthServerDbContext db, IDataProte
     {
         if (await db.Connections.AsNoTracking().Where(connection => connection.Id == id)
             .Select(connection => new { connection.TenantId, connection.ProtectedSecret })
-            .SingleOrDefaultAsync(cancellationToken) is not { } row)
+            .SingleOrDefaultAsync(cancellationToken) is not { ProtectedSecret: { } secret } row)
             return null;
 
         try
         {
-            return Protector(row.TenantId, id).Unprotect(row.ProtectedSecret);
+            return Protector(row.TenantId, id).Unprotect(secret);
         }
         catch (CryptographicException exception)
         {
@@ -53,12 +53,12 @@ internal sealed partial class ConnectionStore(AuthServerDbContext db, IDataProte
             .Select(connection => (Guid?)connection.Id)
             .SingleOrDefaultAsync(cancellationToken);
 
-    public Task<ConnectionSave> AddAsync(Connection connection, string secret, int most, CancellationToken cancellationToken = default)
+    public Task<ConnectionSave> AddAsync(Connection connection, string? secret, int most, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);
 
         var tenantId = db.CurrentTenantId ?? throw new InvalidOperationException("A connection belongs to a tenant.");
-        connection.ProtectedSecret = Protector(tenantId, connection.Id).Protect(secret);
+        connection.ProtectedSecret = secret is null ? null : Protector(tenantId, connection.Id).Protect(secret);
         return SaveAsync(connection, async cancellation =>
         {
             // New connections of the tenant queue here: two at once can't both be its last one. Sign-ins don't wait for this lock.
@@ -227,5 +227,25 @@ internal sealed class ExternalLoginStore(AuthServerDbContext db) : IExternalLogi
         if (connectionIds.Count > 0)
             await others.ExecuteDeleteAsync(cancellationToken);
         return connectionIds;
+    }
+}
+
+/// <summary>The SAML requests that were answered (ADR-0034).</summary>
+internal sealed class AnsweredRequestStore(AuthServerDbContext db) : IAnsweredRequestStore
+{
+    public async Task<bool> AddAsync(string requestId, DateTimeOffset forgetAt, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(requestId);
+
+        // Each in a transaction of its own: rows kept a little longer do no harm, and an answer waits for nobody else's.
+        await db.AnsweredRequests.Where(request => request.ForgetAt < now).ExecuteDeleteAsync(cancellationToken);
+
+        // The key decides between two answers at once, on any server.
+        var tenantId = db.CurrentTenantId ?? throw new InvalidOperationException("A request belongs to a tenant.");
+        return await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO auth.answered_requests (tenant_id, request_id, forget_at)
+            VALUES ({tenantId}, {requestId}, {forgetAt})
+            ON CONFLICT DO NOTHING
+            """, cancellationToken) == 1;
     }
 }

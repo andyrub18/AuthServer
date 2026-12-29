@@ -384,7 +384,7 @@ public sealed class AuthServerSignInManager : SignInManager<User>
     }
 
     /// <summary>Records that a provider's answer signed no one in, and why. Never the provider's text, nor its id for the person.</summary>
-    /// <param name="error">An OAuth error code, or <c>unreachable</c>.</param>
+    /// <param name="error">An OAuth error code, one of SAML's statuses, or <c>unreachable</c>.</param>
     internal Task RecordProviderRefusalAsync(Guid connectionId, string reason, User? user = null, string? error = null)
     {
         var data = new Dictionary<string, string> { [ExternalLoginService.ConnectionIdData] = connectionId.ToString() };

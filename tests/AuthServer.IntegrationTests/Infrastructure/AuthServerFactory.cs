@@ -46,7 +46,7 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
     public static readonly IPAddress ClientAddress = IPAddress.Parse("203.0.113.10");
 
     /// <summary>The header a test browser names another address in, or <see cref="NoAddress"/>. Only the test server reads it.</summary>
-    private const string TestAddressHeader = "X-Test-Address";
+    internal const string TestAddressHeader = "X-Test-Address";
 
     /// <summary>A browser whose connection has no IP address, as a Unix socket's.</summary>
     public const string NoAddress = "none";

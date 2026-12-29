@@ -5,6 +5,8 @@
   </PropertyGroup>
   <ItemGroup Label="Runtime">
     <PackageVersion Include="EFCore.NamingConventions" Version="10.0.1" />
+    <!-- SAML 2.0's documents and signatures, for tenants' own identity providers (ADR-0034). BSD-3-Clause: its notice is in THIRD-PARTY-NOTICES.txt. -->
+    <PackageVersion Include="ITfoxtec.Identity.Saml2" Version="4.23.1" />
     <PackageVersion Include="MailKit" Version="5.1.0" />
     <!-- Transitive (OpenIddict -> Microsoft.IdentityModel.Tokens); 10.0.2 has GHSA-jhxf-6qff-p2jg. -->
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
@@ -15,6 +17,9 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Identity.Stores" Version="10.0.16" />
+    <!-- Transitive (ITfoxtec.Identity.Saml2, which asks for older ones): at the version of the other IdentityModel packages. -->
+    <PackageVersion Include="Microsoft.IdentityModel.Tokens.Saml" Version="8.25.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.Xml" Version="8.25.0" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <!-- The authenticator setup's QR code, drawn as SVG on the server (ADR-0021). MIT, no dependencies. -->
     <PackageVersion Include="Net.Codecrete.QrCodeGenerator" Version="3.2.1" />

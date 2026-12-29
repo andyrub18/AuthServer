@@ -2,6 +2,7 @@
 @model EditModel
 @{
     ViewData["Title"] = "Edit sign-in provider";
+    var saml = Model.Saml;
 }
 
 <section class="card">
@@ -10,13 +11,37 @@
     {
         <p class="notice">@notice</p>
     }
+    @if (Model.EndingSoon is { } day)
+    {
+        <p class="notice">The last of this provider's certificates ends on @day. Ask the provider for its next one, and add it below before
+            the provider uses it: until then, nobody could sign in.</p>
+    }
     <dl class="details">
         <dt>Provider</dt>
         <dd>@ConnectionKinds.Describe(Model.Connection.Kind)</dd>
         <dt>Issuer</dt>
         <dd><code>@Model.Connection.Issuer</code></dd>
-        <dt>Redirect URI</dt>
-        <dd><code id="redirect-uri">@Model.RedirectUri</code></dd>
+        @if (saml is null)
+        {
+            <dt>Redirect URI</dt>
+            <dd><code id="redirect-uri">@Model.RedirectUri</code></dd>
+        }
+        else
+        {
+            <dt>User's id</dt>
+            <dd>@if (Model.Connection.SubjectAttribute is { } name)
+                {
+                    <text>The attribute <code>@name</code></text>
+                }
+                else
+                {
+                    <text>The NameID</text>
+                }</dd>
+            <dt>Entity id, and metadata address</dt>
+            <dd><code id="entity-id">@saml.EntityId</code></dd>
+            <dt>Answer address (ACS)</dt>
+            <dd><code id="acs-url">@saml.AcsUrl</code></dd>
+        }
         <dt>State</dt>
         <dd>@(Model.Connection.Enabled ? "Enabled" : "Disabled")</dd>
         <dt>Created</dt>
@@ -24,13 +49,24 @@
         <dt>Id</dt>
         <dd><code>@Model.Connection.Id</code></dd>
     </dl>
-    <p class="hint">Register the redirect URI at the provider, exactly as written.
-        @if (Model.Connection.Kind is AuthServer.Core.Connections.ConnectionKind.Entra)
-        {
-            <text>In Microsoft Entra ID, also add the optional claims <code>email</code> and <code>xms_edov</code> to the ID token: without
-                <code>email</code>, nobody can be matched to an account. Add <code>amr</code> as well if you trust its second factor.</text>
-        }
-    </p>
+    @if (saml is null)
+    {
+        <p class="hint">Register the redirect URI at the provider, exactly as written.
+            @if (Model.Connection.Kind is AuthServer.Core.Connections.ConnectionKind.Entra)
+            {
+                <text>In Microsoft Entra ID, also add the optional claims <code>email</code> and <code>xms_edov</code> to the ID token: without
+                    <code>email</code>, nobody can be matched to an account. Add <code>amr</code> as well if you trust its second factor.</text>
+            }
+        </p>
+    }
+    else
+    {
+        <p class="hint">Register the two addresses at the provider, exactly as written, or give it the metadata document. It must sign its
+            answers with SHA-256 or better, must not encrypt them, and must send the user's address in an attribute named <code>email</code>
+            or in another that the README lists. Sign-in starts here: a tile on the provider's own portal must lead to your app instead.</p>
+        <p class="notice">SAML can't say whether an address was verified, so the provider's word is enough. Only connect a provider where
+            people can't change their own address.</p>
+    }
     <p class="notice">Trusting a provider means that it can sign in as any of this tenant's users whose address is in the domains below,
         administrators apart.</p>
 
@@ -42,13 +78,37 @@
         <span class="hint">On the sign-in page's button: "Continue with …".</span>
         <span asp-validation-for="Input.Name" class="field-error"></span>
 
-        <label asp-for="Input.ClientId">Client id</label>
-        <input asp-for="Input.ClientId" autocomplete="off" />
-        <span asp-validation-for="Input.ClientId" class="field-error"></span>
+        @if (saml is null)
+        {
+            <label asp-for="Input.ClientId">Client id</label>
+            <input asp-for="Input.ClientId" autocomplete="off" />
 
-        <label for="client-secret">New client secret</label>
-        <input id="client-secret" name="ClientSecret" type="password" autocomplete="new-password" />
-        <span class="hint">Leave empty to keep the one stored. Providers' secrets expire: replace it here before it does.</span>
+            <label for="client-secret">New client secret</label>
+            <input id="client-secret" name="ClientSecret" type="password" autocomplete="new-password" />
+            <span class="hint">Leave empty to keep the one stored. Providers' secrets expire: replace it here before it does.</span>
+        }
+        else
+        {
+            <label asp-for="Input.SignInUrl">Sign-in address</label>
+            <input asp-for="Input.SignInUrl" autocomplete="off" />
+            <span class="hint">Where the provider takes requests by redirect: an <code>https</code> address.</span>
+
+            <label asp-for="Input.Certificates">Certificates</label>
+            <ul>
+                @foreach (var certificate in Model.Certificates)
+                {
+                    <li>Ends on @ConnectionCertificates.Day(certificate.EndsAt), SHA-256 thumbprint <code>@certificate.Thumbprint</code></li>
+                }
+            </ul>
+            <textarea asp-for="Input.Certificates" spellcheck="false"></textarea>
+            <span class="hint">One to five PEM blocks. When the provider is about to change its certificate, add the new one below the old one,
+                and remove the old one once the change is made.</span>
+
+            <label asp-for="Input.Metadata">New metadata document</label>
+            <textarea asp-for="Input.Metadata" spellcheck="false"></textarea>
+            <span class="hint">Leave empty to keep the two fields above. A document of the same provider replaces both, its certificates
+                included.</span>
+        }
 
         <partial name="_Rules" for="Input" />
 

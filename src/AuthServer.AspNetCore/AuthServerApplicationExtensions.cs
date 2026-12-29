@@ -34,6 +34,8 @@ public static class AuthServerApplicationExtensions
         connect.MapMethods("userinfo", [HttpMethods.Get, HttpMethods.Post], UserInfoEndpoint.HandleAsync);
 
         connect.MapGet("upstream/{id:guid}/callback", UpstreamCallbackEndpoint.HandleAsync);
+        connect.MapPost("upstream/{id:guid}/acs", UpstreamCallbackEndpoint.HandlePostAsync);
+        connect.MapGet("upstream/{id:guid}/metadata", SamlMetadataEndpoint.HandleAsync);
 
         AdminApiEndpoints.Map(endpoints);
         ScimEndpoints.Map(endpoints);

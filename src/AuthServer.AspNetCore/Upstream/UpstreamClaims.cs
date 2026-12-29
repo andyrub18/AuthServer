@@ -35,7 +35,7 @@ internal static class UpstreamClaims
 
         var claims = idToken.ToList();
         var subject = Single(claims, connection.Kind == ConnectionKind.Entra ? EntraObjectId : Claims.Subject);
-        if (string.IsNullOrWhiteSpace(subject) || subject.Length > ExternalLoginService.MaxSubjectLength || subject.Any(char.IsControl))
+        if (!CanBeSubject(subject))
             return null;
 
         var profile = Profile.From(claims);
@@ -56,9 +56,16 @@ internal static class UpstreamClaims
 
         var (first, last) = profile.Names ?? other?.Names ?? (null, null);
         return new UpstreamAnswer(
-            new ExternalIdentity(subject, vouched && IsPlain(email) && connection.Serves(email) ? email : null, first, last),
+            new ExternalIdentity(subject!, vouched ? Trusted(connection, email) : null, first, last),
             claims.Exists(claim => claim.Type == Claims.AuthenticationMethodReference && claim.Value == AuthenticationMethods.MultipleFactors));
     }
+
+    /// <summary>Whether this can be a provider's id for a person.</summary>
+    internal static bool CanBeSubject(string? subject) =>
+        !string.IsNullOrWhiteSpace(subject) && subject.Length <= ExternalLoginService.MaxSubjectLength && !subject.Any(char.IsControl);
+
+    /// <summary>An address that the provider vouches for, when it's one that the connection's provider answers for; else null.</summary>
+    internal static string? Trusted(ConnectionDetails connection, string? email) => IsPlain(email) && connection.Serves(email) ? email : null;
 
     // Letters that only look like others, or become them in another case, could name someone else's account here.
     private static bool IsPlain(string? email) => email is not null && email.All(character => character is > ' ' and < (char)127);
