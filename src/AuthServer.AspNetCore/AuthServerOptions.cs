@@ -1,5 +1,7 @@
 using AuthServer.Core.Audit;
+using AuthServer.Core.Connections;
 using AuthServer.Core.Email;
+using AuthServer.Core.Tenancy;
 
 namespace AuthServer.AspNetCore;
 
@@ -88,7 +90,7 @@ public sealed class PasskeyOptions
     public string? Domain { get; set; }
 }
 
-/// <summary>Calls to tenants' own identity providers (ADR-0030).</summary>
+/// <summary>Calls to tenants' own identity providers (ADR-0030) and directories (ADR-0035).</summary>
 public sealed class ConnectionOptions
 {
     /// <summary>
@@ -96,6 +98,39 @@ public sealed class ConnectionOptions
     /// whose tenants' administrators aren't trusted with that network: they choose the addresses it calls.
     /// </summary>
     public bool AllowPrivateNetworks { get; set; }
+
+    /// <summary>
+    /// The directories that the server calls with LDAP, each for one tenant, wherever they are: no other, whatever
+    /// <see cref="AllowPrivateNetworks"/> says. None at first, and the console then doesn't offer LDAP.
+    /// </summary>
+    public List<DirectoryOptions> Directories { get; set; } = [];
+
+    /// <summary>What's wrong with them; null when nothing is.</summary>
+    internal string? Problem()
+    {
+        for (var index = 0; index < Directories.Count; index++)
+        {
+            var directory = Directories[index];
+            if (!TenantService.IsSlug(directory.Tenant) || Uri.CheckHostName(directory.Host) is UriHostNameType.Unknown
+                || directory.Host.Length > ConnectionService.MaxHostLength || directory.Port is < 1 or > 65535)
+                return $"AuthServer:Connections:Directories:{index} needs a Tenant (its slug), a Host (a name or an IP address, without 'ldaps://') " +
+                    "and a Port from 1 to 65535, which is 636 when it's left out.";
+        }
+
+        return null;
+    }
+}
+
+/// <summary>A directory that one tenant's LDAP connections may call (ADR-0035).</summary>
+public sealed class DirectoryOptions
+{
+    /// <summary>The tenant's slug.</summary>
+    public string Tenant { get; set; } = string.Empty;
+
+    /// <summary>As its certificate names it.</summary>
+    public string Host { get; set; } = string.Empty;
+
+    public int Port { get; set; } = LdapSettings.DefaultPort;
 }
 
 /// <summary>

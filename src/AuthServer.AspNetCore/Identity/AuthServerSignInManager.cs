@@ -90,6 +90,8 @@ public sealed class AuthServerSignInManager : SignInManager<User>
 
     private PasskeyCeremonies Ceremonies => Context.RequestServices.GetRequiredService<PasskeyCeremonies>();
 
+    private LdapProvider Directory => Context.RequestServices.GetRequiredService<LdapProvider>();
+
     private DecoyPassword Decoy => Context.RequestServices.GetRequiredService<DecoyPassword>();
 
     /// <summary>
@@ -383,15 +385,72 @@ public sealed class AuthServerSignInManager : SignInManager<User>
         return new ProviderSignIn(ProviderOutcome.Succeeded, user);
     }
 
+    /// <summary>
+    /// A sign-in with an address and a password that the connection's directory checks (ADR-0035), then as
+    /// <see cref="SignInWithProviderAsync"/>. ADR-0023's limits come first, as for a password that is checked here.
+    /// </summary>
+    internal async Task<ProviderSignIn> SignInWithDirectoryAsync(ConnectionDetails connection, string address, string password, bool isPersistent)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+
+        using var turn = await EnterDirectoryAsync(address);
+        if (turn.IsRefused)
+            return new ProviderSignIn(ProviderOutcome.RateLimited);
+
+        var (result, current) = await Directory.AskAsync(connection, address, password);
+        if (result.Answer is { } answer)
+        {
+            var signIn = await SignInWithProviderAsync(current, answer, isPersistent);
+            if (signIn.Outcome is ProviderOutcome.Refused)
+                turn.CountFailure();
+            return signIn;
+        }
+
+        // A directory that is down is nobody's doing, so no limit stops who goes on: one event says it, not one for each attempt.
+        var isDown = result.Outcome is UpstreamOutcome.Unreachable;
+        if (!isDown)
+            turn.CountFailure();
+        if (!isDown || Limits.IsFirstUnreachable(connection.Id))
+            await RecordProviderRefusalAsync(connection.Id, AuditReasons.ProviderRefused, error: result.Error);
+        return new ProviderSignIn(isDown ? ProviderOutcome.Unreachable : ProviderOutcome.Unknown);
+    }
+
+    /// <summary>
+    /// Before a password goes to a directory: ADR-0023's limits. The address counts as one however many spaces were typed around it, as in
+    /// the search.
+    /// </summary>
+    internal Task<LimitedTurn> EnterDirectoryAsync(string address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        return Limits.EnterDirectorySignInAsync(NormalizedAddress(address.Trim()));
+    }
+
+    // What can't be normalized (too long, or a character that isn't one) is nobody's address: all of it counts as the same one.
+    private string NormalizedAddress(string address)
+    {
+        if (address.Length > LdapProvider.MaxAddressLength)
+            return string.Empty;
+
+        try
+        {
+            return UserManager.NormalizeName(address);
+        }
+        catch (ArgumentException)
+        {
+            return string.Empty;
+        }
+    }
+
     /// <summary>Records that a provider's answer signed no one in, and why. Never the provider's text, nor its id for the person.</summary>
     /// <param name="error">An OAuth error code, one of SAML's statuses, or <c>unreachable</c>.</param>
-    internal Task RecordProviderRefusalAsync(Guid connectionId, string reason, User? user = null, string? error = null)
+    /// <param name="actor">Nobody known by default; an administrator who links their own account is.</param>
+    internal Task RecordProviderRefusalAsync(Guid connectionId, string reason, User? user = null, string? error = null, AuditActor? actor = null)
     {
         var data = new Dictionary<string, string> { [ExternalLoginService.ConnectionIdData] = connectionId.ToString() };
         if (error is not null)
             data["error"] = error;
         return _audit.RecordAsync(new AuditRecord(
-            AuditActions.UserSignInFailed, user is null ? null : AuditSubject.User(user.Id), reason, Actor: AuditActor.Anonymous, Data: data));
+            AuditActions.UserSignInFailed, user is null ? null : AuditSubject.User(user.Id), reason, Actor: actor ?? AuditActor.Anonymous, Data: data));
     }
 
     /// <summary>
@@ -757,7 +816,17 @@ internal enum ProviderOutcome
     /// <summary>The second factor comes next, as after a password.</summary>
     SecondStep,
 
+    /// <summary>The provider vouched for them, and they can't sign in here.</summary>
     Refused,
+
+    /// <summary>The directory doesn't know them by this password, or wasn't asked (ADR-0035). One answer, whatever the reason.</summary>
+    Unknown,
+
+    /// <summary>The directory couldn't be called.</summary>
+    Unreachable,
+
+    /// <summary>Too many attempts already (ADR-0023): nothing was sent. The response's status is set to 429.</summary>
+    RateLimited,
 }
 
 /// <param name="User">Whom it's about, when that's known.</param>

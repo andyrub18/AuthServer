@@ -212,6 +212,11 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("BaseDn")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("base_dn");
+
                     b.PrimitiveCollection<List<string>>("Certificates")
                         .HasColumnType("text[]")
                         .HasColumnName("certificates");
@@ -229,12 +234,21 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("DirectoryType")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("directory_type");
+
                     b.Property<bool>("Enabled")
                         .HasColumnType("boolean")
                         .HasColumnName("enabled");
 
+                    b.Property<string>("Host")
+                        .HasMaxLength(253)
+                        .HasColumnType("character varying(253)")
+                        .HasColumnName("host");
+
                     b.Property<string>("Issuer")
-                        .IsRequired()
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")
                         .HasColumnName("issuer");
@@ -245,11 +259,19 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("kind");
 
+                    b.Property<int?>("MaxWrongPasswords")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_wrong_passwords");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(60)
                         .HasColumnType("character varying(60)")
                         .HasColumnName("name");
+
+                    b.Property<int?>("Port")
+                        .HasColumnType("integer")
+                        .HasColumnName("port");
 
                     b.Property<string>("ProtectedSecret")
                         .HasColumnType("text")
@@ -289,7 +311,7 @@ namespace AuthServer.EntityFrameworkCore.Migrations
 
                     b.ToTable("connections", "auth", t =>
                         {
-                            t.HasCheckConstraint("ck_connections_kind_settings", "CASE WHEN kind = 'Saml'\n    THEN client_id IS NULL AND protected_secret IS NULL\n        AND sign_in_url IS NOT NULL AND certificates IS NOT NULL AND cardinality(certificates) > 0\n    ELSE client_id IS NOT NULL AND protected_secret IS NOT NULL\n        AND sign_in_url IS NULL AND certificates IS NULL AND subject_attribute IS NULL\nEND");
+                            t.HasCheckConstraint("ck_connections_kind_settings", "CASE kind\n    WHEN 'Saml' THEN issuer IS NOT NULL AND client_id IS NULL AND protected_secret IS NULL\n        AND sign_in_url IS NOT NULL AND certificates IS NOT NULL AND cardinality(certificates) > 0\n        AND num_nonnulls(host, port, base_dn, directory_type, max_wrong_passwords) = 0\n    WHEN 'Ldap' THEN issuer IS NULL AND client_id IS NOT NULL AND protected_secret IS NOT NULL\n        AND sign_in_url IS NULL AND subject_attribute IS NULL AND (certificates IS NULL OR cardinality(certificates) > 0)\n        AND num_nulls(host, port, base_dn, directory_type, max_wrong_passwords) = 0 AND NOT trusts_second_factor\n    ELSE issuer IS NOT NULL AND client_id IS NOT NULL AND protected_secret IS NOT NULL\n        AND sign_in_url IS NULL AND certificates IS NULL AND subject_attribute IS NULL\n        AND num_nonnulls(host, port, base_dn, directory_type, max_wrong_passwords) = 0\nEND");
                         });
                 });
 
@@ -324,6 +346,41 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                         .HasDatabaseName("ix_connection_domains_tenant_id_domain");
 
                     b.ToTable("connection_domains", "auth");
+                });
+
+            modelBuilder.Entity("AuthServer.Core.Connections.DirectoryAttempt", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("connection_id");
+
+                    b.Property<string>("Subject")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("subject");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("integer")
+                        .HasColumnName("count");
+
+                    b.Property<DateTimeOffset>("LastAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_at");
+
+                    b.HasKey("TenantId", "ConnectionId", "Subject")
+                        .HasName("pk_directory_attempts");
+
+                    b.HasIndex("ConnectionId")
+                        .HasDatabaseName("ix_directory_attempts_connection_id");
+
+                    b.HasIndex("TenantId", "LastAt")
+                        .HasDatabaseName("ix_directory_attempts_tenant_id_last_at");
+
+                    b.ToTable("directory_attempts", "auth");
                 });
 
             modelBuilder.Entity("AuthServer.Core.Connections.ExternalLogin", b =>
@@ -1383,6 +1440,23 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_connection_domains_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("AuthServer.Core.Connections.DirectoryAttempt", b =>
+                {
+                    b.HasOne("AuthServer.Core.Connections.Connection", null)
+                        .WithMany()
+                        .HasForeignKey("ConnectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_directory_attempts_connections_connection_id");
+
+                    b.HasOne("AuthServer.Core.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_directory_attempts_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("AuthServer.Core.Connections.ExternalLogin", b =>

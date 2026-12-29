@@ -71,7 +71,7 @@ public static class AuthServerServiceCollectionExtensions
             throw new InvalidOperationException(
                 $"AuthServer:AuditRetention must be from {AuditSettings.MinRetention.TotalDays} to {AuditSettings.MaxRetention.TotalDays} days, " +
                 "written as days (365) or days and a time (365.00:00:00).");
-        if (options.RateLimits.Problem() is { } problem)
+        if ((options.RateLimits.Problem() ?? options.Connections.Problem()) is { } problem)
             throw new InvalidOperationException(problem);
         if (options.PublicOrigin is { } origin
             && (!origin.IsAbsoluteUri || (origin.Scheme != Uri.UriSchemeHttps && origin.Scheme != Uri.UriSchemeHttp)
@@ -212,6 +212,9 @@ public static class AuthServerServiceCollectionExtensions
         services.TryAddSingleton<UpstreamMetadata>();
         services.TryAddScoped<UpstreamProvider>();
         services.TryAddScoped<SamlProvider>();
+        services.TryAddScoped<LdapProvider>();
+        services.Configure<LdapSettings>(ldap => ldap.Allowed =
+            [.. options.Connections.Directories.Select(directory => new AllowedDirectory(directory.Tenant, directory.Host, directory.Port))]);
         services.TryAddScoped<UpstreamCallbackEndpoint>();
         // AuthServer's own counters (ADR-0023), never the app's rate limiting middleware or its options.
         services.TryAddSingleton<RateLimits>();

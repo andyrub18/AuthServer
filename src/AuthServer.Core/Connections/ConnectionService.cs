@@ -1,17 +1,24 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using AuthServer.Core.Audit;
+using AuthServer.Core.Tenancy;
+using Microsoft.Extensions.Options;
 
 namespace AuthServer.Core.Connections;
 
 /// <param name="Name">On the sign-in page's button.</param>
 /// <param name="DirectoryId">Entra ID's directory (tenant) id, for that kind alone.</param>
-/// <param name="ClientId">For every kind but <see cref="ConnectionKind.Saml"/>, as the secret.</param>
+/// <param name="ClientId">For OpenID Connect alone, as the secret.</param>
 /// <param name="Issuer">
 /// The provider's address for <see cref="ConnectionKind.Oidc"/>, its entity id for <see cref="ConnectionKind.Saml"/>; for no other kind.
 /// </param>
-/// <param name="SignInUrl">Where a browser is sent, for <see cref="ConnectionKind.Saml"/> alone, as the two after it.</param>
-/// <param name="Certificates">The provider's, each as PEM or base64 (<see cref="ProviderCertificate"/>).</param>
-/// <param name="SubjectAttribute">The attribute that says who the user is; null when the NameID does.</param>
+/// <param name="SignInUrl">Where a browser is sent, for <see cref="ConnectionKind.Saml"/> alone.</param>
+/// <param name="Certificates">
+/// Each as PEM or base64 (<see cref="ProviderCertificate"/>): what a SAML provider signs with, or the authorities of a directory's server,
+/// which can be none.
+/// </param>
+/// <param name="SubjectAttribute">For <see cref="ConnectionKind.Saml"/> alone: the attribute that says who the user is; null when the NameID does.</param>
+/// <param name="Ldap">For <see cref="ConnectionKind.Ldap"/> alone.</param>
 public sealed record ConnectionInput(
     ConnectionKind Kind,
     string Name,
@@ -26,14 +33,16 @@ public sealed record ConnectionInput(
     bool Enabled = true,
     string? SignInUrl = null,
     IReadOnlyList<string>? Certificates = null,
-    string? SubjectAttribute = null)
+    string? SubjectAttribute = null,
+    LdapInput? Ldap = null)
 {
     /// <summary>Without the secret: a record's own text would hold it.</summary>
     public override string ToString() => $"{nameof(ConnectionInput)} {{ Kind = {Kind} }}";
 }
 
 /// <summary>What to change on a connection. A null member stays as it is. The kind, the issuer and the subject attribute never change.</summary>
-/// <param name="SignInUrl">For <see cref="ConnectionKind.Saml"/> alone, as the certificates, which are replaced whole.</param>
+/// <param name="SignInUrl">For <see cref="ConnectionKind.Saml"/> alone.</param>
+/// <param name="Certificates">Replaced whole. None puts a directory back to the authorities that the system trusts.</param>
 /// <param name="ExpectedIssuer">
 /// Changes nothing: whose settings these are, when the provider's own document gave them. They're refused for another provider's connection.
 /// </param>
@@ -48,14 +57,16 @@ public sealed record ConnectionChanges(
     bool? Enabled = null,
     string? SignInUrl = null,
     IReadOnlyList<string>? Certificates = null,
-    string? ExpectedIssuer = null)
+    string? ExpectedIssuer = null,
+    LdapChanges? Ldap = null)
 {
     /// <summary>Without the secret: a record's own text would hold it.</summary>
     public override string ToString() => nameof(ConnectionChanges);
 }
 
-/// <summary>A tenant's connections to its own identity providers (ADR-0030, ADR-0034), for the console and the admin API.</summary>
-public sealed class ConnectionService(IConnectionStore connections, AuditService audit, TimeProvider timeProvider)
+/// <summary>A tenant's connections to its own identity providers (ADR-0030, ADR-0034, ADR-0035), for the console and the admin API.</summary>
+public sealed class ConnectionService(
+    IConnectionStore connections, ITenantContext tenants, IOptions<LdapSettings> ldapSettings, AuditService audit, TimeProvider timeProvider)
 {
     public const int MaxNameLength = 60;
     public const int MaxClientIdLength = 200;
@@ -63,6 +74,10 @@ public sealed class ConnectionService(IConnectionStore connections, AuditService
     public const int MaxIssuerLength = 300;
     public const int MaxSignInUrlLength = 1000;
     public const int MaxSubjectAttributeLength = 200;
+    public const int MaxBaseDnLength = 500;
+
+    /// <summary>DNS's own limit.</summary>
+    public const int MaxHostLength = 253;
 
     /// <summary>Two at once let a provider change its own: the new one is added first.</summary>
     public const int MaxCertificates = 5;
@@ -75,6 +90,12 @@ public sealed class ConnectionService(IConnectionStore connections, AuditService
     public const string GoogleIssuer = "https://accounts.google.com";
 
     private const string EntraHost = "login.microsoftonline.com";
+
+    private const string NotAllowed =
+        "The server's operator hasn't allowed this directory for this tenant: AuthServer:Connections:Directories lists each one, with its port.";
+
+    private const string AccountPasswordNeeded =
+        "When the server or its certificates change, the service account's password must be typed again: it's sent there ('accountPassword' in the admin API).";
 
     /// <summary>The directory that every personal Microsoft account is in: as open as <c>common</c>.</summary>
     private static readonly Guid PersonalAccounts = new("9188040d-6c67-4c5b-b112-36a304b66dad");
@@ -116,22 +137,29 @@ public sealed class ConnectionService(IConnectionStore connections, AuditService
     {
         ArgumentNullException.ThrowIfNull(input);
 
-        var saml = input.Kind is ConnectionKind.Saml;
-        if (Misplaced(input.Kind, input.ClientId, input.ClientSecret, input.SignInUrl, input.Certificates, input.SubjectAttribute) is { } misplaced)
+        if (Misplaced(input) is { } misplaced)
             return AdminResult<ConnectionDetails>.Failure(Invalid, [misplaced]);
 
         var issuer = IssuerOf(input, out var issuerError);
         var domains = Normalize(input.Domains, out var domainErrors);
         List<string> errors = [.. ValidateName(input.Name), .. domainErrors];
         List<string>? certificates = null;
-        if (saml)
+        switch (input.Kind)
         {
-            errors.AddRange(ValidateSaml(input.SignInUrl ?? string.Empty, input.SubjectAttribute));
-            certificates = ReadCertificates(input.Certificates ?? [], errors);
-        }
-        else
-        {
-            errors.AddRange(ValidateClient(input.ClientId ?? string.Empty, input.ClientSecret ?? string.Empty));
+            case ConnectionKind.Saml:
+                errors.AddRange(ValidateSaml(input.SignInUrl ?? string.Empty, input.SubjectAttribute));
+                certificates = ReadCertificates(input.Kind, input.Certificates ?? [], errors);
+                break;
+            case ConnectionKind.Ldap:
+                var ldap = input.Ldap ?? new LdapInput(null, null, null, null, null);
+                errors.AddRange(ValidateLdap(ldap));
+                certificates = ReadCertificates(input.Kind, input.Certificates ?? [], errors);
+                if (errors.Count == 0 && !ldapSettings.Value.Allows(tenants.Current, ldap.Host!.Trim(), ldap.Port))
+                    errors.Add(NotAllowed);
+                break;
+            default:
+                errors.AddRange(ValidateClient(input.ClientId ?? string.Empty, input.ClientSecret ?? string.Empty));
+                break;
         }
 
         if (issuerError is not null)
@@ -144,11 +172,16 @@ public sealed class ConnectionService(IConnectionStore connections, AuditService
         {
             Kind = input.Kind,
             Name = input.Name.Trim(),
-            Issuer = issuer!,
-            ClientId = input.ClientId?.Trim(),
+            Issuer = issuer,
+            ClientId = (input.Ldap?.AccountName ?? input.ClientId)?.Trim(),
             SignInUrl = input.SignInUrl?.Trim(),
-            Certificates = certificates,
+            Certificates = certificates is { Count: > 0 } ? certificates : null,
             SubjectAttribute = input.SubjectAttribute?.Trim(),
+            Host = input.Ldap?.Host?.Trim(),
+            Port = input.Ldap?.Port,
+            BaseDn = input.Ldap?.BaseDn?.Trim(),
+            DirectoryType = input.Ldap?.DirectoryType,
+            MaxWrongPasswords = input.Ldap?.MaxWrongPasswords,
             CreateUsers = input.CreateUsers,
             Required = input.Required,
             TrustsSecondFactor = input.TrustsSecondFactor,
@@ -158,7 +191,9 @@ public sealed class ConnectionService(IConnectionStore connections, AuditService
         };
         connection.Domains.AddRange(domains.Select(domain => new ConnectionDomain { ConnectionId = connection.Id, Domain = domain }));
 
-        if (Failure(await connections.AddAsync(connection, input.ClientSecret?.Trim(), MaxPerTenant, cancellationToken)) is { } error)
+        // A directory's password is kept as typed: a space may be part of it.
+        var secret = input.Ldap?.AccountPassword ?? input.ClientSecret?.Trim();
+        if (Failure(await connections.AddAsync(connection, secret, MaxPerTenant, cancellationToken)) is { } error)
             return AdminResult<ConnectionDetails>.Failure(error);
 
         await audit.RecordAsync(new AuditRecord(AuditActions.ConnectionCreated, AuditSubject.Connection(connection.Id), Data: new Dictionary<string, string>
@@ -180,25 +215,28 @@ public sealed class ConnectionService(IConnectionStore connections, AuditService
     {
         ArgumentNullException.ThrowIfNull(changes);
 
+        // The kind never changes, so it can be read before the row is held.
+        if (await connections.FindAsync(id, cancellationToken) is not { } current)
+            return AdminResult<ConnectionDetails>.Failure(NotFound);
+        if (Misplaced(current, changes) is { } misplaced)
+            return AdminResult<ConnectionDetails>.Failure(Invalid, [misplaced]);
+
         var domains = Normalize(changes.Domains, out var domainErrors);
         List<string> errors = [.. ValidateName(changes.Name ?? "-"), .. ValidateClient(changes.ClientId, changes.ClientSecret), .. domainErrors,
-            .. ValidateSaml(changes.SignInUrl, subjectAttribute: null)];
-        var certificates = changes.Certificates is null ? null : ReadCertificates(changes.Certificates, errors);
+            .. ValidateSaml(changes.SignInUrl, subjectAttribute: null), .. ValidateLdap(changes.Ldap)];
+        var certificates = changes.Certificates is null ? null : ReadCertificates(current.Kind, changes.Certificates, errors);
         if (errors.Count > 0)
             return AdminResult<ConnectionDetails>.Failure(Invalid, errors);
 
         var now = timeProvider.GetUtcNow();
         var data = new Dictionary<string, string>();
         ConnectionDetails? saved = null;
-        string? misplaced = null;
+        string? refusal = null;
         var outcome = await connections.ChangeAsync(id, connection =>
         {
             data.Clear();
-            misplaced = Misplaced(connection.Kind, changes.ClientId, changes.ClientSecret, changes.SignInUrl, changes.Certificates)
-                ?? (changes.ExpectedIssuer is { } expected && expected != connection.Issuer
-                    ? "The metadata document is another provider's: its entity id isn't this connection's issuer."
-                    : null);
-            if (misplaced is not null)
+            refusal = ServerRefusal(connection, changes.Ldap, certificates);
+            if (refusal is not null)
                 return false;
 
             var fields = new List<string>();
@@ -217,15 +255,40 @@ public sealed class ConnectionService(IConnectionStore connections, AuditService
             if (changes.ClientSecret is not null)
                 fields.Add("client_secret");
 
+            if (changes.Ldap is { } ldap)
+            {
+                if (NewServer(connection, ldap) is { } server)
+                {
+                    (connection.Host, connection.Port) = server;
+                    fields.Add("server");
+                }
+
+                if (ldap.AccountName?.Trim() is { } account && account != connection.ClientId)
+                {
+                    connection.ClientId = account;
+                    fields.Add("account_name");
+                }
+
+                if (ldap.AccountPassword is not null)
+                    fields.Add("account_password");
+
+                if (ldap.MaxWrongPasswords is { } most && most != connection.MaxWrongPasswords)
+                {
+                    connection.MaxWrongPasswords = most;
+                    fields.Add("max_wrong_passwords");
+                    data["max_wrong_passwords"] = most.ToString(CultureInfo.InvariantCulture);
+                }
+            }
+
             if (changes.SignInUrl?.Trim() is { } signInUrl && signInUrl != connection.SignInUrl)
             {
                 connection.SignInUrl = signInUrl;
                 fields.Add("sign_in_url");
             }
 
-            if (certificates is not null && !certificates.ToHashSet(StringComparer.Ordinal).SetEquals(connection.Certificates ?? []))
+            if (AreNew(connection, certificates))
             {
-                connection.Certificates = certificates;
+                connection.Certificates = certificates.Count > 0 ? certificates : null;
                 fields.Add("certificates");
             }
 
@@ -263,11 +326,11 @@ public sealed class ConnectionService(IConnectionStore connections, AuditService
                 data[field] = Flag(value);
                 return value;
             }
-        }, changes.ClientSecret?.Trim(), cancellationToken);
+        }, changes.Ldap?.AccountPassword ?? changes.ClientSecret?.Trim(), cancellationToken);
         if (Failure(outcome) is { } error)
             return AdminResult<ConnectionDetails>.Failure(error);
-        if (misplaced is not null)
-            return AdminResult<ConnectionDetails>.Failure(Invalid, [misplaced]);
+        if (refusal is not null)
+            return AdminResult<ConnectionDetails>.Failure(Invalid, [refusal]);
 
         if (data.Count > 0)
             await audit.RecordAsync(new AuditRecord(AuditActions.ConnectionUpdated, AuditSubject.Connection(id), Data: data));
@@ -288,6 +351,32 @@ public sealed class ConnectionService(IConnectionStore connections, AuditService
         return AdminResult.Success();
     }
 
+    // Why the directory's server can't become what is asked. Null when it can, or stays as it is.
+    private string? ServerRefusal(Connection connection, LdapChanges? ldap, List<string>? certificates)
+    {
+        if (connection.Kind is not ConnectionKind.Ldap)
+            return null;
+
+        // Only a new server is looked up: one that the operator took off the list can still be turned off.
+        var server = NewServer(connection, ldap);
+        if (server is (var host, var port) && !ldapSettings.Value.Allows(tenants.Current, host, port))
+            return NotAllowed;
+
+        // The stored password would go there at the next sign-in: only someone who knows it may send it elsewhere, or to whoever holds
+        // another authority's certificate (ADR-0036).
+        return ldap?.AccountPassword is null && (server is not null || AreNew(connection, certificates)) ? AccountPasswordNeeded : null;
+    }
+
+    // Null when it's the one that the connection has: a host's name is the same in capitals.
+    private static (string Host, int Port)? NewServer(Connection connection, LdapChanges? ldap)
+    {
+        var (host, port) = (ldap?.Host?.Trim() ?? connection.Host!, ldap?.Port ?? connection.Port!.Value);
+        return port == connection.Port && string.Equals(host, connection.Host, StringComparison.OrdinalIgnoreCase) ? null : (host, port);
+    }
+
+    private static bool AreNew(Connection connection, [NotNullWhen(true)] List<string>? certificates) =>
+        certificates is not null && !certificates.ToHashSet(StringComparer.Ordinal).SetEquals(connection.Certificates ?? []);
+
     private static AdminError? Failure(ConnectionSave outcome) => outcome switch
     {
         ConnectionSave.Saved => null,
@@ -304,27 +393,44 @@ public sealed class ConnectionService(IConnectionStore connections, AuditService
         ConnectionKind.Google => "google",
         ConnectionKind.Oidc => "oidc",
         ConnectionKind.Saml => "saml",
+        ConnectionKind.Ldap => "ldap",
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 
     private static string Flag(bool value) => value ? "true" : "false";
 
     // Each kind has settings of its own: another kind's are refused, never left out without a word.
-    private static string? Misplaced(
-        ConnectionKind kind, string? clientId, string? clientSecret, string? signInUrl, IReadOnlyList<string>? certificates, string? subjectAttribute = null) =>
-        kind is ConnectionKind.Saml
-            ? clientId is null && clientSecret is null ? null : "A SAML connection has no client id and no client secret."
-            : signInUrl is null && certificates is null && subjectAttribute is null
-                ? null
-                : "Only a SAML connection has a sign-in address, certificates and a subject attribute.";
+    private static string? Misplaced(ConnectionInput input) => Misplaced(
+        input.Kind, input.ClientId ?? input.ClientSecret, input.SignInUrl ?? input.SubjectAttribute, input.Certificates, input.Ldap, input.TrustsSecondFactor);
 
-    // One issuer for each kind, so that nobody can type one that takes anyone's account.
+    private static string? Misplaced(ConnectionDetails connection, ConnectionChanges changes) =>
+        Misplaced(
+            connection.Kind, changes.ClientId ?? changes.ClientSecret, changes.SignInUrl, changes.Certificates, changes.Ldap, changes.TrustsSecondFactor)
+        ?? (changes.ExpectedIssuer is { } expected && expected != connection.Issuer
+            ? "The metadata document is another provider's: its entity id isn't this connection's issuer."
+            : null);
+
+    private static string? Misplaced(
+        ConnectionKind kind, string? client, string? saml, IReadOnlyList<string>? certificates, object? ldap, bool? trustsSecondFactor) => kind switch
+        {
+            ConnectionKind.Ldap when client is not null => "An LDAP connection has a service account, and no client id nor client secret.",
+            ConnectionKind.Ldap when saml is not null => "Only a SAML connection has a sign-in address and a subject attribute.",
+            ConnectionKind.Ldap when trustsSecondFactor is true => "LDAP never says that a second factor was asked for: there is none to trust.",
+            not ConnectionKind.Ldap when ldap is not null => "Only an LDAP connection has a directory's server, account and base.",
+            ConnectionKind.Saml when client is not null => "A SAML connection has no client id and no client secret.",
+            ConnectionKind.Ldap or ConnectionKind.Saml => null,
+            _ when saml is not null => "Only a SAML connection has a sign-in address and a subject attribute.",
+            _ when certificates is not null => "Only a SAML or an LDAP connection has certificates.",
+            _ => null,
+        };
+
+    // One issuer for each kind, so that nobody can type one that takes anyone's account. A directory has none.
     internal static string? IssuerOf(ConnectionInput input, out string? error)
     {
         error = input.Kind switch
         {
-            ConnectionKind.Oidc or ConnectionKind.Saml when input.DirectoryId is not null => "Only an Entra ID connection has a directory id.",
-            ConnectionKind.Entra or ConnectionKind.Google when input.Issuer is not null => "Only a generic or a SAML connection has an issuer of its own.",
+            ConnectionKind.Oidc or ConnectionKind.Saml or ConnectionKind.Ldap when input.DirectoryId is not null => "Only an Entra ID connection has a directory id.",
+            ConnectionKind.Entra or ConnectionKind.Google or ConnectionKind.Ldap when input.Issuer is not null => "Only a generic or a SAML connection has an issuer of its own.",
             ConnectionKind.Google when input.DirectoryId is not null => "Only an Entra ID connection has a directory id.",
             ConnectionKind.Entra when !Guid.TryParse(input.DirectoryId?.Trim(), out var id) || id == Guid.Empty =>
                 "The directory (tenant) id is the GUID that the Entra admin center shows, not a name or 'common'.",
@@ -342,7 +448,7 @@ public sealed class ConnectionService(IConnectionStore connections, AuditService
         {
             ConnectionKind.Entra => $"https://{EntraHost}/{Guid.Parse(input.DirectoryId!.Trim()):D}/v2.0",
             ConnectionKind.Google => GoogleIssuer,
-            _ => input.Issuer!.Trim(),
+            _ => input.Issuer?.Trim(),
         };
     }
 
@@ -394,19 +500,51 @@ public sealed class ConnectionService(IConnectionStore connections, AuditService
             yield return $"The subject attribute {attributeProblem}";
     }
 
+    private static IEnumerable<string> ValidateLdap(LdapInput ldap)
+    {
+        foreach (var error in ValidateLdap(new LdapChanges(
+            ldap.Host ?? string.Empty, ldap.Port, ldap.AccountName ?? string.Empty, ldap.AccountPassword ?? string.Empty, ldap.MaxWrongPasswords)))
+            yield return error;
+
+        if (Problem(ldap.BaseDn, MaxBaseDnLength) is { } baseProblem)
+            yield return $"The base {baseProblem}";
+        else if (!ldap.BaseDn!.Contains('=', StringComparison.Ordinal))
+            yield return "The base is where people are in the directory, such as 'ou=staff,dc=contoso,dc=com'.";
+        if (ldap.DirectoryType is not { } type || !Enum.IsDefined(type))
+            yield return "The directory's type is required: Active Directory, or another.";
+    }
+
+    // Null for what isn't there to check.
+    private static IEnumerable<string> ValidateLdap(LdapChanges? ldap)
+    {
+        if (ldap is null)
+            yield break;
+
+        if (ldap.Host is not null && (ldap.Host.Trim() is not { Length: > 0 and <= MaxHostLength } host || Uri.CheckHostName(host) is UriHostNameType.Unknown))
+            yield return "The server is a host name, such as 'dc1.contoso.com', without 'ldaps://' and without its port.";
+        if (ldap.Port is < 1 or > 65535)
+            yield return "The port is from 1 to 65535.";
+        if (ldap.AccountName is not null && Problem(ldap.AccountName, MaxClientIdLength) is { } nameProblem)
+            yield return $"The service account's name {nameProblem}";
+        if (ldap.AccountPassword is not null && Problem(ldap.AccountPassword, MaxSecretLength) is { } passwordProblem)
+            yield return $"The service account's password {passwordProblem}";
+        if (ldap.MaxWrongPasswords is < 1 or > LdapSettings.MostWrongPasswords)
+            yield return string.Create(CultureInfo.InvariantCulture, $"The number of wrong passwords is from 1 to {LdapSettings.MostWrongPasswords}.");
+    }
+
     // As stored: each once, in the order given.
-    private static List<string> ReadCertificates(IReadOnlyList<string> typed, List<string> errors)
+    private static List<string> ReadCertificates(ConnectionKind kind, IReadOnlyList<string> typed, List<string> errors)
     {
         var certificates = new List<string>();
         foreach (var text in typed)
         {
-            certificates.AddRange(ProviderCertificate.Read(text, out var error).Select(certificate => certificate.Data));
+            certificates.AddRange(ProviderCertificate.Read(text, out var error, isAuthority: kind is ConnectionKind.Ldap).Select(certificate => certificate.Data));
             if (error is not null && !errors.Contains(error))
                 errors.Add(error);
         }
 
         certificates = [.. certificates.Distinct(StringComparer.Ordinal)];
-        if (typed.Count == 0)
+        if (typed.Count == 0 && kind is ConnectionKind.Saml)
             errors.Add("At least one certificate is required: the provider's answers are signed with it.");
         if (certificates.Count > MaxCertificates)
             errors.Add(string.Create(CultureInfo.InvariantCulture, $"A connection has at most {MaxCertificates} certificates."));

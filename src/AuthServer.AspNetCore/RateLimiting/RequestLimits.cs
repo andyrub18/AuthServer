@@ -38,7 +38,15 @@ internal sealed partial class RequestLimits(
     /// What was typed, normalized as Identity does, whether or not it has an account. Null for a code, and for a SAML provider's answer, whose
     /// signature takes a place as a password does (ADR-0034).
     /// </param>
-    public async Task<LimitedTurn> EnterSignInAsync(string? normalizedEmail)
+    public Task<LimitedTurn> EnterSignInAsync(string? normalizedEmail) => EnterSignInAsync(normalizedEmail, atDirectory: false);
+
+    /// <summary>
+    /// As <see cref="EnterSignInAsync(string?)"/>, before a tenant's directory is asked about a password (ADR-0035), with as many places of
+    /// their own: a directory that is slow or down must not hold those of the passwords that are checked here, the administrators' among them.
+    /// </summary>
+    public Task<LimitedTurn> EnterDirectorySignInAsync(string? normalizedEmail) => EnterSignInAsync(normalizedEmail, atDirectory: true);
+
+    private async Task<LimitedTurn> EnterSignInAsync(string? normalizedEmail, bool atDirectory)
     {
         // Nobody proved who they are, whoever the browser is signed in as (ADR-0006).
         var actor = AuditActor.Anonymous;
@@ -46,7 +54,7 @@ internal sealed partial class RequestLimits(
         if (ip is not null && limits.FailedSignIns.IsSpent(ip))
             return await RefuseTurnAsync(limits.FailedSignIns, ip, actor);
 
-        var turn = await EnterCheckAsync(ip, actor);
+        var turn = await EnterCheckAsync(ip, actor, atDirectory);
         if (turn.IsRefused)
             return turn;
 
@@ -86,6 +94,13 @@ internal sealed partial class RequestLimits(
     /// </summary>
     public Task<LimitedTurn> EnterCheckAsync() => EnterCheckAsync(AddressKey(limits.HasPlaces), actor: null);
 
+    /// <summary>
+    /// Whether to record that a connection's directory couldn't be used: once for each IP address and 15 minutes. No budget is taken from
+    /// for it, since an office whose directory is down would lose its other sign-ins, so anyone could write events without end.
+    /// </summary>
+    public bool IsFirstUnreachable(Guid connectionId) => limits.IsFirstRefusal(
+        "unreachable", $"{connectionId}/{ClientIp.KeyOf(Context.Connection.RemoteIpAddress)}", tenants.Current?.Id);
+
     /// <summary>Whether this address may send another form that may send an email: "forgot password", registration.</summary>
     public async Task<bool> MayAskForEmailAsync()
     {
@@ -108,12 +123,12 @@ internal sealed partial class RequestLimits(
         return false;
     }
 
-    private async Task<LimitedTurn> EnterCheckAsync(string? ip, AuditActor? actor)
+    private async Task<LimitedTurn> EnterCheckAsync(string? ip, AuditActor? actor, bool atDirectory = false)
     {
         if (ip is null)
             return new LimitedTurn(null, null);
 
-        var place = await limits.TakePlaceAsync(ip, Context.RequestAborted);
+        var place = await limits.TakePlaceAsync(ip, atDirectory, Context.RequestAborted);
         if (place is { IsAcquired: false })
         {
             place.Dispose();

@@ -14,8 +14,8 @@ Users can sign in with a passkey, or add an authenticator app, with recovery cod
 of a tenant's users, or of one of them.
 New passwords are checked against a list of common ones, and each tenant sets their shortest length. Failed sign-ins are limited
 per account and per IP address.
-A tenant's users can sign in with the account they have at work, in Microsoft Entra ID, Google Workspace or another OpenID Connect
-provider.
+A tenant's users can sign in with the account they have at work: in Microsoft Entra ID, Google Workspace, another OpenID Connect or
+SAML 2.0 provider, Active Directory or another LDAP directory.
 Each tenant keeps an append-only record of sign-ins, failures and changes, which its administrators read.
 Pages and emails speak English, French and Haitian Creole, in each tenant's look, and tenants may write their own emails.
 One server hosts many tenants, each a separate identity provider with its own issuer, users, clients and signing key.
@@ -465,15 +465,17 @@ should remove the old ones on their account page. An administrator's reset helps
 
 A tenant's users can sign in with the account they have at work ([ADR-0030](docs/adr/0030-upstream-openid-connect-per-tenant.md)):
 Microsoft Entra ID, Google Workspace, any provider that speaks OpenID Connect with the code flow, signed ID tokens and a discovery
-document, or one that speaks SAML 2.0 ([ADR-0034](docs/adr/0034-sign-in-through-a-saml-identity-provider.md)). A tenant has up to 20 connections to such providers. Its administrator makes them on the console's **Sign-in providers** page,
-which asks for their password, or a back end through the admin API (`/connections`).
+document, one that speaks SAML 2.0 ([ADR-0034](docs/adr/0034-sign-in-through-a-saml-identity-provider.md)), or an Active Directory or
+another LDAP directory ([ADR-0035](docs/adr/0035-sign-in-with-a-directory-account.md)). A tenant has up to 20 connections to such
+providers. Its administrator makes them on the console's **Sign-in providers** page, which asks for their password, or a back end through
+the admin API (`/connections`).
 
 **A connection trusts its provider.** Whoever runs the provider can sign in as any of the tenant's users whose address is in the
 connection's domains, administrators apart. List only domains that belong to them.
 
 ### Set one up
 
-For a SAML provider, see the next section.
+For a SAML provider or a directory, see the next sections.
 
 1. At the provider, register a web application with a client secret:
    - **Entra ID:** an app registration for accounts in this directory only. In **Token configuration**, add these optional claims to the ID
@@ -539,13 +541,73 @@ What AuthServer reads, whatever the provider: the first of these attributes that
   reminder: AuthServer goes on taking a certificate after it.
 - **Nothing is called.** AuthServer never contacts a SAML provider, so one on your own network works without any setting.
 
+### Set up Active Directory or another LDAP directory
+
+**Prefer Entra ID, AD FS or another provider when there is one.** With those, AuthServer never sees a work password. With LDAP, people type
+it on AuthServer's own page, which gives it to the directory. It's never stored or logged.
+
+**LDAP can't say whether an address was verified, so the directory's word is enough.** Only connect a directory where people can't change
+their own `mail`: someone could take a colleague's account at their first sign-in, administrators apart.
+
+1. **The server's operator allows the directory** for that tenant, in the server's settings, and restarts it. AuthServer calls no other. The console
+   doesn't offer this kind to a tenant that has none:
+
+   ```json
+   "AuthServer": { "Connections": { "Directories": [ { "Tenant": "contoso", "Host": "dc1.contoso.com", "Port": 636 } ] } }
+   ```
+
+   As environment variables: `AuthServer__Connections__Directories__0__Tenant`, `…__Host` and `…__Port`. The port is 636 when it's left out. The
+   address may be a private one, and `AllowPrivateNetworks` doesn't matter here. Whoever runs the name's DNS decides which machine is
+   called: on a server shared by several customers, prefer an IP address that the directory's certificate has, or a name in DNS that you control.
+2. **In the directory, create an account that only reads** people under one place: their `mail`, `givenName` and `sn`, and their id, `objectGUID`
+   (Active Directory) or `entryUUID` (others). In Active Directory, any ordinary user can, unless someone changed that.
+3. **In the console,** **Sign-in providers**, **New provider**, **LDAP or Active Directory**: a name for the button, the email domains, and what
+   follows. The kind, the base and the directory's type can't change later.
+
+   | Setting | What to type |
+   | --- | --- |
+   | Server | One that the operator allowed. It must speak LDAP over TLS (`ldaps`); there is no `StartTLS`, and nothing is sent without encryption |
+   | Directory | Active Directory, or another |
+   | Service account | Its full name, such as `cn=authserver,ou=services,dc=contoso,dc=com`. Active Directory also takes `authserver@contoso.com` |
+   | Base | Where people are, such as `ou=staff,dc=contoso,dc=com` |
+   | Wrong passwords | How many go to the directory for one person before AuthServer stops for 30 minutes: 5, or from 1 to 20 |
+   | Certificates | The root authority that the server's certificate comes from, when it's your own (Active Directory's usually is). Only it then counts. Empty: those that AuthServer's system trusts |
+
+4. Press **Test** on the next page: it says whether the network, the certificate, the service account or the base fails. Then tick **Enabled**.
+
+- **Guesses made here count in the directory,** which locks people out of Windows at its own number. Keep **Wrong passwords** below that number,
+  and the time after which the directory forgets wrong ones at 30 minutes or less. The count is kept in the database, for all instances together. A
+  password that got no answer within 10 seconds counts too, since the directory has it: after a few of those, someone may have to wait 30 minutes
+  though the directory works again.
+- **The service account has the same number.** When its password changes in the directory, change it here too. Until then nobody can sign in through
+  the connection, and once the directory has refused it that often, AuthServer stops calling for 30 minutes, so that nobody can keep the account
+  locked by trying to sign in. **Test** says so. Typing the new password here starts again at once. After a first refusal, and until a password
+  is accepted, one without an answer counts as refused. Before that it doesn't, or a directory that hangs would stop everyone for 30 minutes:
+  if it's that slow **and** the password is wrong, the number doesn't hold.
+- **Another server or other certificates** need the service account's password typed again, here or as `accountPassword` in the admin API: it's sent
+  there.
+- **Each connection counts for itself.** When two of them, in one tenant or two, lead to the same directory, their numbers add up there: divide it
+  between them.
+- **Anyone who knows an address can stop its sign-in here** for 30 minutes, with that many wrong passwords. Windows isn't affected.
+- **People are found by their address** in `mail`, and in Active Directory by their user name too when it looks like one (`userPrincipalName`). That
+  finds them, but never counts as their address: someone without a `mail` can only sign in once linked. An address that two people have finds nobody.
+- **An expired password** is refused like a wrong one: people change it in Windows. The audit event says why (`password_expired`,
+  `disabled`, `locked_out`, `wrong_password`, `not_found`, `too_many_wrong` or `unreachable`); the page doesn't. `unreachable` leaves one event for
+  each connection and IP address every 15 minutes, not one for each attempt.
+- **A password of more than 1,024 bytes** is refused without asking the directory.
+- **LDAP knows no second factor,** so `trustsSecondFactor` is refused: AuthServer asks for its own when the user or the tenant requires one.
+- **Not supported:** groups, several servers for one connection, and following a directory's references to other servers.
+
 ### What users see
 
 - **The sign-in page asks for the address first,** and shows a button for each provider, "Continue with Contoso". An address in a
   connection's domains goes to its provider, and any other goes on to the password. That depends on the domain alone, never on whether the
   address has an account. In a tenant without a connection, the page stays as it was.
+- **For a directory, the page asks for the password itself:** "Your Contoso password". That one goes to the directory alone, and one typed
+  under "Use a password" stays here: AuthServer never tries a password in both places.
 - **"Use a password" always stays,** for administrators, and for when a provider is down.
-- **When an app asks for a fresh sign-in** (`prompt=login`, `max_age`), so is the provider. Whether it really asks again is up to the provider.
+- **When an app asks for a fresh sign-in** (`prompt=login`, `max_age`), so is the provider. Whether it really asks again is up to the provider. A directory's
+  password is always typed again.
 - **The account page** lists the providers a user is linked to.
 
 ### Who gets in
@@ -553,7 +615,7 @@ What AuthServer reads, whatever the provider: the first of these attributes that
 1. **Someone already linked:** by the provider's own id for them, whatever their address has become there.
 2. **Else a user with their address,** who is then linked. The address must be in one of the connection's domains (exactly: `contoso.com`
    isn't `mail.contoso.com`), and the provider must vouch for it: `email_verified` for Google, with the Workspace's domain (`hd`), and for
-   another OpenID Connect provider; Entra's word is enough, unless `xms_edov` is false, and so is a SAML provider's. An invited user becomes active, and their invitation stops working.
+   another OpenID Connect provider; Entra's word is enough, unless `xms_edov` is false, and so is a SAML provider's or a directory's. An invited user becomes active, and their invitation stops working.
    A user who could sign in already gets an email about it. If nobody had confirmed the account's address, its password, passkeys, authenticator
    app, links to other providers and sessions go: whoever set them never proved the address was theirs.
 3. **Else a new user,** if the connection has `createUsers`. Without it, the page tells them to ask their administrator.
@@ -565,7 +627,8 @@ What AuthServer reads, whatever the provider: the first of these attributes that
   user's sessions and their apps' refresh tokens. Someone still at the provider is linked again at their next sign-in: disable the user to keep them out.
 - **Names and addresses aren't updated** from the provider at later sign-ins.
 - **Someone who leaves the organization** keeps the sessions and refresh tokens they have until those end (see "How long sessions and tokens
-  last"): have the directory disable them here too (see "Provisioning users from a directory (SCIM)"), or do it yourself.
+  last"): have the directory disable them here too (see "Provisioning users from a directory (SCIM)"), or do it yourself. LDAP can't do it for
+  you: AuthServer asks an LDAP directory about someone only when they sign in.
 - **A user without a password** can't use the account pages that ask for it: a new address, a passkey, an authenticator app.
   "Forgot your password?" gives them one, unless `required` is on.
 
@@ -575,18 +638,19 @@ What AuthServer reads, whatever the provider: the first of these attributes that
 | --- | --- |
 | `createUsers` | Someone without an account gets one at their first sign-in. Off by default |
 | `required` | The provider is the only way in for users of its domains: passwords, passkeys and links to the tenant's other providers are refused, and "Forgot your password?" sends nothing, with the answers those pages always give. It counts from the next sign-in. They can't change their own address either, which would take them out of its domains: an administrator does ([ADR-0031](docs/adr/0031-an-address-whose-provider-is-required.md)). Never for administrators, so a provider that is down doesn't lock the tenant out. Off by default |
-| `trustsSecondFactor` | Someone whose ID token's `amr` has `mfa`, or whose SAML answer says the same (above), isn't asked for a second factor here. If the provider says nothing, they still are. Off by default: AuthServer asks as after a password, when the user has a second factor or needs one |
+| `trustsSecondFactor` | Someone whose ID token's `amr` has `mfa`, or whose SAML answer says the same (above), isn't asked for a second factor here. If the provider says nothing, they still are. Refused for a directory. Off by default: AuthServer asks as after a password, when the user has a second factor or needs one |
 | `enabled` | The provider signs users in. Off: no button, and its answers are refused. Sessions already open go on |
 
 Deleting a connection deletes its links and keeps the users; one without a password sets one with "Forgot your password?".
 
 ### Calls to providers
 
-The server never calls a SAML provider. It calls the others for their discovery document, their keys and their tokens, and for another provider's user info: `https` only, without redirects or a proxy, for at most 10
-seconds and 1 MB. **It never calls a private or local address,** checked when it connects: a tenant's administrator chooses the
+The server never calls a SAML provider, and it calls only the directories that its operator allows (above). It calls the others for their
+discovery document, their keys and their tokens, and for another provider's user info: `https` only, without redirects or a proxy, for at
+most 10 seconds and 1 MB. **It never calls a private or local address,** checked when it connects: a tenant's administrator chooses the
 provider's address, and could otherwise reach your internal network. For a provider on your own network, set
-`AuthServer:Connections:AllowPrivateNetworks` to `true`, if you trust every tenant's administrators with that. The provider's tokens
-aren't kept, and its client secret is encrypted with Data Protection and never shown again.
+`AuthServer:Connections:AllowPrivateNetworks` to `true`, if you trust every tenant's administrators with that. The provider's tokens aren't
+kept, and its client secret is encrypted with Data Protection and never shown again.
 
 ## Provisioning users from a directory (SCIM)
 
@@ -778,9 +842,9 @@ A product's back end manages the tenant's users, clients and API scopes through 
 | `GET /tenant/email-templates/{message}/{language}` | The template in effect: `subject`, `body`, and `custom` (whether it's the tenant's own) | `admin.tenant.manage` |
 | `PUT /tenant/email-templates/{message}/{language}` | Saves the tenant's template: `subject`, `body`. Answers the template | `admin.tenant.manage` |
 | `DELETE /tenant/email-templates/{message}/{language}` | Goes back to AuthServer's template. Answers 204 | `admin.tenant.manage` |
-| `GET /connections`, `GET /connections/{id}` | Lists the tenant's connections to sign-in providers, reads one: `kind`, `name`, `issuer`, `clientId`, `domains`, the rules, and `redirectUri`, to register at the provider. For `saml`, instead of `clientId` and `redirectUri`: `signInUrl`, `certificates` (`thumbprint`, SHA-256, and `endsAt`), `subjectAttribute`, and the two addresses to register, `entityId` and `acsUrl`. Never the secret | `admin.connections.manage` |
-| `POST /connections` | Creates a connection: `kind` (`entra`, `google`, `oidc` or `saml`), `name`, `clientId` and `clientSecret` (for all but `saml`), `domains`, `directoryId` (for `entra`), `issuer` (for `oidc`), for `saml` either `metadata` (the provider's document, as text) or `issuer`, `signInUrl` and `certificates` (one to five, PEM or base64), with an optional `subjectAttribute`, and optionally `createUsers`, `required`, `trustsSecondFactor` (default `false`) and `enabled` (default `true`). Answers 201 | `admin.connections.manage` |
-| `PATCH /connections/{id}` | Changes `name`, `clientId`, `clientSecret`, `domains` (replaced whole) or the rules; for `saml`, `signInUrl` and `certificates` (replaced whole), or `metadata`, a new document of the same issuer in place of both. The kind, the issuer and the subject attribute are fixed | `admin.connections.manage` |
+| `GET /connections`, `GET /connections/{id}` | Lists the tenant's connections to sign-in providers, reads one: `kind`, `name`, `issuer`, `clientId`, `domains`, the rules, and `redirectUri`, to register at the provider. For `saml`, instead of `clientId` and `redirectUri`: `signInUrl`, `certificates` (`thumbprint`, SHA-256, and `endsAt`), `subjectAttribute`, and the two addresses to register, `entityId` and `acsUrl`. For `ldap`, instead of `issuer`, `clientId` and `redirectUri`: `host`, `port`, `accountName`, `baseDn`, `directoryType`, `maxWrongPasswords` and `certificates`. Never the secret, nor the service account's password | `admin.connections.manage` |
+| `POST /connections` | Creates a connection: `kind` (`entra`, `google`, `oidc`, `saml` or `ldap`), `name`, `clientId` and `clientSecret` (for the first three), `domains`, `directoryId` (for `entra`), `issuer` (for `oidc`), for `saml` either `metadata` (the provider's document, as text) or `issuer`, `signInUrl` and `certificates` (one to five, PEM or base64), with an optional `subjectAttribute`; for `ldap`, `host` and `port` (default 636), which the server's operator must allow, `accountName`, `accountPassword`, `baseDn`, `directoryType` (`active_directory` or `other`), and optionally `maxWrongPasswords` (default 5) and `certificates` (the directory's authorities); and optionally `createUsers`, `required`, `trustsSecondFactor` (default `false`) and `enabled` (default `true`). Answers 201 | `admin.connections.manage` |
+| `PATCH /connections/{id}` | Changes `name`, `clientId`, `clientSecret`, `domains` (replaced whole) or the rules; for `saml`, `signInUrl` and `certificates` (replaced whole), or `metadata`, a new document of the same issuer in place of both; for `ldap`, `host`, `port`, `accountName`, `accountPassword`, `maxWrongPasswords` and `certificates` (an empty list: those that the system trusts), where a change of `host`, `port` or `certificates` needs `accountPassword` too. The kind, the issuer, the subject attribute, the base and the directory's type are fixed | `admin.connections.manage` |
 | `DELETE /connections/{id}` | Deletes the connection and its users' links. Answers 204 | `admin.connections.manage` |
 
 Users have a `status`: `invited` (no way to sign in yet: invited, or registered without having used the link), `active` (a password, or a
@@ -843,7 +907,7 @@ being equal to `client_id`.
 dotnet test
 ```
 
-The integration tests and the contract suite start PostgreSQL in Docker through Testcontainers.
+The integration tests and the contract suite start PostgreSQL in Docker through Testcontainers, and the integration tests an OpenLDAP too.
 
 [CI](.github/workflows/ci.yml) runs on every pull request and on `main`: the build (warnings are errors), `dotnet format
 --verify-no-changes`, a check that the migrations match the model, and the tests. A second job builds the container image,
@@ -915,8 +979,9 @@ All settings live under `AuthServer` unless noted.
 | `LinkRequestInterval` | The shortest time between two links of one kind that users ask for themselves: "Forgot your password?", a new confirmation link, an email change. Registration's link counts as one: "Forgot your password?" sends a new one only after this time, unless registration's email couldn't be sent. Default: 5 minutes. `00:00:00` turns it off; at most 1 day. |
 | `AuditRetention` | How long audit events, with their IP addresses, are kept in every tenant; older ones are deleted each hour. Days (`365`), or days and a time (`365.00:00:00`): `24:00:00` means 24 days in .NET, not a day. Default: 365 days. From 1 to 36,500 days (100 years). |
 | `Connections:AllowPrivateNetworks` | Lets the server call tenants' sign-in providers at private or local addresses, for a provider on your own network. Default: `false`. Tenants' administrators choose the addresses it calls: never turn it on for a server whose tenants you don't trust with that network. See "Sign-in with a tenant's own provider". |
+| `Connections:Directories:0:Tenant` / `Host` / `Port` | An LDAP directory that the server may call for one tenant (its slug), wherever it is; `:1`, `:2`… for more. `Port` is 636 by default. None by default, and the console then doesn't offer LDAP. The server refuses to start when one is malformed. See "Set up Active Directory or another LDAP directory". |
 | `RateLimits:FailedSignInsPerIp:Permits` / `Window` | Failed sign-ins, passwords, codes, passkeys and refused answers of sign-in providers (someone who gave up there included), from one IP address in all tenants together (an IPv6 address counts by its /64 network). Default: 100 per 15 minutes. As for each limit with a window: that many at once, then refilled evenly; `Permits` is at most 1,000,000 and 0 turns the limit off; `Window` is from 1 second to 1 day. |
-| `RateLimits:ChecksAtOncePerIp` | Password and code checks, and checks of SAML answers, running at the same moment for one IP address; 100 more wait their turn. Default: 4. At most 1,000; 0 turns it off. With 0, or a high number, more failures sent at once get past `FailedSignInsPerIp`, and their address stays refused for longer afterwards: each one is paid back first. |
+| `RateLimits:ChecksAtOncePerIp` | Password and code checks, and checks of SAML answers, running at the same moment for one IP address; 100 more wait their turn. Directories' passwords have as many places of their own, all directories together, so one that doesn't answer, which holds a place for up to 10 seconds, only holds up other directories' sign-ins from that address: raise it for a large office whose directory is slow. Default: 4. At most 1,000; 0 turns it off. With 0, or a high number, more failures sent at once get past `FailedSignInsPerIp`, and their address stays refused for longer afterwards: each one is paid back first. |
 | `RateLimits:SignInsPerEmail:Permits` / `Window` | Sign-in attempts, right or wrong, for one typed email address in one tenant. Default: 30 per 5 minutes. |
 | `RateLimits:EmailRequestsPerIp:Permits` / `Window` | "Forgot your password?" and registration forms from one IP address, in all tenants together. Default: 30 per 15 minutes. |
 | `RateLimits:RequestsPerServiceClient:Permits` / `Window` | One service client's admin API requests and client credentials tokens. Default: 1,200 per minute. |
@@ -955,7 +1020,7 @@ Before production:
   `No Reset On Close=true`: the server sets the tenant on each connection it opens.
 - Back up the Data Protection key ring (`auth.data_protection_keys`) with the database and its certificate. Without them,
   the tenants' signing keys can't be read and every tenant's requests fail, users' authenticator apps stop working (their
-  recovery codes still do), and sign-in providers need their client secrets typed again. To start over, delete the rows of
+  recovery codes still do), and sign-in providers need their client secrets, or a directory's service account its password, typed again. To start over, delete the rows of
   `auth.signing_keys` as a superuser and restart: each tenant gets a new key, and the tokens issued before stop validating.
 
 ## Run it inside another app

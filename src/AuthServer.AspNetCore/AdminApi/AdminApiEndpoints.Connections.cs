@@ -11,7 +11,7 @@ using Microsoft.Extensions.Options;
 namespace AuthServer.AspNetCore.AdminApi;
 
 /// <summary>
-/// The tenant's connections to its own identity providers, under <c>admin.connections.manage</c> (ADR-0030, ADR-0034): a client that holds it can
+/// The tenant's connections to its own identity providers, under <c>admin.connections.manage</c> (ADR-0030, ADR-0034, ADR-0035): a client that holds it can
 /// let a provider sign in as the tenant's users, administrators apart. A connection's secret goes in and never comes out.
 /// </summary>
 internal static partial class AdminApiEndpoints
@@ -54,7 +54,7 @@ internal static partial class AdminApiEndpoints
         var input = SamlSettings.Fill(
             new ConnectionInput(
                 body.Kind, body.Name, body.ClientId, body.ClientSecret, body.Domains, body.DirectoryId, body.Issuer, body.CreateUsers, body.Required,
-                body.TrustsSecondFactor, body.Enabled, body.SignInUrl, body.Certificates, body.SubjectAttribute),
+                body.TrustsSecondFactor, body.Enabled, body.SignInUrl, body.Certificates, body.SubjectAttribute, body.ToLdap()),
             body.Metadata, out var error);
         if (input is null)
             return AdminApiResults.Invalid(error!);
@@ -85,7 +85,7 @@ internal static partial class AdminApiEndpoints
         var changes = SamlSettings.Fill(
             new ConnectionChanges(
                 body.Name, body.ClientId, body.ClientSecret, body.Domains, body.CreateUsers, body.Required, body.TrustsSecondFactor, body.Enabled,
-                body.SignInUrl, body.Certificates),
+                body.SignInUrl, body.Certificates, Ldap: body.ToLdap()),
             body.Metadata, out var error);
         if (changes is null)
             return AdminApiResults.Invalid(error!);
@@ -113,9 +113,12 @@ internal static partial class AdminApiEndpoints
         HttpContext context, ITenantContext tenants, IOptions<AuthServerOptions> options, ConnectionDetails connection)
     {
         var (slug, origin) = (tenants.Current!.Slug, options.Value.PublicOrigin);
-        return connection.Kind is ConnectionKind.Saml
-            ? ConnectionResponse.From(connection, redirectUri: null, SamlAddresses.Of(context, slug, origin, connection.Id))
-            : ConnectionResponse.From(connection, UpstreamProvider.RedirectUri(context, slug, origin, connection.Id), saml: null);
+        return connection.Kind switch
+        {
+            ConnectionKind.Saml => ConnectionResponse.From(connection, redirectUri: null, SamlAddresses.Of(context, slug, origin, connection.Id)),
+            ConnectionKind.Ldap => ConnectionResponse.From(connection, redirectUri: null, saml: null),
+            _ => ConnectionResponse.From(connection, UpstreamProvider.RedirectUri(context, slug, origin, connection.Id), saml: null),
+        };
     }
 
     private static IResult ConnectionNotFound() => AdminApiResults.NotFound(ConnectionService.NotFound.Code, ConnectionService.NotFound.Message);

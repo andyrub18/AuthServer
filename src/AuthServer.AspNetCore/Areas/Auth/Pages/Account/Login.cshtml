@@ -31,6 +31,26 @@
             }
         </form>
     }
+    else if (Model.Directory is { } directory)
+    {
+        <form method="post" asp-page="./Login" asp-page-handler="Directory" asp-route-returnUrl="@Model.ReturnUrl" asp-route-fresh="@(Model.Fresh ? "true" : null)" class="stacked">
+            <div asp-validation-summary="ModelOnly" class="errors"></div>
+            <p>@Texts.WithStrong(PageTexts.Directory_Intro, directory.Name)</p>
+            <input type="hidden" name="Connection" value="@directory.Id" />
+
+            <label for="address">@PageTexts.Common_Email</label>
+            <input id="address" name="Address" type="email" value="@Model.Address" autocomplete="username" autofocus="@string.IsNullOrEmpty(Model.Address)" />
+
+            <label for="directory-password">@Texts.Format(PageTexts.Directory_Password, directory.Name)</label>
+            <input id="directory-password" name="DirectoryPassword" type="password" autocomplete="current-password" autofocus="@(!string.IsNullOrEmpty(Model.Address))" />
+
+            <label class="checkbox"><input type="checkbox" name="RememberMe" value="true" checked="@Model.RememberMe" /> @PageTexts.Login_RememberMe</label>
+
+            <div class="actions">
+                <button type="submit">@PageTexts.Login_Submit</button>
+            </div>
+        </form>
+    }
     else
     {
         @* Its own URL: after a refused passkey, this page's URL names the passkey form's handler. *@
@@ -53,14 +73,21 @@
             </div>
         </form>
     }
-    <partial name="_PasskeySignIn" model="new PasskeySignInForm(Model.ReturnUrl, OnSignInPage: true)" />
+    @if (Model.Directory is null)
+    {
+        <partial name="_PasskeySignIn" model="new PasskeySignInForm(Model.ReturnUrl, OnSignInPage: true)" />
+    }
     @if (Model.AsksAddress)
     {
         <p class="muted"><a asp-page="./Login" asp-route-way="@LoginModel.PasswordWay" asp-route-returnUrl="@Model.ReturnUrl">@PageTexts.Login_UsePassword</a></p>
     }
     else
     {
-        <p class="muted"><a asp-page="./ForgotPassword">@PageTexts.Login_Forgot</a></p>
+        @* A directory's password isn't this server's to change. *@
+        @if (Model.Directory is null)
+        {
+            <p class="muted"><a asp-page="./ForgotPassword">@PageTexts.Login_Forgot</a></p>
+        }
         @if (Model.Connections.Count > 0)
         {
             <p class="muted"><a asp-page="./Login" asp-route-returnUrl="@Model.ReturnUrl" asp-route-fresh="@(Model.Fresh ? "true" : null)">@PageTexts.Login_OtherWays</a></p>

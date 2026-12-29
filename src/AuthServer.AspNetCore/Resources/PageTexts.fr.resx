@@ -648,4 +648,19 @@
   <data name="ExternalLoginRemove_Submit" xml:space="preserve">
     <value>Retirer le lien</value>
   </data>
+  <data name="Directory_Intro" xml:space="preserve">
+    <value>Connectez-vous avec votre compte {0}. Son mot de passe est vérifié là-bas, et n'est pas conservé ici.</value>
+  </data>
+  <data name="Directory_Password" xml:space="preserve">
+    <value>Votre mot de passe {0}</value>
+  </data>
+  <data name="Directory_Invalid" xml:space="preserve">
+    <value>E-mail ou mot de passe incorrect. Si votre mot de passe a expiré, changez-le là où vous le faites d'habitude. Après plusieurs tentatives échouées, attendez 30 minutes avant de réessayer.</value>
+  </data>
+  <data name="ExternalLoginAdd_DirectoryIntro" xml:space="preserve">
+    <value>Saisissez d'abord votre mot de passe d'ici, pour que personne d'autre ne puisse lier un compte au vôtre. Saisissez ensuite l'e-mail et le mot de passe de votre compte chez {0}.</value>
+  </data>
+  <data name="ExternalLoginAdd_DirectoryEmail" xml:space="preserve">
+    <value>Votre e-mail chez {0}</value>
+  </data>
 </root>

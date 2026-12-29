@@ -44,7 +44,7 @@ internal sealed class UpstreamCallbackEndpoint(
         endpoint.HandlePostAsync(id, context);
 
     private Task<IResult> HandleCallbackAsync(Guid id, HttpContext context) =>
-        HandleAsync(id, context, connection => true, limits.EnterProviderAnswerAsync, (connection, turn) => FinishAsync(context, connection, turn));
+        HandleAsync(id, context, connection => connection.Kind is not ConnectionKind.Ldap, limits.EnterProviderAnswerAsync, (connection, turn) => FinishAsync(context, connection, turn));
 
     private async Task<IResult> HandlePostAsync(Guid id, HttpContext context)
     {

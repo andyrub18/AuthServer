@@ -4,8 +4,8 @@ using AuthServer.Core.Connections;
 namespace AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Connections;
 
 /// <summary>
-/// When a SAML connection's certificates end, for the console (ADR-0034). AuthServer takes them past that date, but a provider replaces its
-/// own around it, and its users can't sign in until the new one is here.
+/// When a connection's certificates end, for the console. AuthServer takes a SAML provider's past that date (ADR-0034), but the provider
+/// replaces its own around it, and its users can't sign in until the new one is here. A directory's authority counts no longer (ADR-0035).
 /// </summary>
 internal static class ConnectionCertificates
 {

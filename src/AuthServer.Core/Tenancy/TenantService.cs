@@ -111,6 +111,9 @@ public sealed partial class TenantService(ITenantStore tenants, ITenantContext t
                 "Tenants are created and changed in the operators' tenant, where their audit events go: use it as the current tenant first.");
     }
 
+    /// <summary>Whether a tenant could have this slug.</summary>
+    public static bool IsSlug(string? slug) => slug is not null && SlugFormat().IsMatch(slug);
+
     internal static List<string> Validate(string slug, string displayName)
     {
         var errors = ValidateDisplayName(displayName);

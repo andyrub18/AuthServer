@@ -11,6 +11,14 @@ internal static class ConnectionKinds
         ConnectionKind.Google => "Google Workspace",
         ConnectionKind.Oidc => "OpenID Connect (other)",
         ConnectionKind.Saml => "SAML 2.0",
+        ConnectionKind.Ldap => "LDAP or Active Directory",
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+    };
+
+    public static string Describe(LdapDirectoryType type) => type switch
+    {
+        LdapDirectoryType.ActiveDirectory => "Active Directory",
+        LdapDirectoryType.Other => "Another directory",
+        _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 }

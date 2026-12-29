@@ -13,10 +13,10 @@ internal sealed class RateLimits : IDisposable
     /// <summary>How many password and code checks can wait for their turn, for one IP address.</summary>
     public const int MaxWaiting = 100;
 
-    /// <summary>The limit on checks at once has no window of its own: how often a full queue is recorded.</summary>
-    private static readonly TimeSpan FullQueueWindow = TimeSpan.FromMinutes(15);
+    /// <summary>For what is recorded without a budget's window: a full queue, and a directory that can't be reached.</summary>
+    private static readonly TimeSpan DefaultWindow = TimeSpan.FromMinutes(15);
 
-    private readonly PartitionedRateLimiter<string>? _places;
+    private readonly PartitionedRateLimiter<PlaceKey>? _places;
     private readonly PartitionedRateLimiter<RefusalKey> _events;
     private int _warnedOfNoAddress;
     private int _warnedOfProxy;
@@ -24,9 +24,9 @@ internal sealed class RateLimits : IDisposable
     public RateLimits(IOptions<AuthServerOptions> options)
     {
         var settings = options.Value.RateLimits;
-        // Its failures are counted once checked, so as many as run at the same moment can go past it.
+        // Its failures are counted once checked, so as many as run at the same moment can go past it: here, and at directories.
         var checksAtOnce = settings.ChecksAtOncePerIp > 0 ? settings.ChecksAtOncePerIp : RateLimitOptions.MaxChecksAtOnce;
-        FailedSignIns = new Budget(AuditReasons.FailedSignIns, settings.FailedSignInsPerIp, overdraft: checksAtOnce);
+        FailedSignIns = new Budget(AuditReasons.FailedSignIns, settings.FailedSignInsPerIp, overdraft: 2 * checksAtOnce);
         SignIns = new Budget(AuditReasons.SignIns, settings.SignInsPerEmail);
         EmailRequests = new Budget(AuditReasons.EmailRequests, settings.EmailRequestsPerIp);
         ClientRequests = new Budget(AuditReasons.ClientRequests, settings.RequestsPerServiceClient);
@@ -39,7 +39,7 @@ internal sealed class RateLimits : IDisposable
                 QueueLimit = MaxWaiting,
                 QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             };
-            _places = PartitionedRateLimiter.Create<string, string>(ip => RateLimitPartition.GetConcurrencyLimiter(ip, _ => places));
+            _places = PartitionedRateLimiter.Create<PlaceKey, PlaceKey>(key => RateLimitPartition.GetConcurrencyLimiter(key, _ => places));
         }
 
         _events = PartitionedRateLimiter.Create<RefusalKey, RefusalKey>(key =>
@@ -65,8 +65,9 @@ internal sealed class RateLimits : IDisposable
     /// Waits for one of the IP address's places to check a password or a code; dispose the lease to free it. A lease that isn't
     /// acquired means too many are waiting already. Null when the limit is off.
     /// </summary>
-    public async ValueTask<RateLimitLease?> TakePlaceAsync(string ip, CancellationToken cancellationToken) =>
-        _places is null ? null : await _places.AcquireAsync(ip, 1, cancellationToken);
+    /// <param name="atDirectory">For a password that a tenant's directory checks: as many places, apart from the others.</param>
+    public async ValueTask<RateLimitLease?> TakePlaceAsync(string ip, bool atDirectory, CancellationToken cancellationToken) =>
+        _places is null ? null : await _places.AcquireAsync(new PlaceKey(ip, atDirectory), 1, cancellationToken);
 
     /// <summary>
     /// Whether to record this refusal: the first one per limit, key, tenant and window. An attack that goes on past a limit then
@@ -75,7 +76,7 @@ internal sealed class RateLimits : IDisposable
     public bool IsFirstRefusal(string limit, string key, Guid? tenantId)
     {
         Budget[] budgets = [FailedSignIns, SignIns, EmailRequests, ClientRequests];
-        var window = budgets.FirstOrDefault(budget => budget.Code == limit)?.Window ?? FullQueueWindow;
+        var window = budgets.FirstOrDefault(budget => budget.Code == limit)?.Window ?? DefaultWindow;
         using var lease = _events.AttemptAcquire(new RefusalKey(limit, key, tenantId, window));
         return lease.IsAcquired;
     }
@@ -99,6 +100,8 @@ internal sealed class RateLimits : IDisposable
     // Full at first, then one more each refill.
     private static TokenBucketRateLimiterOptions Bucket(int permits, TimeSpan refill) =>
         new() { TokenLimit = permits, TokensPerPeriod = 1, ReplenishmentPeriod = refill, QueueLimit = 0 };
+
+    private readonly record struct PlaceKey(string Ip, bool AtDirectory);
 
     private readonly record struct RefusalKey(string Limit, string Key, Guid? TenantId, TimeSpan Window);
 

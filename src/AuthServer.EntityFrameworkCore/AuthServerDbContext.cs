@@ -75,6 +75,8 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
 
     public DbSet<AnsweredRequest> AnsweredRequests => Set<AnsweredRequest>();
 
+    public DbSet<DirectoryAttempt> DirectoryAttempts => Set<DirectoryAttempt>();
+
     public DbSet<DirectoryLink> DirectoryLinks => Set<DirectoryLink>();
 
     /// <summary>The tenant the query filters and the connection's row-level security setting use. None matches no row.</summary>
@@ -172,13 +174,19 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
 
         builder.Entity<Connection>(connection =>
         {
-            // ADR-0034: each kind has its own settings, whole, and none of the other's. "IS NOT NULL" is said: a check that comes out null passes.
+            // ADR-0034, ADR-0035: each kind has its own settings, whole, and none of the others'. "IS NOT NULL" is said: a check that comes out
+            // null passes.
             connection.ToTable("connections", table => table.HasCheckConstraint("ck_connections_kind_settings", """
-                CASE WHEN kind = 'Saml'
-                    THEN client_id IS NULL AND protected_secret IS NULL
+                CASE kind
+                    WHEN 'Saml' THEN issuer IS NOT NULL AND client_id IS NULL AND protected_secret IS NULL
                         AND sign_in_url IS NOT NULL AND certificates IS NOT NULL AND cardinality(certificates) > 0
-                    ELSE client_id IS NOT NULL AND protected_secret IS NOT NULL
+                        AND num_nonnulls(host, port, base_dn, directory_type, max_wrong_passwords) = 0
+                    WHEN 'Ldap' THEN issuer IS NULL AND client_id IS NOT NULL AND protected_secret IS NOT NULL
+                        AND sign_in_url IS NULL AND subject_attribute IS NULL AND (certificates IS NULL OR cardinality(certificates) > 0)
+                        AND num_nulls(host, port, base_dn, directory_type, max_wrong_passwords) = 0 AND NOT trusts_second_factor
+                    ELSE issuer IS NOT NULL AND client_id IS NOT NULL AND protected_secret IS NOT NULL
                         AND sign_in_url IS NULL AND certificates IS NULL AND subject_attribute IS NULL
+                        AND num_nonnulls(host, port, base_dn, directory_type, max_wrong_passwords) = 0
                 END
                 """));
             connection.Property(c => c.Kind).HasConversion<string>().HasMaxLength(20);
@@ -188,6 +196,9 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
             connection.Property(c => c.SignInUrl).HasMaxLength(ConnectionService.MaxSignInUrlLength);
             connection.Property(c => c.Certificates).HasColumnType("text[]");
             connection.Property(c => c.SubjectAttribute).HasMaxLength(ConnectionService.MaxSubjectAttributeLength);
+            connection.Property(c => c.Host).HasMaxLength(ConnectionService.MaxHostLength);
+            connection.Property(c => c.BaseDn).HasMaxLength(ConnectionService.MaxBaseDnLength);
+            connection.Property(c => c.DirectoryType).HasConversion<string>().HasMaxLength(20);
             connection.HasMany(c => c.Domains).WithOne().HasForeignKey(d => d.ConnectionId).OnDelete(DeleteBehavior.Cascade);
         });
         builder.Entity<ConnectionDomain>(domain =>
@@ -217,6 +228,16 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
             request.HasKey(r => new { r.TenantId, r.RequestId });
             request.Property(r => r.RequestId).HasMaxLength(MaxRequestIdLength);
             request.HasIndex(r => new { r.TenantId, r.ForgetAt });
+        });
+
+        // ADR-0035: one row for each person whose directory password was wrong lately. The key makes attempts at once queue.
+        builder.Entity<DirectoryAttempt>(attempt =>
+        {
+            attempt.ToTable("directory_attempts");
+            attempt.HasKey(a => new { a.TenantId, a.ConnectionId, a.Subject });
+            attempt.HasOne<Connection>().WithMany().HasForeignKey(a => a.ConnectionId).OnDelete(DeleteBehavior.Cascade);
+            attempt.Property(a => a.Subject).HasMaxLength(ExternalLoginService.MaxSubjectLength);
+            attempt.HasIndex(a => new { a.TenantId, a.LastAt });
         });
 
         // ADR-0032: one row a user at most. Deleting the client leaves its users, for the next directory to take over.

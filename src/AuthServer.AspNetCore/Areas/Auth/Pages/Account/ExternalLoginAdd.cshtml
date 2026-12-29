@@ -8,7 +8,7 @@
     <h1>@PageTexts.ExternalLoginAdd_Title</h1>
     <form method="post" class="stacked">
         <div asp-validation-summary="ModelOnly" class="errors"></div>
-        <p>@Texts.WithStrong(PageTexts.ExternalLoginAdd_Intro, Model.Name)</p>
+        <p>@Texts.WithStrong(Model.AsksDirectory ? PageTexts.ExternalLoginAdd_DirectoryIntro : PageTexts.ExternalLoginAdd_Intro, Model.Name)</p>
         <input type="email" name="username" value="@Model.Email" autocomplete="username" readonly hidden />
 
         <label for="password">@PageTexts.Common_CurrentPassword</label>
@@ -17,6 +17,13 @@
         {
             <label for="code">@PageTexts.Common_Code</label>
             <input id="code" name="Code" autocomplete="one-time-code" />
+        }
+        @if (Model.AsksDirectory)
+        {
+            <label for="address">@Texts.Format(PageTexts.ExternalLoginAdd_DirectoryEmail, Model.Name)</label>
+            <input id="address" name="Address" type="email" value="@(Model.Address ?? Model.Email)" autocomplete="off" />
+            <label for="directory-password">@Texts.Format(PageTexts.Directory_Password, Model.Name)</label>
+            <input id="directory-password" name="DirectoryPassword" type="password" autocomplete="off" />
         }
 
         <div class="actions">
