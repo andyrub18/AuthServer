@@ -26,7 +26,8 @@ both (ADR-0029). Step 6 is built: sign-in through a tenant's own OpenID Connect 
 email domain (ADR-0030, amended by ADR-0031); its exit test, by hand with a real Entra directory and a real Google Workspace, is left.
 Step 7 is built for users: a tenant's directory creates, changes and disables them with SCIM 2.0 (ADR-0032, amended by ADR-0033); its exit test, by hand with a
 real Entra directory, is left. Step 8 is built: sign-in through a tenant's own SAML 2.0 provider (ADR-0034), tried by hand with a real Keycloak; a real Entra
-directory is left. See `docs/vision.md`, section 8.
+directory is left. Step 9 is built: sign-in with an account of a tenant's LDAP directory or Active Directory (ADR-0035, amended by ADR-0036), tested with a real
+OpenLDAP; its exit test, by hand with a real Active Directory, is left. See `docs/vision.md`, section 8.
 
 ## Read before working
 
@@ -78,7 +79,8 @@ THIRD-PARTY-NOTICES.txt            the licenses of the packages that ship, in th
 1. **Generic.** No product's names or concepts (SGC or any other) in code, configuration or the README. A product's need becomes a
    generic feature, or stays in the product. Products are named only in the vision's "First consumers".
 2. **No protocol or crypto code of our own.** OpenIddict issues and validates tokens, Identity hashes passwords. Never turn off an
-   OpenIddict check or PKCE. Every claim goes through `ClaimDestinations`, with the narrowest destination.
+   OpenIddict check or PKCE. Every claim goes through `ClaimDestinations`, with the narrowest destination. One exception (ADR-0035): the small
+   LDAP client, `LdapConnection`, on .NET's own TLS and ASN.1 reader. It binds, searches and unbinds; anything more needs an ADR.
 3. **Identity only.** No roles, permissions or groups for apps to authorize with. AuthServer's own administrator flag is for its console:
    never in a token or a userinfo answer, and the admin API neither sets nor returns it (it only refuses to change administrators, ADR-0004).
 4. **Embeddable.** Named schemes and policies only, never the host app's defaults: no `AddIdentity`, no default scheme, no app-wide

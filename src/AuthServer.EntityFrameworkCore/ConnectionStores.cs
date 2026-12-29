@@ -8,7 +8,7 @@ using Npgsql;
 namespace AuthServer.EntityFrameworkCore;
 
 /// <summary>
-/// The current tenant's connections (ADR-0030). A client secret is stored protected with Data Protection, under a purpose that names the
+/// The current tenant's connections (ADR-0030). A connection's secret is stored protected with Data Protection, under a purpose that names the
 /// tenant and the connection: copied to another row, it can't be read there.
 /// </summary>
 internal sealed partial class ConnectionStore(AuthServerDbContext db, IDataProtectionProvider dataProtection, ILogger<ConnectionStore> logger)
@@ -32,12 +32,26 @@ internal sealed partial class ConnectionStore(AuthServerDbContext db, IDataProte
     {
         if (await db.Connections.AsNoTracking().Where(connection => connection.Id == id)
             .Select(connection => new { connection.TenantId, connection.ProtectedSecret })
-            .SingleOrDefaultAsync(cancellationToken) is not { ProtectedSecret: { } secret } row)
+            .SingleOrDefaultAsync(cancellationToken) is not { } row)
+            return null;
+
+        return Unprotect(row.TenantId, id, row.ProtectedSecret);
+    }
+
+    public async Task<ConnectionWithSecret?> FindWithSecretAsync(Guid id, CancellationToken cancellationToken = default) =>
+        await db.Connections.AsNoTracking().Include(connection => connection.Domains)
+            .SingleOrDefaultAsync(connection => connection.Id == id, cancellationToken) is { } row
+            ? new ConnectionWithSecret(row.ToDetails(), Unprotect(row.TenantId, id, row.ProtectedSecret))
+            : null;
+
+    private string? Unprotect(Guid tenantId, Guid id, string? secret)
+    {
+        if (secret is null)
             return null;
 
         try
         {
-            return Protector(row.TenantId, id).Unprotect(secret);
+            return Protector(tenantId, id).Unprotect(secret);
         }
         catch (CryptographicException exception)
         {
@@ -84,11 +98,18 @@ internal sealed partial class ConnectionStore(AuthServerDbContext db, IDataProte
             if (await db.Connections.Include(row => row.Domains).SingleOrDefaultAsync(row => row.Id == id, cancellation) is not { } connection)
                 return ConnectionSave.NotFound;
 
+            var account = connection.ClientId;
             if (change(connection))
             {
                 if (secret is not null)
                     connection.ProtectedSecret = Protector(connection.TenantId, id).Protect(secret);
                 await db.SaveChangesAsync(cancellation);
+
+                // What was refused is no longer what will be sent (ADR-0036).
+                if (secret is not null || connection.ClientId != account)
+                    await db.DirectoryAttempts
+                        .Where(attempt => attempt.ConnectionId == id && attempt.Subject == DirectoryAttempt.ServiceAccount)
+                        .ExecuteDeleteAsync(cancellation);
             }
 
             return ConnectionSave.Saved;
@@ -165,7 +186,7 @@ internal sealed partial class ConnectionStore(AuthServerDbContext db, IDataProte
         dataProtection.CreateProtector("AuthServer.Connection.Secret", tenantId.ToString(), connectionId.ToString());
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Connection {ConnectionId}'s client secret couldn't be read ({ExceptionType}): the Data Protection key ring may have changed. Type it again.")]
+        Message = "Connection {ConnectionId}'s secret couldn't be read ({ExceptionType}): the Data Protection key ring may have changed. Type it again.")]
     private static partial void LogUnreadableSecret(ILogger logger, string exceptionType, Guid connectionId);
 }
 
@@ -247,5 +268,48 @@ internal sealed class AnsweredRequestStore(AuthServerDbContext db) : IAnsweredRe
             VALUES ({tenantId}, {requestId}, {forgetAt})
             ON CONFLICT DO NOTHING
             """, cancellationToken) == 1;
+    }
+}
+
+/// <summary>The passwords sent to directories (ADR-0035). Each statement is its own transaction: nothing is held while a directory answers.</summary>
+internal sealed class DirectoryAttemptStore(AuthServerDbContext db) : IDirectoryAttemptStore
+{
+    public Task<DirectoryAttempt?> FindAsync(Guid connectionId, string subject, CancellationToken cancellationToken = default) =>
+        db.DirectoryAttempts.AsNoTracking()
+            .SingleOrDefaultAsync(attempt => attempt.ConnectionId == connectionId && attempt.Subject == subject, cancellationToken);
+
+    public async Task<int?> TakeAsync(
+        Guid connectionId, string subject, int most, DateTimeOffset lastAt, DateTimeOffset endedAt, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(subject);
+
+        await db.DirectoryAttempts
+            .Where(attempt => attempt.LastAt <= endedAt && attempt.Subject != DirectoryAttempt.ServiceAccount)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        // One statement, which holds the person's row: attempts at once queue on it, on any server, and each sees the count that the one
+        // before left. No row comes back once the count is reached. The connection may have been deleted meanwhile.
+        var tenantId = db.CurrentTenantId ?? throw new InvalidOperationException("An attempt belongs to a tenant.");
+        var counts = await db.Database.SqlQuery<int>($"""
+            INSERT INTO auth.directory_attempts AS attempt (tenant_id, connection_id, subject, count, last_at)
+            SELECT connection.tenant_id, connection.id, {subject}, 1, {lastAt}
+            FROM auth.connections AS connection
+            WHERE connection.id = {connectionId} AND connection.tenant_id = {tenantId}
+            FOR KEY SHARE
+            ON CONFLICT (tenant_id, connection_id, subject) DO UPDATE
+            SET count = CASE WHEN attempt.last_at <= {endedAt} THEN 1 ELSE attempt.count + 1 END, last_at = excluded.last_at
+            WHERE attempt.last_at <= {endedAt} OR attempt.count < {most}
+            RETURNING attempt.count AS "Value"
+            """).ToListAsync(cancellationToken);
+        return counts is [var count] ? count : null;
+    }
+
+    public async Task GiveBackAsync(Guid connectionId, string subject, int count, CancellationToken cancellationToken = default)
+    {
+        // Each statement looks at the count again once it holds the row, so none ever goes below zero, which would let more through.
+        var mine = db.DirectoryAttempts.Where(attempt => attempt.ConnectionId == connectionId && attempt.Subject == subject);
+        if (await mine.Where(attempt => attempt.Count > count)
+                .ExecuteUpdateAsync(set => set.SetProperty(attempt => attempt.Count, attempt => attempt.Count - count), cancellationToken) == 0)
+            await mine.Where(attempt => attempt.Count <= count).ExecuteDeleteAsync(cancellationToken);
     }
 }

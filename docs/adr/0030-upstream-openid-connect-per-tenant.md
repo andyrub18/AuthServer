@@ -1,6 +1,6 @@
 # ADR-0030: Sign-in through a tenant's own OpenID Connect provider
 
-- **Status:** Accepted, amended by [ADR-0031](0031-an-address-whose-provider-is-required.md) and [ADR-0034](0034-sign-in-through-a-saml-identity-provider.md)
+- **Status:** Accepted, amended by [ADR-0031](0031-an-address-whose-provider-is-required.md), [ADR-0034](0034-sign-in-through-a-saml-identity-provider.md) and [ADR-0035](0035-sign-in-with-a-directory-account.md)
 - **Date:** 2026-12-27
 - **Deciders:** Project owner
 - **Related:** extends [ADR-0021](0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md) and

@@ -183,14 +183,16 @@ internal sealed record ScopeResponse(string Id, string Name, string? DisplayName
     public static ScopeResponse From(ScopeDetails scope) => new(scope.Id, scope.Name, scope.DisplayName, scope.Description, scope.Resources);
 }
 
-/// <param name="Kind"><c>entra</c>, <c>google</c>, <c>oidc</c> (ADR-0030) or <c>saml</c> (ADR-0034).</param>
+/// <param name="Kind"><c>entra</c>, <c>google</c>, <c>oidc</c> (ADR-0030), <c>saml</c> (ADR-0034) or <c>ldap</c> (ADR-0035).</param>
 /// <param name="Domains">The email domains the provider answers for.</param>
-/// <param name="ClientId">For every kind but <c>saml</c>, as the secret.</param>
+/// <param name="ClientId">For the first three alone, as the secret.</param>
 /// <param name="ClientSecret">The provider's. No answer ever holds it.</param>
 /// <param name="DirectoryId">Entra ID's directory (tenant) id, for that kind alone.</param>
 /// <param name="Issuer">The provider's address for <c>oidc</c>, its entity id for <c>saml</c>.</param>
-/// <param name="Metadata">For <c>saml</c> alone, as those after it: the provider's document, instead of the issuer and the next two.</param>
-/// <param name="Certificates">Each as PEM or base64.</param>
+/// <param name="Metadata">For <c>saml</c> alone: the provider's document, instead of the issuer and the next two.</param>
+/// <param name="Certificates">Each as PEM or base64. For <c>ldap</c>, the authorities of the directory's server, when the system doesn't trust them.</param>
+/// <param name="Host">For <c>ldap</c> alone, as those down to <paramref name="MaxWrongPasswords"/>. One that the operator allows, with its port.</param>
+/// <param name="AccountPassword">The service account's. No answer ever holds it.</param>
 internal sealed record CreateConnectionRequest(
     ConnectionKind Kind,
     string Name,
@@ -203,18 +205,35 @@ internal sealed record CreateConnectionRequest(
     string? SignInUrl = null,
     IReadOnlyList<string>? Certificates = null,
     string? SubjectAttribute = null,
+    string? Host = null,
+    int? Port = null,
+    string? AccountName = null,
+    string? AccountPassword = null,
+    string? BaseDn = null,
+    LdapDirectoryType? DirectoryType = null,
+    int? MaxWrongPasswords = null,
     bool CreateUsers = false,
     bool Required = false,
     bool TrustsSecondFactor = false,
     bool Enabled = true)
 {
-    /// <summary>Without the secret: a record's own text would hold it.</summary>
+    /// <summary>Null when none of it was sent, for a kind that has none.</summary>
+    public LdapInput? ToLdap() =>
+        Kind is ConnectionKind.Ldap || (Host ?? AccountName ?? AccountPassword ?? BaseDn) is not null || (Port ?? MaxWrongPasswords) is not null
+            || DirectoryType is not null
+            ? new LdapInput(
+                Host, AccountName, AccountPassword, BaseDn, DirectoryType, Port ?? LdapSettings.DefaultPort,
+                MaxWrongPasswords ?? LdapSettings.DefaultMaxWrongPasswords)
+            : null;
+
+    /// <summary>Without the secrets: a record's own text would hold them.</summary>
     public override string ToString() => nameof(CreateConnectionRequest);
 }
 
 /// <summary>
-/// A connection's changes. The kind, the issuer and the subject attribute are fixed; the domains and the certificates are replaced whole;
-/// nothing can be cleared.
+/// A connection's changes. The kind, the issuer, the subject attribute, a directory's base and its type are fixed; the domains and the
+/// certificates are replaced whole; nothing can be cleared. A directory's host, port and certificates change only with its account's password
+/// (ADR-0036).
 /// </summary>
 internal sealed class ConnectionPatchRequest : MergePatch
 {
@@ -231,6 +250,16 @@ internal sealed class ConnectionPatchRequest : MergePatch
 
     public IReadOnlyList<string>? Certificates { get; set => field = Present(value); }
 
+    public string? Host { get; set => field = Present(value); }
+
+    public int? Port { get; set => field = Present(value); }
+
+    public string? AccountName { get; set => field = Present(value); }
+
+    public string? AccountPassword { get; set => field = Present(value); }
+
+    public int? MaxWrongPasswords { get; set => field = Present(value); }
+
     public IReadOnlyList<string>? Domains { get; set => field = Present(value); }
 
     public bool? CreateUsers { get; set => field = Present(value); }
@@ -241,12 +270,20 @@ internal sealed class ConnectionPatchRequest : MergePatch
 
     public bool? Enabled { get; set => field = Present(value); }
 
+    /// <summary>What a directory's connection alone has; null when none of it was sent.</summary>
+    public LdapChanges? ToLdap() =>
+        (Host ?? AccountName ?? AccountPassword) is not null || (Port ?? MaxWrongPasswords) is not null
+            ? new LdapChanges(Host, Port, AccountName, AccountPassword, MaxWrongPasswords)
+            : null;
+
     /// <summary>The members sent as <c>null</c>, by their JSON names.</summary>
     public IReadOnlyList<string> Cleared() =>
     [
         .. new (string Property, object? Value)[]
         {
             (nameof(Name), Name), (nameof(ClientId), ClientId), (nameof(ClientSecret), ClientSecret), (nameof(Domains), Domains),
+            (nameof(Host), Host), (nameof(Port), Port), (nameof(AccountName), AccountName), (nameof(AccountPassword), AccountPassword),
+            (nameof(MaxWrongPasswords), MaxWrongPasswords),
             (nameof(Metadata), Metadata), (nameof(SignInUrl), SignInUrl), (nameof(Certificates), Certificates),
             (nameof(CreateUsers), CreateUsers), (nameof(Required), Required), (nameof(TrustsSecondFactor), TrustsSecondFactor),
             (nameof(Enabled), Enabled),
@@ -257,15 +294,17 @@ internal sealed class ConnectionPatchRequest : MergePatch
 }
 
 /// <summary>A connection as the admin API shows it, without its secret.</summary>
-/// <param name="ClientId">Null for <c>saml</c>.</param>
-/// <param name="RedirectUri">What to register at the provider, as this request reaches the server; null for <c>saml</c>.</param>
-/// <param name="SignInUrl">For <c>saml</c> alone, as those after it.</param>
+/// <param name="Issuer">Null for <c>ldap</c>.</param>
+/// <param name="ClientId">Null for <c>saml</c> and <c>ldap</c>.</param>
+/// <param name="RedirectUri">What to register at the provider, as this request reaches the server; null for <c>saml</c> and <c>ldap</c>.</param>
+/// <param name="SignInUrl">For <c>saml</c> alone, as <paramref name="SubjectAttribute"/>, <paramref name="EntityId"/> and <paramref name="AcsUrl"/>.</param>
+/// <param name="Certificates">For <c>saml</c> and <c>ldap</c>.</param>
 /// <param name="EntityId">With <paramref name="AcsUrl"/>, what to register at the provider. AuthServer's metadata document is at this address.</param>
 internal sealed record ConnectionResponse(
     Guid Id,
     ConnectionKind Kind,
     string Name,
-    string Issuer,
+    string? Issuer,
     string? ClientId,
     IReadOnlyList<string> Domains,
     bool CreateUsers,
@@ -278,6 +317,12 @@ internal sealed record ConnectionResponse(
     string? SubjectAttribute,
     string? EntityId,
     string? AcsUrl,
+    string? Host,
+    int? Port,
+    string? AccountName,
+    string? BaseDn,
+    LdapDirectoryType? DirectoryType,
+    int? MaxWrongPasswords,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
 {
@@ -286,7 +331,7 @@ internal sealed record ConnectionResponse(
         connection.Kind,
         connection.Name,
         connection.Issuer,
-        connection.ClientId,
+        connection.Ldap is null ? connection.ClientId : null,
         connection.Domains,
         connection.CreateUsers,
         connection.Required,
@@ -294,17 +339,23 @@ internal sealed record ConnectionResponse(
         connection.Enabled,
         redirectUri,
         connection.SignInUrl,
-        saml is null ? null : [.. connection.Certificates.Select(ProviderCertificate.From).Select(its => new CertificateResponse(its.Thumbprint, its.EndsAt))],
+        saml is null && connection.Ldap is null ? null : [.. connection.Certificates.Select(ProviderCertificate.From).Select(its => new CertificateResponse(its.Thumbprint, its.EndsAt))],
         connection.SubjectAttribute,
         saml?.EntityId,
         saml?.AcsUrl,
+        connection.Ldap?.Host,
+        connection.Ldap?.Port,
+        connection.Ldap is null ? null : connection.ClientId,
+        connection.Ldap?.BaseDn,
+        connection.Ldap?.DirectoryType,
+        connection.Ldap?.MaxWrongPasswords,
         connection.CreatedAt,
         connection.UpdatedAt);
 }
 
-/// <summary>A certificate that a SAML provider signs with.</summary>
+/// <summary>A certificate that a SAML provider signs with, or an authority of a directory's server.</summary>
 /// <param name="Thumbprint">SHA-256, in hexadecimal.</param>
-/// <param name="EndsAt">Its own end date. AuthServer doesn't look at it: the provider replaces it around then.</param>
+/// <param name="EndsAt">Its own end date. For <c>saml</c>, AuthServer doesn't look at it: the provider replaces it around then.</param>
 internal sealed record CertificateResponse(string Thumbprint, DateTimeOffset EndsAt);
 
 /// <param name="Administrator">The tenant's first administrator, invited by email.</param>

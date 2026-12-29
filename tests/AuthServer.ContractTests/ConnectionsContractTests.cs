@@ -141,6 +141,31 @@ public sealed class ConnectionsContractTests(ContractServer server)
         Assert.Contains($"/connect/upstream/{id}/acs", await metadata.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
+    // Works against any server: whatever its operator allows, it isn't this.
+    [Fact]
+    public async Task An_ldap_connection_only_reaches_a_server_that_the_operator_allows()
+    {
+        using var refused = await AdminAsync(HttpMethod.Post, "connections", new
+        {
+            kind = "ldap",
+            name = "Contract directory",
+            host = "directory.example.test",
+            port = 636,
+            accountName = "cn=reader,dc=example,dc=test",
+            accountPassword = "a password for the contract suite",
+            baseDn = "dc=example,dc=test",
+            directoryType = "active_directory",
+            maxWrongPasswords = 5,
+            domains = new[] { NewDomain() },
+            enabled = false,
+        });
+
+        await Consumer.ProblemAsync(refused, HttpStatusCode.BadRequest, "validation_failed");
+        var body = await refused.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("AuthServer:Connections:Directories", body);
+        Assert.DoesNotContain("a password for the contract suite", body);
+    }
+
     // Disabled: no one signs in to the suite's tenant through it, and its sign-in page stays as it is.
     private Task<HttpResponseMessage> CreateAsync(string domain) => AdminAsync(HttpMethod.Post, "connections", new
     {

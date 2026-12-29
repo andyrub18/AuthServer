@@ -12,8 +12,11 @@
 <span class="hint">Passwords and passkeys are refused to their users from the next sign-in. Administrators keep theirs, so that a
     provider that is down never locks everyone out.</span>
 
-<label class="checkbox"><input asp-for="TrustsSecondFactor" /> Trust the provider's second factor</label>
-<span class="hint">Someone who gave a second factor there isn't asked for one here. If the provider doesn't say so, they still are.</span>
+@if (Model.HasSecondFactor)
+{
+    <label class="checkbox"><input asp-for="TrustsSecondFactor" /> Trust the provider's second factor</label>
+    <span class="hint">Someone who gave a second factor there isn't asked for one here. If the provider doesn't say so, they still are.</span>
+}
 
 <label class="checkbox"><input asp-for="Enabled" /> Enabled</label>
-<span class="hint">Off: its button isn't shown and its answers are refused. Sessions already open go on.</span>
+<span class="hint">Off: its button isn't shown and nobody signs in with it. Sessions already open go on.</span>

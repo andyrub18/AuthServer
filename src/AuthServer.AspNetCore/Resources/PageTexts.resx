@@ -650,4 +650,19 @@
   <data name="ExternalLoginRemove_Submit" xml:space="preserve">
     <value>Remove the link</value>
   </data>
+  <data name="Directory_Intro" xml:space="preserve">
+    <value>Sign in with your {0} account. Its password is checked there, and isn't kept here.</value>
+  </data>
+  <data name="Directory_Password" xml:space="preserve">
+    <value>Your {0} password</value>
+  </data>
+  <data name="Directory_Invalid" xml:space="preserve">
+    <value>Invalid email or password. If your password has expired, change it where you usually do. After several failed attempts, wait 30 minutes before trying again.</value>
+  </data>
+  <data name="ExternalLoginAdd_DirectoryIntro" xml:space="preserve">
+    <value>Type your password here first, so that nobody else can link an account to yours. Then type the email and the password of your account at {0}.</value>
+  </data>
+  <data name="ExternalLoginAdd_DirectoryEmail" xml:space="preserve">
+    <value>Your email at {0}</value>
+  </data>
 </root>

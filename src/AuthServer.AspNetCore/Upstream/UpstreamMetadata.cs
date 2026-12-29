@@ -18,14 +18,15 @@ internal sealed class UpstreamMetadata(UpstreamBackchannel backchannel) : IDispo
     {
         ArgumentNullException.ThrowIfNull(connection);
 
-        // A connection's issuer never changes, so its id is enough.
+        // Only OpenID Connect's kinds come here, and each has an issuer, which never changes: the connection's id is enough.
+        var issuer = connection.Issuer!;
         return _managers.GetOrCreate(connection.Id, entry =>
         {
             entry.Size = 1;
             entry.SlidingExpiration = TimeSpan.FromHours(1);
             return new ConfigurationManager<OpenIdConnectConfiguration>(
-                connection.Issuer.TrimEnd('/') + "/.well-known/openid-configuration",
-                new Retriever(connection.Issuer),
+                issuer.TrimEnd('/') + "/.well-known/openid-configuration",
+                new Retriever(issuer),
                 new HttpDocumentRetriever(backchannel.Client) { RequireHttps = true });
         })!;
     }

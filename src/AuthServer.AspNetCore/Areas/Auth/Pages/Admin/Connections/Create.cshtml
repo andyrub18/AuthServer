@@ -11,20 +11,26 @@
         administrators apart.</p>
     <p class="muted">First register an application at the provider: a web application, with the authorization code flow and a client
         secret. The page after this one shows the redirect URI to give it. For SAML 2.0, all you need from the provider is its metadata
-        document, and the next page shows the two addresses to give it.</p>
+        document, and the next page shows the two addresses to give it. A directory needs nothing registered, but an account that finds
+        people.</p>
 
     <form method="post" class="stacked">
         <div asp-validation-summary="ModelOnly" class="errors"></div>
 
         <label asp-for="Input.Kind">Provider</label>
         <select asp-for="Input.Kind">
-            @foreach (var kind in Enum.GetValues<ConnectionKind>())
+            @foreach (var kind in Model.Kinds)
             {
                 <option value="@kind">@ConnectionKinds.Describe(kind)</option>
             }
         </select>
-        <span class="hint">It can't be changed later, nor can its directory, issuer or subject attribute. Prefer the kinds of Microsoft
-            Entra ID and Google Workspace to SAML 2.0 for these two: they keep a user's own id whatever their address becomes.</span>
+        <span class="hint">It can't be changed later, nor can its directory, issuer, subject attribute or base. Prefer the kinds of Microsoft
+            Entra ID and Google Workspace to SAML 2.0 for these two: they keep a user's own id whatever their address becomes.
+            @if (Model.Directories.Count == 0)
+            {
+                <text>For LDAP or Active Directory, the server's operator must first allow the directory: <code>AuthServer:Connections:Directories</code>
+                    in its settings.</text>
+            }</span>
         <span asp-validation-for="Input.Kind" class="field-error"></span>
 
         <label asp-for="Input.DirectoryId">Directory (tenant) id</label>
@@ -43,7 +49,7 @@
 
         <label asp-for="Input.ClientId">Client id</label>
         <input asp-for="Input.ClientId" autocomplete="off" />
-        <span class="hint">For every kind but SAML 2.0, as the secret.</span>
+        <span class="hint">For OpenID Connect, which Microsoft Entra ID and Google Workspace speak too, as the secret.</span>
 
         <label for="client-secret">Client secret</label>
         <input id="client-secret" name="ClientSecret" type="password" autocomplete="new-password" />
@@ -62,14 +68,67 @@
         <input asp-for="Input.SignInUrl" autocomplete="off" />
         <span class="hint">Where the provider takes requests by redirect: an <code>https</code> address.</span>
 
-        <label asp-for="Input.Certificates">Certificates</label>
-        <textarea asp-for="Input.Certificates" spellcheck="false"></textarea>
-        <span class="hint">What the provider signs its answers with: one to five PEM blocks, or one certificate's base64 text.</span>
-
         <label asp-for="Input.SubjectAttribute">Subject attribute</label>
         <input asp-for="Input.SubjectAttribute" autocomplete="off" />
         <span class="hint">The name of the attribute that holds the provider's lasting id for a user. Empty: its NameID does. Choose one
             that is never given to someone else, as an address can be.</span>
+
+        @if (Model.Directories.Count > 0)
+        {
+            <h2>For LDAP or Active Directory alone</h2>
+            <p class="notice">People type their directory's password on this server's own page, which hands it to the directory. Prefer Microsoft
+                Entra ID, AD FS or another provider when there is one. LDAP can't say whether an address was verified either: only connect a
+                directory where people can't change their own <code>mail</code>.</p>
+
+            <label asp-for="Input.Server">Server</label>
+            <select asp-for="Input.Server">
+                <option value="">Choose one</option>
+                @foreach (var directory in Model.Directories)
+                {
+                    <option value="@directory.Address">@directory.Address</option>
+                }
+            </select>
+            <span class="hint">Those that the server's operator allows. It must speak LDAP over TLS (<code>ldaps</code>).</span>
+
+            <label asp-for="Input.DirectoryType">Directory</label>
+            <select asp-for="Input.DirectoryType">
+                @foreach (var type in Enum.GetValues<LdapDirectoryType>())
+                {
+                    <option value="@type">@ConnectionKinds.Describe(type)</option>
+                }
+            </select>
+            <span class="hint">It says which attribute is a person's lasting id: <code>objectGUID</code>, or <code>entryUUID</code> elsewhere.</span>
+
+            <label asp-for="Input.AccountName">Service account</label>
+            <input asp-for="Input.AccountName" autocomplete="off" />
+            <span class="hint">The account that finds people. It only needs to read. Its full name (DN), such as
+                <code>cn=authserver,ou=services,dc=contoso,dc=com</code>; Active Directory also takes <code>authserver@contoso.com</code>.</span>
+
+            <label for="account-password">Service account's password</label>
+            <input id="account-password" name="AccountPassword" type="password" autocomplete="new-password" />
+            <span class="hint">It is stored encrypted and never shown again.</span>
+
+            <label asp-for="Input.BaseDn">Base</label>
+            <input asp-for="Input.BaseDn" autocomplete="off" />
+            <span class="hint">Where people are, with everything under it, such as <code>ou=staff,dc=contoso,dc=com</code>.</span>
+
+            <label asp-for="Input.MaxWrongPasswords">Wrong passwords</label>
+            <input asp-for="Input.MaxWrongPasswords" type="number" min="1" max="@LdapSettings.MostWrongPasswords" />
+            <span class="hint">How many go to the directory for one person before AuthServer stops for 30 minutes. Keep it below the number at
+                which the directory locks an account.</span>
+            <span asp-validation-for="Input.MaxWrongPasswords" class="field-error"></span>
+        }
+
+        <h2>Certificates</h2>
+        <label asp-for="Input.Certificates">Certificates</label>
+        <textarea asp-for="Input.Certificates" spellcheck="false"></textarea>
+        <span class="hint">One to five PEM blocks, or one certificate's base64 text. For SAML 2.0: what the provider signs its answers with,
+            unless its metadata document is above.
+            @if (Model.Directories.Count > 0)
+            {
+                <text>For LDAP: the root authority that the server's own certificate comes from, when it's one of the customer's; only it then
+                    counts. Empty: an authority that this system trusts.</text>
+            }</span>
 
         <h2>Who it signs in</h2>
         <partial name="_Rules" for="Input" />

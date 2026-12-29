@@ -13,7 +13,7 @@ public sealed class ConnectionServiceTests
     private readonly FakeAudit _audit = new();
     private readonly FakeConnections _store = new();
 
-    private ConnectionService Service => new(_store, _audit.Service, TimeProvider.System);
+    private ConnectionService Service => _store.Service(_audit);
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 

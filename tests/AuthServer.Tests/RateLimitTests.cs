@@ -96,8 +96,9 @@ public sealed class RateLimitTests
     }
 
     [Theory]
-    [InlineData(4, 4)]
-    [InlineData(0, 1000)]
+    // The passwords checked here, and as many at directories (ADR-0035).
+    [InlineData(4, 8)]
+    [InlineData(0, 2000)]
     public void As_many_failures_as_can_run_at_once_are_counted_past_the_budget(int checksAtOnce, int counted)
     {
         var options = new AuthServerOptions();
@@ -109,6 +110,26 @@ public sealed class RateLimitTests
         Assert.True(limits.FailedSignIns.IsSpent("a"));
 
         Assert.Equal(counted, Enumerable.Range(0, counted + 10).Count(_ => limits.FailedSignIns.TryTake("a")));
+    }
+
+    [Fact]
+    public async Task Directories_passwords_have_places_of_their_own()
+    {
+        var options = new AuthServerOptions();
+        options.RateLimits.ChecksAtOncePerIp = 1;
+        using var limits = new RateLimits(Options.Create(options));
+        var cancellation = TestContext.Current.CancellationToken;
+
+        using var atDirectory = await limits.TakePlaceAsync("a", atDirectory: true, cancellation);
+        using var here = await limits.TakePlaceAsync("a", atDirectory: false, cancellation);
+        var second = limits.TakePlaceAsync("a", atDirectory: true, cancellation).AsTask();
+
+        Assert.True(atDirectory!.IsAcquired);
+        Assert.True(here!.IsAcquired);
+        Assert.False(second.IsCompleted);
+        atDirectory.Dispose();
+        using var next = await second;
+        Assert.True(next!.IsAcquired);
     }
 
     [Fact]

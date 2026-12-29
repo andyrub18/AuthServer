@@ -113,6 +113,9 @@ internal sealed partial class UpstreamProvider(
             return true;
         }
 
+        if (connection.Kind is ConnectionKind.Ldap)
+            throw new InvalidOperationException("A directory has no page of its own: its password is typed here (ADR-0035).");
+
         if (await HandlerAsync(connection, new OpenIdConnectEvents
         {
             OnRedirectToIdentityProvider = redirect =>

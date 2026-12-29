@@ -4,8 +4,8 @@ using System.Security.Cryptography.X509Certificates;
 namespace AuthServer.Core.Connections;
 
 /// <summary>
-/// A certificate that a SAML provider signs its answers with (ADR-0034). It's public. Trust in it comes from the administrator who gave
-/// it: its dates and its issuer aren't checked.
+/// A certificate that a SAML provider signs its answers with (ADR-0034), or an authority that a directory's own certificate comes from
+/// (ADR-0035). It's public. Trust in it comes from the administrator who gave it: here, its dates and its issuer aren't checked.
 /// </summary>
 /// <param name="Data">The certificate itself, in base64: how it's stored.</param>
 /// <param name="Thumbprint">SHA-256, in hexadecimal.</param>
@@ -33,7 +33,10 @@ public sealed record ProviderCertificate(string Data, string Thumbprint, DateTim
     /// private key first of all.
     /// </summary>
     /// <param name="error">Why nothing was read, without what was typed.</param>
-    public static IReadOnlyList<ProviderCertificate> Read(string? text, out string? error)
+    /// <param name="isAuthority">
+    /// An authority that .NET checks a server's certificate with, whose key can be an elliptic curve's too. SAML answers are signed with RSA.
+    /// </param>
+    public static IReadOnlyList<ProviderCertificate> Read(string? text, out string? error, bool isAuthority = false)
     {
         error = null;
         var certificates = new X509Certificate2Collection();
@@ -48,8 +51,10 @@ public sealed record ProviderCertificate(string Data, string Thumbprint, DateTim
                 error = "A certificate is a PEM block or its base64 text: this isn't one.";
             else if (certificates.Any(certificate => certificate.RawData.Length > MaxLength))
                 error = "A certificate is too long.";
-            else if (certificates.Any(certificate => !HasStrongKey(certificate)))
-                error = "A certificate needs an RSA key of 2048 bits or more.";
+            else if (certificates.Any(certificate => !HasStrongKey(certificate, isAuthority)))
+                error = isAuthority
+                    ? "A certificate needs an RSA key of 2048 bits or more, or an elliptic curve's."
+                    : "A certificate needs an RSA key of 2048 bits or more.";
             return error is null ? [.. certificates.Select(From)] : [];
         }
         catch (Exception exception) when (exception is CryptographicException or FormatException or ArgumentException)
@@ -69,9 +74,10 @@ public sealed record ProviderCertificate(string Data, string Thumbprint, DateTim
         certificate.GetCertHashString(HashAlgorithmName.SHA256),
         new DateTimeOffset(certificate.NotAfter.ToUniversalTime()));
 
-    private static bool HasStrongKey(X509Certificate2 certificate)
+    private static bool HasStrongKey(X509Certificate2 certificate, bool orCurve)
     {
-        using var key = certificate.GetRSAPublicKey();
-        return key is { KeySize: >= MinKeyBits };
+        using var rsa = certificate.GetRSAPublicKey();
+        using var curve = orCurve ? certificate.GetECDsaPublicKey() : null;
+        return rsa is { KeySize: >= MinKeyBits } || curve is not null;
     }
 }

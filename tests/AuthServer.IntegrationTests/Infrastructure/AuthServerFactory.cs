@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using AuthServer.AspNetCore;
+using AuthServer.Core.Connections;
 using AuthServer.Core.Email;
 using AuthServer.Core.Tenancy;
 using Microsoft.AspNetCore.Builder;
@@ -60,6 +61,11 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
 
     /// <summary>Where the servers' calls to identity providers go (ADR-0030).</summary>
     public ProviderNetwork Providers { get; } = new();
+
+    /// <summary>
+    /// The directories that the servers may call (ADR-0035). An operator's settings are read once; here a test adds its own while they run.
+    /// </summary>
+    public ConcurrentQueue<AllowedDirectory> Directories { get; } = new();
 
     /// <summary>The key of the server's own handler for those calls.</summary>
     public const string UpstreamHandlerKey = "AuthServer.Upstream";
@@ -180,6 +186,7 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
         {
             services.AddSingleton<IEmailSender>(Emails);
             services.AddSingleton<IStartupFilter, ClientAddressStartupFilter>();
+            services.PostConfigure<LdapSettings>(settings => settings.Allowed = Directories);
             services.AddKeyedSingleton(UpstreamHandlerKey, (_, _) => Providers.Handler(() => Server.CreateHandler()));
 
             // An embedding app's own Identity cookies: AuthServer must never sign anyone out of them.

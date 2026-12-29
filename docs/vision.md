@@ -1,7 +1,7 @@
 # AuthServer: vision and offering
 
 - **Status:** Draft, under discussion with the project owner. Sections marked **Proposed** aren't decided; section 9 lists what is.
-- **Last reviewed:** 2026-12-28
+- **Last reviewed:** 2026-12-29
 - **Name:** "AuthServer" is a placeholder.
 
 ## 1. What it is
@@ -25,8 +25,9 @@ These are decided. `CLAUDE.md` turns them into rules for the code.
 3. **Multi-tenant from the start.** A tenant is a row, not a deployment, with its own issuer, signing keys, branding, email texts,
    password policy and upstream identity providers. On-premise is the same code with one tenant.
 4. **Identity only.** AuthServer says who the user is. What they may do (roles, permissions) belongs to each app.
-5. **No protocol or crypto code of our own.** OpenIddict issues and validates tokens. Identity hashes passwords.
-   Libraries handle SAML and LDAP when they come.
+5. **No protocol or crypto code of our own.** OpenIddict issues and validates tokens. Identity hashes passwords. A library handles SAML.
+   One exception, decided in [ADR-0035](adr/0035-sign-in-with-a-directory-account.md): a small LDAP client that signs in, searches and
+   signs out, because each library lets a customer's directory stop the server for every tenant. TLS and the format's reader are .NET's.
 6. **On-premise isn't second class.** PostgreSQL and an SMTP relay are all it needs. No cloud service is required.
 7. **Accepted by standards.** The OpenID Foundation's conformance suite and each first consumer's contract tests decide whether
    a feature works. An outside security review comes before the first production use.
@@ -61,7 +62,7 @@ What it needs from an identity provider, and the generic feature that meets each
 | The invitation and the pages in French, Haitian Creole and English, in the user's language | Localization of pages and emails, with those three shipped | 4 |
 | **SaaS:** each tenant's invitation and sign-in pages in its own branding (Keycloak's shared realm can't do this) | Per-tenant branding | 4 |
 | MFA, brute-force protection, password policy | MFA step (authenticator apps and a tenant's requirement done, [ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md); passkeys done, [ADR-0026](adr/0026-passkeys.md); a requirement for one user done, [ADR-0028](adr/0028-requiring-a-second-factor-for-one-user.md)), lockout and rate limits (done, [ADR-0023](adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)), password policy with a length per tenant (done, [ADR-0024](adr/0024-password-policy.md)) | 5 |
-| Per-customer SSO (Entra ID, Google Workspace), then SAML and LDAP/AD | Upstream identity providers per tenant (OpenID Connect built, [ADR-0030](adr/0030-upstream-openid-connect-per-tenant.md); SAML built, [ADR-0034](adr/0034-sign-in-through-a-saml-identity-provider.md)) | 6–9 |
+| Per-customer SSO (Entra ID, Google Workspace), then SAML and LDAP/AD | Upstream identity providers per tenant (OpenID Connect built, [ADR-0030](adr/0030-upstream-openid-connect-per-tenant.md); SAML built, [ADR-0034](adr/0034-sign-in-through-a-saml-identity-provider.md); LDAP and Active Directory built, [ADR-0035](adr/0035-sign-in-with-a-directory-account.md)) | 6–9 |
 | SCIM provisioning, and directory groups the app maps to its own roles | SCIM: users built ([ADR-0032](adr/0032-provisioning-users-with-scim.md)); groups, as identity data, are a follow-up (M7) | 7 |
 | Machine access for its public API | Client credentials, per tenant | 3 |
 
@@ -180,7 +181,7 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Admin | Admin console: operators manage tenants, each created with its first administrator; tenant administrators manage their own tenant's clients (service clients too, secrets replaced and clients deleted), scopes and users (search, changes, links, disabling, erasure), invite users, end a user's sessions, read the tenant's audit events, and set its languages, look, email templates and sign-in providers | Done (basic), grows with each step |
 | Federation | Upstream OpenID Connect per tenant (Entra ID, Google, any OIDC), chosen by email domain. Users linked by their address within those domains, administrators only by themselves; creating users, making it the only way in, and trusting its second factor are off by default | Built ([ADR-0030](adr/0030-upstream-openid-connect-per-tenant.md)); to be tried with a real Entra directory and a real Google Workspace |
 | Federation | SAML 2.0 to customers' identity providers, by the same rules: set up from the provider's metadata document, answers taken once and only when asked for. No encrypted assertions, signed requests or sign-in from the provider's portal | Built ([ADR-0034](adr/0034-sign-in-through-a-saml-identity-provider.md)), tried with a real Keycloak; to be tried with a real Entra directory |
-| Federation | LDAP and Active Directory | Step 9 |
+| Federation | LDAP and Active Directory, by the same rules: the directory's password is typed on AuthServer's page, and the directory checks it. Only directories that the operator allows, over TLS, with a limit on wrong passwords below the directory's own. No groups | Built ([ADR-0035](adr/0035-sign-in-with-a-directory-account.md)), tested with a real OpenLDAP; to be tried with a real Active Directory |
 | Provisioning | SCIM 2.0 server for users, per tenant: a directory creates, changes, disables and erases them, administrators apart. It enables only those it disabled. An address it gives gets no link that its user asks for, until it's proven | Built ([ADR-0032](adr/0032-provisioning-users-with-scim.md), amended by [ADR-0033](adr/0033-links-to-an-address-that-a-directory-set.md)); to be tried with a real Entra directory |
 | Provisioning | Groups from a directory, as identity data (M7) | Later, with an ADR first |
 | Provisioning | A long-lived token for directories without client credentials, such as Okta | Later |
@@ -247,7 +248,7 @@ Themes were added at the end on 2026-12-27.
 | 6 | **Upstream OpenID Connect** per tenant: Entra ID, Google, generic; routing by email domain; linking rules. Built ([ADR-0030](adr/0030-upstream-openid-connect-per-tenant.md), amended by [ADR-0031](adr/0031-an-address-whose-provider-is-required.md)), with its console pages, its admin API and the account page | A tenant's users sign in with their Entra ID accounts. Passes with a provider made for the tests (`ProviderSignInTests`); left: by hand, with a real Entra directory and a real Google Workspace |
 | 7 | **SCIM 2.0** (before SAML: enterprise buyers ask for SSO with SCIM). Built for users ([ADR-0032](adr/0032-provisioning-users-with-scim.md), amended by [ADR-0033](adr/0033-links-to-an-address-that-a-directory-set.md)): `/t/<tenant>/scim/v2`, called by a service client with a scope of its own, and its console pages. Groups and Okta's long-lived token are follow-ups | Entra ID provisions and deprovisions users. Passes with Entra's documented requests (`ScimUsersTests`, `ScimContractTests`); left: by hand, with a real Entra directory |
 | 8 | **SAML 2.0** to customers' identity providers. Built ([ADR-0034](adr/0034-sign-in-through-a-saml-identity-provider.md)): a fourth kind of connection, by step 6's rules, pages and admin API, with ITfoxtec.Identity.Saml2 for the documents and signatures | Sign-in through a SAML identity provider. Passes with a provider made for the tests (`SamlSignInTests`, `SamlFlowTests`), and by hand on 2026-12-28 with a real Keycloak 26.8.2 in Firefox 162; left: by hand, with a real Entra directory |
-| 9 | **LDAP / Active Directory** | Sign-in with a directory account |
+| 9 | **LDAP / Active Directory.** Built ([ADR-0035](adr/0035-sign-in-with-a-directory-account.md), [ADR-0036](adr/0036-what-a-directory-counts-and-the-service-accounts-password.md)): a fifth kind of connection, by step 6's rules, pages and admin API, with a small LDAP client of our own | Sign-in with a directory account. Passes with a directory made for the tests (`DirectorySignInTests`, `DirectoryGuessesTests`) and a real OpenLDAP 2.6.15 (`RealDirectoryTests`); left: by hand, with a real Active Directory |
 | 10 | **Themes** (an ADR first). *Proposed:* named looks that operators define (colors, font, corners, background, light and dark), one picked for each tenant, whose own logo and accent color still apply. Tenants write no CSS or HTML: on a sign-in page it could hide a warning or imitate other content | Two tenants of one server show two products' looks, on their pages and in their emails |
 
 **The first version doesn't wait for step 10.** It comes last because nothing depends on it, and it can move earlier if a product needs it.
@@ -319,6 +320,30 @@ Still open:
 - Found while building ADR-0030 (2026-12-27) and fixed, with a test: a lockout refused users at the authorization and token endpoints
   whatever had opened their session, so wrong passwords typed by anyone kept a user with a passkey out of their apps. A lockout now stops
   only what a password opened, as ADR-0026 says.
+- ADR-0035's exit test, by hand: a real Active Directory. To check there: the service account by its full name and by its user name,
+  `objectGUID`, a search from the top of a domain (its references to other servers), a certificate from the domain's own authority, the reasons
+  in a refusal's text (a disabled, a locked and an expired account), and that 5 wrong passwords here leave the Windows account open.
+- ADR-0035's follow-ups: **people who left**, first in line: asking the directory regularly about linked users, and disabling those who
+  are gone, as SCIM does; only the members of a group; several servers for one connection, tried in turn; `StartTLS`; proving it's you with
+  the directory's password where a password is asked again; an email to administrators when the service account is refused (ADR-0036).
+- Found in ADR-0035's security review (2026-12-29) and fixed, each with a test (`LdapProviderTests`, `DirectoryGuessesTests`). A very long password told
+  who is in the directory, which hung up only when it was sent for someone. A sign-in that waited its turn went on with the connection as it
+  was before: turned off since, or an old server with the new service account's password. A directory that didn't answer held the places of
+  every sign-in from its IP address. Spaces around an address got around the limit per address. An answer "there are more" with one person in
+  it was taken as that person. The 30 minutes started before the directory's own. A refusal on an administrator's link page left no event.
+  A TLS version that doesn't match was reported as a wrong certificate. Three more changed the ADR's rules
+  ([ADR-0036](adr/0036-what-a-directory-counts-and-the-service-accounts-password.md), `DirectoryAccountTests`): a password that got no answer in time wasn't
+  counted; the service account's own refusals weren't either, so a stranger could keep it locked once its password had changed; and its password
+  followed the connection to another server, or to other certificates, without being typed again.
+- Found in ADR-0036's security review (2026-12-29) and fixed, each with a test. A directory that was down let anyone write audit events without end,
+  2,488 in 10 seconds from one address: it now leaves one for each connection and address every 15 minutes. Refusals of the service account's old
+  password, still on their way, stopped the new one. An address that Identity can't normalize gave an error page. The console kept the password typed
+  for a server that the operator had just taken off the list, and would have sent it to the old one.
+- Left as they are, and worth a decision after some use (ADR-0036): while nothing was refused, a service account's password that gets no answer
+  isn't counted, so with a wrong password **and** a directory slower than 10 seconds the number doesn't hold; and after one refusal, four without an
+  answer stop everyone's sign-in through that connection for 30 minutes, since they count as a person's do.
+- Left as they were in that review: nothing limits the calls to one directory from many IP addresses, since a limit would let anyone stop
+  everyone's sign-in there; two right passwords for one person at the same moment can also forget a wrong one that came just after.
 - ADR-0034's exit test, the part left: a real Entra directory, by hand. To check there: the default claims and `objectidentifier` as the
   subject attribute, `authnmethodsreferences` after a second factor, `ForceAuthn`, and replacing the certificate.
 - ADR-0034's follow-ups: reading the certificates from the provider's metadata address, kept up to date; signed requests and encrypted
@@ -475,8 +500,8 @@ Still open:
   account and the answer. A name with digits of its own (`Acme 360`) passed once more digits followed it. An invited user, who has
   no password, could be shown as blocked.
   ADR-0025 says what the check does since.
-- Also from that review, older than ADR-0024: an email address with U+FFFE or tens of thousands of marks in it makes the sign-in page
-  answer 500 (it can't be normalized; nothing is slow, and the error doesn't hold the address). A length limit, as "forgot password"
+- Also from that review, older than ADR-0024: an email address with U+FFFE in it, or one of about 300 characters that isn't all ASCII, makes the
+  sign-in page's own password form answer 500 (it can't be normalized; nothing is slow, and the error doesn't hold the address). A length limit, as "forgot password"
   has, stops the marks but not U+FFFE, which may reach "forgot password" and the admin API's lookup too: each should answer as it
   does for an unknown address.
 - Found in ADR-0023's security review (2026-12-26) and fixed, each with a test. A sign-in with an unknown address waited for a second
@@ -505,6 +530,7 @@ Still open:
   and optionally a separate migrations role.
 - Sweeps for expired sessions, spent action tokens (with their pending addresses, ADR-0014), and OpenIddict's old and revoked
   tokens and authorizations. Under row-level security each runs tenant by tenant (ADR-0002, ADR-0003), as the audit events' does
-  (`AuditSweeper`).
+  (`AuditSweeper`). Also `directory_attempts` and `answered_requests`, which only the tenant's next attempt or answer clears (ADR-0035, ADR-0034), except
+  a service account's row, which stays until its password is accepted or replaced (ADR-0036).
 - Embedding: `AddIdentityCore` configures the app-wide `IdentityOptions` (lockout, confirmed email, unique email). A host app that
   uses Identity itself shares them, and `PasswordHasherOptions` (iterations). Password rules are no longer shared (ADR-0024). The security stamp validators and their options are no longer shared (ADR-0002).

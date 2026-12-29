@@ -105,6 +105,13 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
   `FinishAsync` follows our own redirect. `UseSamlAsync` goes the whole way, and `SignInWithSamlAsync` expects a session. .NET's cookies don't know
   `SameSite`: post through `PostFromAnotherSiteAsync`, never with the browser's own client. An RSA key is slow to make: share one,
   unless the test is about keys.
+- LDAP directories (ADR-0035): `tests/Shared/FakeDirectory.cs` (linked too) speaks LDAP over TLS on this machine, with an authority of its own, and
+  keeps the `Binds` and `Searches` it was sent. `factory.ConnectDirectoryAsync(tenant, directory, change)` allows it, as the operator does, and
+  makes the connection; `connection.NewPerson()` adds someone. `browser.TypeDirectoryPasswordAsync` gives the page's answer,
+  `SignInWithDirectoryAsync` expects a session, and `AssertDirectoryRefusedAsync` the one refusal without one. `Spoil` changes an answer or hangs up,
+  `OnBindAsync` makes it wait (`OnAccountBindAsync` for the service account), and `ExpectedAccountPassword` is what someone changed there. Assert what reached the directory, not only what the page says. The client's own checks are unit
+  tests (`LdapConnectionTests`), each hostile answer with a time limit. `RealDirectoryTests` has a real OpenLDAP in a container, shared by its
+  class: what the fake says is this project's own reading of LDAP.
 - SCIM (ADR-0032): `factory.CreateDirectoryAsync(tenant)` gives a directory, a service client with its token, in a new tenant unless given
   one. `directory.CreateUserAsync`, `PatchAsync`, `SetActiveAsync` and `SendAsync` call as a directory does; `Scim.ReadAsync` and
   `Scim.RefusedAsync` check SCIM's content type and errors, and `factory.LinkOfAsync` reads the stored link. Entra's and Okta's requests are

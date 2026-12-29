@@ -11,22 +11,41 @@
     {
         <p class="notice">@notice</p>
     }
-    @if (Model.EndingSoon is { } day)
+    @if (Model.TestResult is { } result)
     {
-        <p class="notice">The last of this provider's certificates ends on @day. Ask the provider for its next one, and add it below before
+        <p class="notice" role="status" id="test-result">@result</p>
+    }
+    @if (Model.EndingSoon is { } day && Model.Connection.Ldap is not null)
+    {
+        <p class="notice">The last of the authorities below ends on @day: nobody can sign in with this directory after that. Add the next one
+            before.</p>
+    }
+    else if (Model.EndingSoon is not null)
+    {
+        <p class="notice">The last of this provider's certificates ends on @Model.EndingSoon. Ask the provider for its next one, and add it below before
             the provider uses it: until then, nobody could sign in.</p>
     }
     <dl class="details">
         <dt>Provider</dt>
         <dd>@ConnectionKinds.Describe(Model.Connection.Kind)</dd>
-        <dt>Issuer</dt>
-        <dd><code>@Model.Connection.Issuer</code></dd>
-        @if (saml is null)
+        @if (Model.Connection.Ldap is { } directory)
+        {
+            <dt>Directory</dt>
+            <dd>@ConnectionKinds.Describe(directory.DirectoryType)</dd>
+            <dt>Base</dt>
+            <dd><code>@directory.BaseDn</code></dd>
+        }
+        else
+        {
+            <dt>Issuer</dt>
+            <dd><code>@Model.Connection.Issuer</code></dd>
+        }
+        @if (Model.HasClient)
         {
             <dt>Redirect URI</dt>
             <dd><code id="redirect-uri">@Model.RedirectUri</code></dd>
         }
-        else
+        @if (saml is not null)
         {
             <dt>User's id</dt>
             <dd>@if (Model.Connection.SubjectAttribute is { } name)
@@ -49,7 +68,7 @@
         <dt>Id</dt>
         <dd><code>@Model.Connection.Id</code></dd>
     </dl>
-    @if (saml is null)
+    @if (Model.HasClient)
     {
         <p class="hint">Register the redirect URI at the provider, exactly as written.
             @if (Model.Connection.Kind is AuthServer.Core.Connections.ConnectionKind.Entra)
@@ -59,7 +78,7 @@
             }
         </p>
     }
-    else
+    @if (saml is not null)
     {
         <p class="hint">Register the two addresses at the provider, exactly as written, or give it the metadata document. It must sign its
             answers with SHA-256 or better, must not encrypt them, and must send the user's address in an attribute named <code>email</code>
@@ -67,10 +86,16 @@
         <p class="notice">SAML can't say whether an address was verified, so the provider's word is enough. Only connect a provider where
             people can't change their own address.</p>
     }
+    @if (Model.Connection.Ldap is not null)
+    {
+        <p class="notice">People type their directory's password on this server's own page, which hands it to the directory. LDAP can't say whether
+            an address was verified: only connect a directory where people can't change their own <code>mail</code>.</p>
+    }
     <p class="notice">Trusting a provider means that it can sign in as any of this tenant's users whose address is in the domains below,
         administrators apart.</p>
 
-    <form method="post" class="stacked">
+    @* Its own URL: after a test, this page's URL names the test's handler. *@
+    <form method="post" asp-page="./Edit" asp-route-id="@Model.Connection.Id" class="stacked">
         <div asp-validation-summary="ModelOnly" class="errors"></div>
 
         <label asp-for="Input.Name">Name</label>
@@ -78,7 +103,7 @@
         <span class="hint">On the sign-in page's button: "Continue with …".</span>
         <span asp-validation-for="Input.Name" class="field-error"></span>
 
-        @if (saml is null)
+        @if (Model.HasClient)
         {
             <label asp-for="Input.ClientId">Client id</label>
             <input asp-for="Input.ClientId" autocomplete="off" />
@@ -87,7 +112,43 @@
             <input id="client-secret" name="ClientSecret" type="password" autocomplete="new-password" />
             <span class="hint">Leave empty to keep the one stored. Providers' secrets expire: replace it here before it does.</span>
         }
-        else
+        @if (Model.Connection.Ldap is not null)
+        {
+            <label asp-for="Input.Server">Server</label>
+            <select asp-for="Input.Server">
+                @foreach (var server in Model.Servers)
+                {
+                    <option value="@server">@server</option>
+                }
+            </select>
+            <span class="hint">Those that the server's operator allows. Only choose another server of the same directory: the users' links would
+                point to other people elsewhere.</span>
+
+            <label asp-for="Input.AccountName">Service account</label>
+            <input asp-for="Input.AccountName" autocomplete="off" />
+
+            <label for="account-password">New password of the service account</label>
+            <input id="account-password" name="AccountPassword" type="password" autocomplete="new-password" />
+            <span class="hint">Leave empty to keep the one stored. When the server or the authorities below change, type it again: it's sent there.</span>
+
+            <label asp-for="Input.MaxWrongPasswords">Wrong passwords</label>
+            <input asp-for="Input.MaxWrongPasswords" type="number" min="1" max="@AuthServer.Core.Connections.LdapSettings.MostWrongPasswords" />
+            <span class="hint">How many go to the directory for one person before AuthServer stops for 30 minutes. Keep it below the number at
+                which the directory locks an account.</span>
+            <span asp-validation-for="Input.MaxWrongPasswords" class="field-error"></span>
+
+            <label asp-for="Input.Certificates">Authorities</label>
+            <ul>
+                @foreach (var certificate in Model.Certificates)
+                {
+                    <li>Ends on @ConnectionCertificates.Day(certificate.EndsAt), SHA-256 thumbprint <code>@certificate.Thumbprint</code></li>
+                }
+            </ul>
+            <textarea asp-for="Input.Certificates" spellcheck="false"></textarea>
+            <span class="hint">The root authorities that the server's own certificate may come from, as one to five PEM blocks: only they count.
+                Empty: those that this system trusts.</span>
+        }
+        @if (saml is not null)
         {
             <label asp-for="Input.SignInUrl">Sign-in address</label>
             <input asp-for="Input.SignInUrl" autocomplete="off" />
@@ -120,6 +181,19 @@
         </div>
     </form>
 </section>
+
+@if (Model.Connection.Ldap is not null)
+{
+    <section class="card">
+        <h2>Test</h2>
+        <p class="hint">Calls the directory as a sign-in does, with the settings as saved, for someone who isn't there.</p>
+        <form method="post" asp-page-handler="Test" asp-route-id="@Model.Connection.Id">
+            <div class="actions">
+                <button type="submit" class="secondary">Test</button>
+            </div>
+        </form>
+    </section>
+}
 
 <section class="card">
     <h2>Deletion</h2>

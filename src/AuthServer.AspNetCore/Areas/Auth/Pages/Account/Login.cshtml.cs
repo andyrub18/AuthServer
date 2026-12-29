@@ -20,7 +20,7 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Account;
 /// Signing in: with an email address and a password, whose second step is <see cref="LoginCodeModel"/>'s, or with a passkey, which is
 /// a complete sign-in (ADR-0026). In a tenant with identity providers of its own (ADR-0030), the page asks for the address first: one in
 /// a provider's domains goes there, any other goes on to the password. That depends on the domain alone, never on whether the address
-/// has an account.
+/// has an account. A directory has no page of its own to go to (ADR-0035): this one asks for its password, in a form of its own.
 /// </summary>
 public sealed class LoginModel(
     AuthServerSignInManager signInManager,
@@ -56,6 +56,10 @@ public sealed class LoginModel(
     [BindProperty, FromForm]
     public Guid? Connection { get; set; }
 
+    /// <summary>The password that <see cref="Directory"/> checks. It goes nowhere else, and no other password goes there.</summary>
+    [BindProperty, FromForm]
+    public string? DirectoryPassword { get; set; }
+
     [BindProperty(SupportsGet = true)]
     public string? ReturnUrl { get; set; }
 
@@ -77,6 +81,9 @@ public sealed class LoginModel(
 
     /// <summary>The first form: the address alone.</summary>
     public bool AsksAddress { get; private set; }
+
+    /// <summary>The directory whose password the page asks for; null when it asks for another.</summary>
+    public ConnectionDetails? Directory { get; private set; }
 
     private string LocalReturnUrl => Url.IsLocalUrl(ReturnUrl) ? ReturnUrl : Url.Page("/Index", pageHandler: null)!;
 
@@ -110,10 +117,9 @@ public sealed class LoginModel(
         }
         else
         {
-            if (string.IsNullOrWhiteSpace(Address) || !new EmailAddressAttribute().IsValid(Address))
+            if (AddressProblem() is { } problem)
             {
-                ModelState.AddModelError(string.Empty,
-                    string.IsNullOrWhiteSpace(Address) ? Resources.PageTexts.Validation_Required : Resources.PageTexts.Validation_Email);
+                ModelState.AddModelError(string.Empty, problem);
                 return Page();
             }
 
@@ -127,10 +133,61 @@ public sealed class LoginModel(
             return Page();
         }
 
+        if (connection.Kind is ConnectionKind.Ldap)
+        {
+            AsksAddress = false;
+            Directory = connection;
+            return Page();
+        }
+
         if (await Provider.SendAsync(connection, new UpstreamJourney(LocalReturnUrl, RememberMe), Fresh))
             return new EmptyResult();
 
         ModelState.AddModelError(string.Empty, Resources.PageTexts.Provider_Unreachable);
+        return Page();
+    }
+
+    /// <summary>
+    /// The address and the password of a directory's account (ADR-0035). Whatever the directory refuses gets one text. What comes after a
+    /// right password is as after an identity provider's answer.
+    /// </summary>
+    public async Task<IActionResult> OnPostDirectoryAsync(CancellationToken cancellationToken)
+    {
+        // The password form's fields aren't in this one: nothing to say about them.
+        ModelState.Clear();
+        await LoadConnectionsAsync(cancellationToken);
+        Directory = Connections.FirstOrDefault(candidate => candidate.Id == Connection && candidate.Kind is ConnectionKind.Ldap);
+        if (Directory is null)
+        {
+            // Gone, or turned off, since the page was shown.
+            AsksAddress = Connections.Count > 0;
+            return Page();
+        }
+
+        if ((AddressProblem() ?? (string.IsNullOrEmpty(DirectoryPassword) ? Resources.PageTexts.Validation_Required : null)) is { } problem)
+        {
+            ModelState.AddModelError(string.Empty, problem);
+            return Page();
+        }
+
+        var signIn = await signInManager.SignInWithDirectoryAsync(Directory, Address!, DirectoryPassword!, RememberMe);
+        switch (signIn.Outcome)
+        {
+            case ProviderOutcome.Succeeded:
+                return LocalRedirect(LocalReturnUrl);
+            case ProviderOutcome.SecondStep:
+                return RedirectToPage("./LoginCode", new { ReturnUrl = Url.IsLocalUrl(ReturnUrl) ? ReturnUrl : null });
+        }
+
+        ModelState.AddModelError(string.Empty, signIn switch
+        {
+            { Outcome: ProviderOutcome.RateLimited } => Resources.PageTexts.Common_TooManyAttempts,
+            { Outcome: ProviderOutcome.Unreachable } => Resources.PageTexts.Provider_Unreachable,
+            { Outcome: ProviderOutcome.Unknown } => Resources.PageTexts.Directory_Invalid,
+            { Refusal: AuditReasons.EmailUnconfirmed, User: { } user } => await SendConfirmationAsync(user, cancellationToken),
+            { Refusal: AuditReasons.NoAccount } => Resources.PageTexts.Provider_NoAccount,
+            _ => Resources.PageTexts.Provider_Refused,
+        });
         return Page();
     }
 
@@ -177,6 +234,11 @@ public sealed class LoginModel(
         return Page();
     }
 
+    private string? AddressProblem() =>
+        string.IsNullOrWhiteSpace(Address) ? Resources.PageTexts.Validation_Required
+        : new EmailAddressAttribute().IsValid(Address) ? null
+        : Resources.PageTexts.Validation_Email;
+
     private async Task LoadConnectionsAsync(CancellationToken cancellationToken) =>
         Connections = await connections.ListEnabledAsync(cancellationToken);
 
@@ -197,7 +259,7 @@ public sealed class LoginModel(
         return Resources.PageTexts.Login_Invalid;
     }
 
-    // ADR-0014: the right password, or the user's passkey, so a new confirmation link.
+    // ADR-0014: the right password, here or at a directory, or the user's passkey, so a new confirmation link.
     private async Task<string> SendConfirmationAsync(User user, CancellationToken cancellationToken) =>
         await ConfirmationLink.RequestAsync(
             user, tenantContext.Current!, actionTokens, emailComposer, emailSender, audit, Request, cancellationToken) switch

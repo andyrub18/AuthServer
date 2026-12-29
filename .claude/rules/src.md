@@ -49,8 +49,9 @@ AuthServer can share a process, a DI container and a database with an app that h
 
 - No hand-written protocol or crypto: no JWT built or parsed by hand, no own signing, hashing or token format. OpenIddict issues and validates
   every token; Identity hashes passwords; client secrets are hashed by OpenIddict and shown once. Random values come from `RandomNumberGenerator`.
-  The one exception is `ActionTokenSecret` (ADR-0003): the BCL's SHA-256 of a 256-bit random secret, as a lookup key for emailed links.
-  (`RequestLimits` hashes a typed email address too, only to give a counter's key a fixed size: it protects nothing.)
+  Two exceptions. `ActionTokenSecret` (ADR-0003): the BCL's SHA-256 of a 256-bit random secret, as a lookup key for emailed links.
+  (`RequestLimits` hashes a typed email address too, only to give a counter's key a fixed size: it protects nothing.) And `LdapConnection`
+  (ADR-0035): three LDAP operations on .NET's `SslStream` and `AsnReader`. It checks no password and no certificate itself.
 - Never turn off an OpenIddict check (`EnableDegradedMode`, `DisableScopeValidation`, `DisableAudienceValidation`…) or PKCE.
   `DisableAccessTokenEncryption` is deliberate: access tokens are signed JWTs that any stack validates through JWKS.
 - Every claim gets an explicit destination in `Protocol/ClaimDestinations.cs`. A claim with none stays out of every token.
@@ -114,7 +115,9 @@ AuthServer can share a process, a DI container and a database with an app that h
   (one singleton, in memory), and `RequestLimits` applies them to a request: it sets 429 and `Retry-After`, and records `request.limited`
   once per limit, key, tenant and window. Never ASP.NET Core's rate limiting middleware or `RateLimiterOptions`, which are the host app's.
   A new way to sign in goes through `EnterSignInAsync` (an OpenID Connect provider's answer through `EnterProviderAnswerAsync`, which takes no
-  place: nothing slow is computed here, and the provider may take its time; a SAML provider's takes one, and its form is read before),
+  place: nothing slow is computed here, and the provider may take its time; a SAML provider's takes one, and its form is read before; a
+  directory's password through `AuthServerSignInManager.EnterDirectoryAsync`, which takes one of the places kept for directories, so that a slow one
+  holds up no password checked here),
   counts its failures with `turn.CountFailure()` before the turn is disposed, and answers a refused turn without checking anything; a
   password asked again goes through `EnterCheckAsync`. A new anonymous form that
   can send an email asks `MayAskForEmailAsync` before it looks the address up. Wait for a turn before opening a transaction, never inside
@@ -259,6 +262,33 @@ AuthServer can share a process, a DI container and a database with an app that h
   `TakeAsync` takes it once (`answered_requests`). The journey's cookie alone is `SameSite=None`: never make another so.
   AuthServer never calls a SAML provider. SAML can't say that an address is verified, so the connection's domains are all that limits
   one: `SamlClaims.Read` says what an answer is worth, and a new attribute name goes there and into the README's table.
+- **Directories, over LDAP** ([ADR-0035](../../docs/adr/0035-sign-in-with-a-directory-account.md)) are connections of a fifth kind, and
+  everything after a right password is ADR-0030's code. `LdapProvider` is the only class that uses `LdapConnection`, and calls a server only
+  after `LdapSettings.Allows` said so, each time: the list is the operator's, never a tenant's, and `AllowPrivateNetworks` has no say in it.
+  - **`LdapConnection` stays small:** bind, search, unbind; TLS from the first byte, checked by .NET, with no download of certificates (they name
+    addresses to fetch from); a bound on time, size, entries and messages. An answer it doesn't expect ends the connection. Every value goes
+    into a request as bytes: never write a filter's text. Whatever it learns to read gets a hostile answer in `LdapConnectionTests`.
+  - **An empty password or name is never sent:** directories answer "success".
+  - **A password goes to one place only.** The directory's comes in `DirectoryPassword`, and never reaches Identity; no other form's password
+    reaches a directory.
+  - **Count before sending** (`IDirectoryAttemptStore.TakeAsync`, one statement), and don't tie the call to the browser's request: whoever hangs up
+    would guess without end. The count is by the directory's id for the person. Give back only when the directory says that it didn't check the
+    password, or that it was right: without an answer, it may have counted it
+    ([ADR-0036](../../docs/adr/0036-what-a-directory-counts-and-the-service-accounts-password.md)).
+  - **The service account counts too** (`DirectoryAttempt.ServiceAccount`), since anyone can start a sign-in. While all is well its refusals are counted
+    after the answer, or right passwords at once would use the number up; a row means that its password is in doubt, and then it's counted before
+    it's sent. Only an accepted bind, or another name or password (`IConnectionStore.ChangeAsync`), removes that row: never a sweep.
+  - **Its password goes only where it was typed for:** another host, port or certificates need it in the same change
+    (`ConnectionService.UpdateAsync`). A new setting that decides where it goes joins that rule.
+  - **One answer for every refusal, after as many calls:** whoever isn't found, or may not be tried, gets a bind for nobody, with a random name
+    and a random password as long as the typed one. What is refused without a call (a password or an address that is too long, another
+    domain's address) is refused whoever it's for. The reason goes to the event, as one of `LdapProvider`'s words.
+  - **A directory that can't be reached** takes nothing from a budget, so it leaves one event per connection, IP address and window
+    (`RequestLimits.IsFirstUnreachable`): what no limit stops must not write a row each time.
+  - **Read the connection again after the wait for a place,** with its secret, in one query (`IConnectionStore.FindWithSecretAsync`), and go on with
+    what `AskAsync` returns: it may have been turned off, or have another server, which alone may get the password stored now.
+  - Nothing the directory wrote reaches a log, an event, a page or an exception's text: a step, a result code, our own words.
+  - A `userPrincipalName` finds someone and is never their address. The base and the directory's type never change, since the links hold its ids.
 - **A lockout protects the password alone.** `IsAllowedAsync(user, signIn)`, at the authorization and token endpoints, looks at it only for
   a sign-in that a password opened (`AuthenticationMethods.IncludePassword`): a passkey's or a provider's goes on (ADR-0026, ADR-0030).
 - A disabled user (`DisabledAt`) is refused in `AuthServerSignInManager.CanSignInAsync`, so every sign-in and refresh path refuses them.
