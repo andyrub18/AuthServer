@@ -485,20 +485,39 @@ public sealed class SeedingTests(AuthServerFactory factory) : IDisposable
         Assert.False(factory.Logs.Contains(password));
     }
 
-    private void Start(string json, string environment = "Testing")
+    /// <summary>ADR-0037: a new tenant's theme must be one the server has. An existing tenant's, in the file or stored, stops nothing.</summary>
+    [Fact]
+    public async Task A_seeded_tenant_gets_its_theme_and_an_unknown_one_stops_startup_only_for_a_tenant_to_create()
     {
-        using var server = Server(json, environment);
+        var slug = NewSlug();
+        var refused = NewSlug();
+        string File(string tenant, string theme) => $$"""{ "tenants": [{ "slug": "{{tenant}}", "displayName": "Seeded", "theme": "{{theme}}" }] }""";
+
+        Start(File(slug, "harbor"), themes: TestThemes.Settings);
+        var tenant = await factory.FindTenantAsync(slug);
+        var error = Assert.IsType<SeedFileException>(StartFails(File(refused, "ocean"), themes: TestThemes.Settings));
+        Start(File(slug, "ocean"), themes: TestThemes.Settings);
+        Start(File(slug, "harbor"));
+
+        Assert.Contains($"tenant '{refused}': the server has no theme named 'ocean'", Assert.Single(error.Problems));
+        Assert.Null(await StoredTenantAsync(refused));
+        Assert.Equal("harbor", await factory.ThemeOfAsync(tenant.Id));
+    }
+
+    private void Start(string json, string environment = "Testing", IReadOnlyList<(string Name, string Value)>? themes = null)
+    {
+        using var server = Server(json, environment, themes);
         _ = server.Services;
     }
 
-    private Exception StartFails(string json, string environment = "Testing")
+    private Exception StartFails(string json, string environment = "Testing", IReadOnlyList<(string Name, string Value)>? themes = null)
     {
-        using var server = Server(json, environment);
+        using var server = Server(json, environment, themes);
         return Unwrap(Assert.ThrowsAny<Exception>(() => server.Services));
     }
 
     // A second server on the shared database, which applies the file as it starts.
-    private WebApplicationFactory<Program> Server(string json, string environment)
+    private WebApplicationFactory<Program> Server(string json, string environment, IReadOnlyList<(string Name, string Value)>? themes = null)
     {
         var path = Path.Combine(Path.GetTempPath(), $"authserver-seed-{Guid.NewGuid():N}.json");
         File.WriteAllText(path, json);
@@ -507,6 +526,8 @@ public sealed class SeedingTests(AuthServerFactory factory) : IDisposable
         {
             builder.UseEnvironment(environment);
             builder.UseSetting("AuthServer:Seed:Path", path);
+            foreach (var (name, value) in themes ?? [])
+                builder.UseSetting($"AuthServer:{name}", value);
         });
     }
 

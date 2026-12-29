@@ -156,7 +156,16 @@ public sealed class AuthServerFactory : WebApplicationFactory<Program>, IAsyncLi
 
     private readonly Lazy<WebApplicationFactory<Program>> _oneFailure;
 
-    public AuthServerFactory() => _oneFailure = new(() => WithLimits([("FailedSignInsPerIp:Permits", "1")]));
+    /// <summary>A server with <see cref="TestThemes"/> (ADR-0037), shared. This one has none, so every tenant's theme is gone there.</summary>
+    public WebApplicationFactory<Program> Themed => _themed.Value;
+
+    private readonly Lazy<WebApplicationFactory<Program>> _themed;
+
+    public AuthServerFactory()
+    {
+        _oneFailure = new(() => WithLimits([("FailedSignInsPerIp:Permits", "1")]));
+        _themed = new(() => WithLimits([], settings: [.. TestThemes.Settings.Select(setting => ($"AuthServer:{setting.Name}", setting.Value))]));
+    }
 
     /// <summary>An IP address no other test sends requests from (a range reserved for tests, RFC 2544).</summary>
     public static string NewAddress()

@@ -1,0 +1,4 @@
+@* For an app's own layout too (ADR-0037): the style sheet and the tenant's look, in the page's head. The name is a promise. *@
+@inject TenantLook Look
+<link rel="stylesheet" href="~/_content/AuthServer.AspNetCore/css/authserver.css" />
+@Look.Style

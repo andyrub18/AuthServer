@@ -2,6 +2,7 @@ using AuthServer.Core.Audit;
 using AuthServer.Core.Email;
 using AuthServer.Core.Localization;
 using AuthServer.Core.Tenancy;
+using AuthServer.Core.Theming;
 using AuthServer.Core.Users;
 
 namespace AuthServer.Tests;
@@ -12,7 +13,7 @@ namespace AuthServer.Tests;
 /// </summary>
 public sealed class EmailTemplateTests
 {
-    private static readonly EmailLook Look = new("Acme", LogoUrl: null, "#2457c5", "#ffffff");
+    private static readonly EmailLook Look = new("Acme", LogoUrl: null, Core.Theming.Look.BuiltIn);
 
     private static readonly Dictionary<string, string> Values = new()
     {
@@ -76,7 +77,7 @@ public sealed class EmailTemplateTests
     public void The_link_becomes_a_button_in_the_accent_color_labeled_with_the_subject_then_the_address()
     {
         var email = EmailRenderer.Render(
-            "Set up your account", "Hello\n\n{{link}}", Values, "https://id.example/link", Look with { AccentColor = "#8a1c7c" }, "ht");
+            "Set up your account", "Hello\n\n{{link}}", Values, "https://id.example/link", Look with { Style = StyleOf(accent: "#8a1c7c") }, "ht");
 
         Assert.Contains("background:#8a1c7c", email.HtmlBody);
         Assert.Matches("<a href=\"https://id.example/link\"[^>]*>Set up your account</a><br><span[^>]*>https://id.example/link</span>", email.HtmlBody);
@@ -101,6 +102,48 @@ public sealed class EmailTemplateTests
         Assert.Contains("<img src=\"https://id.example/t/acme/Auth/Branding/Logo?v=1\" alt=\"Acme\"", withLogo.HtmlBody);
         Assert.Contains(">A &amp; B</strong>", without.HtmlBody);
     }
+
+    [Fact]
+    public void A_theme_s_colors_fonts_and_corners_dress_the_email()
+    {
+        var theme = new Theme("harbor",
+            new ThemeColors { Accent = "#0b6e4f", Background = "#eef4f1", Surface = "#fdfefe", Text = "#17211d", Muted = "#55645d" },
+            Fonts: ["Trebuchet MS", "sans-serif"], CornerRadius: 1);
+
+        var email = EmailRenderer.Render("S", "Hi\n\n{{link}}", Values, "https://id.example/l", Look with { Style = StyleOf(theme) }, "en");
+
+        Assert.Contains("<body style=\"margin:0;padding:0;background:#eef4f1\">", email.HtmlBody);
+        Assert.Contains("background:#fdfefe;border-radius:1px;border-top:4px solid #0b6e4f\"", email.HtmlBody);
+        Assert.Contains("border-radius:0px;background:#0b6e4f;color:#ffffff;", email.HtmlBody);
+        Assert.Contains("color:#55645d;word-break", email.HtmlBody);
+        Assert.Contains("font-family:'Trebuchet MS', sans-serif;font-size:15px;line-height:1.5;color:#17211d\"", email.HtmlBody);
+        // Every style attribute ends where it should: a font's quotes don't close one.
+        Assert.DoesNotMatch("style=\"[^\"]*\"[^ >]", email.HtmlBody);
+    }
+
+    [Fact]
+    public void A_dark_theme_s_email_puts_the_logo_on_a_white_plate_and_a_light_one_s_doesn_t()
+    {
+        var dark = new Theme("night", new ThemeColors
+        {
+            Background = "#141821",
+            Surface = "#1d2330",
+            Text = "#e6e9ef",
+            Muted = "#a3adbd",
+            Border = "#3a4252",
+        });
+        var look = Look with { LogoUrl = "https://id.example/logo" };
+
+        var onDark = EmailRenderer.Render("S", "{{link}}", Values, "https://id.example/l", look with { Style = StyleOf(dark) }, "en");
+        var onLight = EmailRenderer.Render("S", "{{link}}", Values, "https://id.example/l", look, "en");
+
+        Assert.Contains("border:0;background:#ffffff;padding:4px 8px;border-radius:6px\">", onDark.HtmlBody);
+        Assert.Contains("max-width:240px;border:0\">", onLight.HtmlBody);
+    }
+
+    private static Look StyleOf(Theme? theme = null, string? accent = null) =>
+        new ThemeCatalog(theme is null ? [] : [theme]).LookOf(
+            new CurrentTenant(Guid.NewGuid(), "acme", "Acme", SignUpMode.Closed) { Theme = theme?.Name, AccentColor = accent });
 
     // Rules on save
 
@@ -399,7 +442,7 @@ public sealed class EmailTemplateTests
         var context = new TenantContext();
         context.Use(tenant);
         store = new FakeTemplateStore();
-        return new EmailComposer(context, store, new FakeLogoStore(), new FakePublicUrls());
+        return new EmailComposer(context, store, new FakeLogoStore(), new FakePublicUrls(), new ThemeCatalog([]));
     }
 
     private static (EmailTemplateService Service, FakeTemplateStore Store, FakeAudit Audit) TemplateService()

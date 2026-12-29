@@ -1,4 +1,5 @@
 using AuthServer.Core.Tenancy;
+using AuthServer.Core.Theming;
 
 namespace AuthServer.Tests;
 
@@ -27,7 +28,7 @@ public sealed class BrandingTests
     [InlineData("#ffd400", "#000000")]
     [InlineData("#8a1c7c", "#ffffff")]
     public void The_text_on_the_accent_is_black_or_white_whichever_contrasts_more(string accent, string text) =>
-        Assert.Equal(text, Branding.AccentTextFor(accent));
+        Assert.Equal(text, ColorContrast.TextOn(accent));
 
     [Fact]
     public void A_logo_s_type_comes_from_its_first_bytes()

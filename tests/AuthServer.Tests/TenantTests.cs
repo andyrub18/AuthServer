@@ -1,6 +1,7 @@
 using AuthServer.AspNetCore.Tenancy;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Tenancy;
+using AuthServer.Core.Theming;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 
@@ -60,7 +61,7 @@ public sealed class TenantTests
         var service = Service(new FakeTenantStore());
         var system = await service.EnsureSystemTenantAsync(Cancellation);
 
-        var result = await service.UpdateAsync(system.Id, new TenantUpdate("Operators", signUp, status), Cancellation);
+        var result = await service.UpdateAsync(system.Id, new TenantUpdate("Operators", signUp, status, Theme: null), Cancellation);
 
         Assert.False(result.Succeeded);
         Assert.Equal(TenantStatus.Active, system.Status);
@@ -121,7 +122,7 @@ public sealed class TenantTests
         Assert.Equal(["Unknown sign-up mode."], created.Errors);
 
         var tenant = (await service.CreateAsync(new TenantInput("acme", "Acme", SignUpMode.Closed), Cancellation)).Value!;
-        var updated = await service.UpdateAsync(tenant.Id, new TenantUpdate("Acme", SignUpMode.Closed, (TenantStatus)7), Cancellation);
+        var updated = await service.UpdateAsync(tenant.Id, new TenantUpdate("Acme", SignUpMode.Closed, (TenantStatus)7, Theme: null), Cancellation);
         Assert.Equal(["Unknown status."], updated.Errors);
     }
 
@@ -224,12 +225,12 @@ public sealed class TenantTests
 
         foreach (var context in new[] { new TenantContext(), acme })
         {
-            var service = new TenantService(new FakeTenantStore(), context, new FakeAudit().Service, TimeProvider.System);
+            var service = new TenantService(new FakeTenantStore(), context, new ThemeCatalog([]), new FakeAudit().Service, TimeProvider.System);
 
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 service.CreateAsync(new TenantInput("other", "Other", SignUpMode.Closed), Cancellation));
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                service.UpdateAsync(Guid.NewGuid(), new TenantUpdate("Other", SignUpMode.Closed, TenantStatus.Active), Cancellation));
+                service.UpdateAsync(Guid.NewGuid(), new TenantUpdate("Other", SignUpMode.Closed, TenantStatus.Active, Theme: null), Cancellation));
         }
     }
 
@@ -240,7 +241,7 @@ public sealed class TenantTests
         var service = Service(new FakeTenantStore(), audit);
 
         var created = await service.CreateAsync(new TenantInput("acme", "Acme", SignUpMode.Closed), Cancellation);
-        await service.UpdateAsync(created.Value!.Id, new TenantUpdate("Acme", SignUpMode.Closed, TenantStatus.Suspended), Cancellation);
+        await service.UpdateAsync(created.Value!.Id, new TenantUpdate("Acme", SignUpMode.Closed, TenantStatus.Suspended, Theme: null), Cancellation);
 
         Assert.Collection(
             audit.Events,
@@ -252,12 +253,80 @@ public sealed class TenantTests
             });
     }
 
+    // Themes (ADR-0037)
+
+    [Fact]
+    public async Task A_tenant_takes_only_a_theme_the_server_has()
+    {
+        var service = Service(new FakeTenantStore(), themes: ["harbor"]);
+
+        var unknown = await service.CreateAsync(new TenantInput("other", "Other", SignUpMode.Closed, "forest"), Cancellation);
+        var created = await service.CreateAsync(new TenantInput("acme", "Acme", SignUpMode.Closed, "harbor"), Cancellation);
+        var id = created.Value!.Id;
+        var changed = await service.UpdateAsync(id, new TenantUpdate("Acme", SignUpMode.Closed, TenantStatus.Active, "Harbor"), Cancellation);
+
+        Assert.Contains("no theme with this name", Assert.Single(unknown.Errors));
+        Assert.Contains("no theme with this name", Assert.Single(changed.Errors));
+        Assert.Equal("harbor", (await service.FindAsync(id, Cancellation))!.Theme);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task An_empty_theme_is_none(string? none)
+    {
+        var service = Service(new FakeTenantStore(), themes: ["harbor"]);
+        var id = (await service.CreateAsync(new TenantInput("acme", "Acme", SignUpMode.Closed, "harbor"), Cancellation)).Value!.Id;
+
+        var result = await service.UpdateAsync(id, new TenantUpdate("Acme", SignUpMode.Closed, TenantStatus.Active, none), Cancellation);
+
+        Assert.True(result.Succeeded);
+        Assert.Null((await service.FindAsync(id, Cancellation))!.Theme);
+    }
+
+    [Fact]
+    public async Task A_theme_that_is_gone_holds_up_no_other_change_and_can_t_be_picked_again()
+    {
+        var store = new FakeTenantStore();
+        var id = (await Service(store, themes: ["harbor"]).CreateAsync(new TenantInput("acme", "Acme", SignUpMode.Closed, "harbor"), Cancellation)).Value!.Id;
+        var service = Service(store, themes: ["forest"]);
+
+        var renamed = await service.UpdateAsync(id, new TenantUpdate("Acme Corp", SignUpMode.Closed, TenantStatus.Active, "harbor"), Cancellation);
+        var tenant = (await service.FindAsync(id, Cancellation))!;
+        var kept = (tenant.DisplayName, tenant.Theme);
+        var moved = await service.UpdateAsync(id, new TenantUpdate("Acme Corp", SignUpMode.Closed, TenantStatus.Active, "forest"), Cancellation);
+        var back = await service.UpdateAsync(id, new TenantUpdate("Acme Corp", SignUpMode.Closed, TenantStatus.Active, "harbor"), Cancellation);
+
+        Assert.True(renamed.Succeeded);
+        Assert.Equal(("Acme Corp", "harbor"), kept);
+        Assert.True(moved.Succeeded);
+        Assert.False(back.Succeeded);
+        Assert.Equal("forest", (await service.FindAsync(id, Cancellation))!.Theme);
+    }
+
+    [Fact]
+    public async Task A_tenant_s_theme_is_recorded_with_its_changes()
+    {
+        var audit = new FakeAudit();
+        var service = Service(new FakeTenantStore(), audit, themes: ["harbor"]);
+        var id = (await service.CreateAsync(new TenantInput("acme", "Acme", SignUpMode.Closed), Cancellation)).Value!.Id;
+
+        await service.UpdateAsync(id, new TenantUpdate("Acme", SignUpMode.Closed, TenantStatus.Active, "harbor"), Cancellation);
+        await service.UpdateAsync(id, new TenantUpdate("Acme", SignUpMode.Closed, TenantStatus.Active, null), Cancellation);
+        await service.UpdateAsync(id, new TenantUpdate("Acme Corp", SignUpMode.Closed, TenantStatus.Active, null), Cancellation);
+
+        Assert.Equal("harbor", AuditService.DataOf(audit.Events[1])["theme"]);
+        Assert.Equal("", AuditService.DataOf(audit.Events[2])["theme"]);
+        Assert.False(AuditService.DataOf(audit.Events[3]).ContainsKey("theme"));
+    }
+
     // In the operators' tenant, as the console's tenant pages are.
-    private static TenantService Service(FakeTenantStore store, FakeAudit? audit = null)
+    private static TenantService Service(FakeTenantStore store, FakeAudit? audit = null, IReadOnlyList<string>? themes = null)
     {
         var context = new TenantContext();
         context.Use(new CurrentTenant(Guid.NewGuid(), Tenant.SystemSlug, "Operators", SignUpMode.Closed));
-        return new TenantService(store, context, (audit ?? new FakeAudit()).Service, TimeProvider.System);
+        return new TenantService(store, context, new ThemeCatalog([.. (themes ?? []).Select(name => new Theme(name, new ThemeColors()))]), (audit ?? new FakeAudit()).Service, TimeProvider.System);
     }
 
     private static FakeTenantStore AcmeStore()

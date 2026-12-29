@@ -104,8 +104,8 @@ internal static partial class SeedFileReader
             Key(where, "slug", tenant.Slug);
             if (tenant.Slug == Core.Tenancy.Tenant.SystemSlug)
             {
-                if (tenant.DisplayName is not null || tenant.SignUp is not null)
-                    Problems.Add($"{where}: the operators' tenant's settings aren't seeded. Remove its displayName and signUp.");
+                if (tenant.DisplayName is not null || tenant.SignUp is not null || tenant.Theme is not null)
+                    Problems.Add($"{where}: the operators' tenant's settings aren't seeded. Remove its displayName, signUp and theme.");
             }
             else
             {

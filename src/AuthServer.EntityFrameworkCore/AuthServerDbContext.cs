@@ -110,6 +110,8 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
             tenant.Property(t => t.Languages).HasColumnType("text[]").HasDefaultValueSql("'{en}'::text[]");
             tenant.Property(t => t.DefaultLanguage).HasColumnType("text").HasDefaultValue(Languages.English);
             tenant.Property(t => t.AccentColor).HasColumnType("text");
+            // ADR-0037: a name in the server's configuration, which TenantService checks.
+            tenant.Property(t => t.Theme).HasMaxLength(63);
             tenant.Property(t => t.EmailSenderName).HasColumnType("text");
             // ADR-0029: null follows the server's settings.
             tenant.ComplexProperty(t => t.Lifetimes, lifetimes =>

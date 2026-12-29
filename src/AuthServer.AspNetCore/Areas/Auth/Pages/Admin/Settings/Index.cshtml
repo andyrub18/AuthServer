@@ -46,8 +46,8 @@
         <span class="hint">For whoever no other source places: not signed in, no app's preference, and a browser in none of the languages.</span>
 
         <label asp-for="Input.AccentColor">Accent color</label>
-        <input asp-for="Input.AccentColor" placeholder="#2457c5" maxlength="7" />
-        <span class="hint">#RRGGBB, for buttons and links on pages and in emails. Empty for AuthServer's own.</span>
+        <input asp-for="Input.AccentColor" placeholder="@Model.ThemeAccentColor" maxlength="7" />
+        <span class="hint">#RRGGBB, for buttons on pages and in emails. Links take a shade of it that reads well. Empty for the color shown.</span>
 
         <label asp-for="Input.EmailSenderName">Email sender name</label>
         <input asp-for="Input.EmailSenderName" maxlength="@AuthServer.Core.Tenancy.Branding.MaxSenderNameLength" />

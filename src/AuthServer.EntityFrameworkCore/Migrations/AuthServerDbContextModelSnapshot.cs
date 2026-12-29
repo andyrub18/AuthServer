@@ -683,6 +683,11 @@ namespace AuthServer.EntityFrameworkCore.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("status");
 
+                    b.Property<string>("Theme")
+                        .HasMaxLength(63)
+                        .HasColumnType("character varying(63)")
+                        .HasColumnName("theme");
+
                     b.ComplexProperty(typeof(Dictionary<string, object>), "Lifetimes", "AuthServer.Core.Tenancy.Tenant.Lifetimes#TenantLifetimes", b1 =>
                         {
                             b1.IsRequired();

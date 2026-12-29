@@ -1,0 +1,15 @@
+@* For an app's own layout too (ADR-0037): the tenant's logo, or its name. The name is a promise. *@
+@inject ITenantContext TenantContext
+@inject TenantLook Look
+@{
+    var name = TenantContext.Current?.DisplayName;
+    var logoUrl = ViewData[TenantLook.NothingStored] is true ? null : await Look.LogoUrlAsync(Context.Request, Context.RequestAborted);
+}
+@if (logoUrl is not null)
+{
+    <img src="@logoUrl" alt="@name" class="logo" />
+}
+else
+{
+    @(name ?? "AuthServer")
+}

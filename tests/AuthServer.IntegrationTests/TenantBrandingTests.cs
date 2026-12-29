@@ -93,7 +93,7 @@ public sealed class TenantBrandingTests(AuthServerFactory factory)
 
         var page = await ReadAsync(await browser.GetAsync(tenant.Url("Auth/Account/Login")));
 
-        Assert.Contains("<style>:root { --accent: #ffd700; --accent-text: #000000; }</style>", page);
+        Assert.Contains("<style>:root { --accent: #ffd700; --accent-text: #000000; --link: #7e701b; }</style>", page);
         Assert.Contains($"<img src=\"{tenant.Url("Auth/Branding/Logo")}?v=", page);
         Assert.Contains("alt=\"Test tenant\" class=\"logo\"", page);
     }

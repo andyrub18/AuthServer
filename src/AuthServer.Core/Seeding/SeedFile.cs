@@ -12,10 +12,12 @@ internal sealed record SeedFile(IReadOnlyList<SeedTenant> Tenants);
 /// <param name="Slug">The tenant's key. <c>system</c> names the operators' tenant, whose settings aren't seeded.</param>
 /// <param name="DisplayName">Required for a tenant other than <c>system</c>.</param>
 /// <param name="SignUp">Closed when absent.</param>
+/// <param name="Theme">The name of one of the server's themes (ADR-0037); none when absent.</param>
 internal sealed record SeedTenant(
     string Slug,
     string? DisplayName = null,
     SignUpMode? SignUp = null,
+    string? Theme = null,
     IReadOnlyList<SeedScope>? Scopes = null,
     IReadOnlyList<SeedClient>? Clients = null,
     IReadOnlyList<SeedUser>? Users = null);

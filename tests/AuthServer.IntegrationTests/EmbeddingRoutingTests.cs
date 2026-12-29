@@ -82,6 +82,9 @@ public class EmbeddingApp(AuthServerFactory factory) : IAsyncLifetime
         return new TestBrowser(new HttpClient(handler) { BaseAddress = Client.BaseAddress }, cookies);
     }
 
+    /// <summary>Settings of its own for AuthServer, under <c>AuthServer</c>.</summary>
+    protected virtual IEnumerable<(string Name, string Value)> Settings => [];
+
     /// <summary>What the app registers for itself, after AuthServer.</summary>
     protected virtual void ConfigureServices(IServiceCollection services)
     {
@@ -96,6 +99,7 @@ public class EmbeddingApp(AuthServerFactory factory) : IAsyncLifetime
             ["AuthServer:Credentials:Mode"] = "Ephemeral",
             ["AuthServer:PublicOrigin"] = AuthServerFactory.PublicOrigin,
         });
+        builder.Configuration.AddInMemoryCollection(Settings.Select(setting => KeyValuePair.Create($"AuthServer:{setting.Name}", (string?)setting.Value)));
         // The tenants' signing keys are protected with the key ring the server keeps in the database: an embedding app shares it.
         builder.Services.AddDataProtection().SetApplicationName("AuthServer").PersistKeysToDbContext<AuthServerDbContext>();
         builder.Services.AddAuthServer(builder.Configuration.GetSection("AuthServer"));

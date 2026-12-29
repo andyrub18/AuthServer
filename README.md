@@ -251,8 +251,8 @@ so does an app that calls `InitializeAuthServerAsync`.
   refused outside the Development and Testing environments. A client's secret has at least 32 characters (a GUID's hex digits
   will do). A public client has none; every other type has one.
 - **What it holds:**
-  - tenants: `slug`, `displayName`, and `signUp` (`closed`, the default, or `open`). The `system` tenant takes clients and users,
-    its administrators being the operators, but not settings.
+  - tenants: `slug`, `displayName`, `signUp` (`closed`, the default, or `open`), and `theme`, one of the server's (see "Themes"). The
+    `system` tenant takes clients and users, its administrators being the operators, but not settings.
   - API scopes: `name`, `displayName`, `description`, `resources`.
   - clients: `clientId`, `displayName`, `type` (`public`, `confidential`, `service` or `api`), `secret`, `redirectUris`,
     `postLogoutRedirectUris`, `homeUri`, `scopes`. A client's scopes are the file's or the tenant's; service clients may hold admin
@@ -749,7 +749,9 @@ native speaker reviews them. The console stays in English.
   language of the page, nor of whoever sent it. Set users' languages through the admin API (`language`) or the console.
 - **The look:** an accent color (`#RRGGBB`), a logo (PNG, JPEG or WebP, at most 200 KB; SVG is refused, since it can carry
   scripts) and the name emails come from (at most 64 characters, without control or invisible formatting characters, such
-  as line breaks or direction marks). The logo is served to anyone at `/t/<tenant>/Auth/Branding/Logo` and shown on pages
+  as line breaks or direction marks). Buttons have exactly that color. Links take it too, or the nearest shade that reads on the page
+  when it's too pale (or too dark, on a dark theme). The rest of the look is the tenant's theme, which operators pick: see "Themes".
+  The logo is served to anyone at `/t/<tenant>/Auth/Branding/Logo` and shown on pages
   and in emails, where mail clients may hold it back until the reader allows images; the tenant's name shows meanwhile.
   Emails come from the tenant's sender name, at the server's `Smtp:FromAddress`.
 - **Email templates:** a tenant may replace the subject and body of any email, in any of its languages, with its own plain
@@ -784,6 +786,50 @@ native speaker reviews them. The console stays in English.
   A body holds `{{link}}` exactly once (none in `email_changed` and `passkey_added`). A subject is one line without `{{link}}`,
   of at most 200 characters; a body has at most 5,000. Neither holds a NUL character. Any other `{{…}}` is refused. Values are put in once: a name that contains
   `{{link}}` stays text. `{{expires}}` is a duration in words, and `{{changed_at}}` a time such as `2026-01-15 09:30 UTC`.
+
+## Themes
+
+A theme is a named look that operators define, such as one for each product that the server signs users in to
+([ADR-0037](docs/adr/0037-themes.md)). Each tenant has one theme or none, on its pages, the console included, and in its emails. The
+tenant's own logo and accent color stay on top. Themes are settings of the server:
+
+```json
+{
+  "AuthServer": {
+    "Themes": [
+      {
+        "Name": "harbor",
+        "Fonts": ["Trebuchet MS", "sans-serif"],
+        "CornerRadius": 2,
+        "Colors": { "Accent": "#0b6e4f", "Background": "#eef4f1", "Border": "#c9d8d1" },
+        "DarkColors": { "Background": "#101614", "Surface": "#18211e", "Text": "#e4ece8", "Muted": "#a2b0aa", "Border": "#34413c" }
+      }
+    ]
+  }
+}
+```
+
+| Setting | Values | When it's left out |
+| --- | --- | --- |
+| `Name` | 2 to 63 characters: lowercase letters, digits, and hyphens inside. Unique | Required |
+| `Colors` | `Accent` (buttons and links), `Background`, `Surface` (cards, fields, the top bar), `Text`, `Muted` (hints) and `Border`, each `#RRGGBB` | AuthServer's own, one by one |
+| `DarkColors` | The same, for people whose system asks for dark. All but `Accent`, which is then the one of `Colors` | No dark variant |
+| `Fonts` | Up to 5, in order: fonts of the person's device (letters `a` to `z`, digits, spaces and hyphens), or `serif`, `sans-serif`, `monospace`, `system-ui` | AuthServer's own list |
+| `CornerRadius` | Corners of cards, in pixels, from 0 to 16. Fields and buttons have two less | 8 |
+
+- **Pick one for a tenant** on the operators' **Tenants** pages, with `theme` in the admin API (`POST /tenants`, `PATCH /tenants/{id}`), or
+  with `theme` in the seed file. A tenant's own administrators can't change it.
+- **A tenant without a theme** has the one named `default`, if you define one, else AuthServer's own look. If the server is for one
+  product, define `default` and pick nothing. The error page outside a tenant has that look too.
+- **Startup checks every theme,** and stops with the theme, the value and the reason. A setting it doesn't know is refused as well. Text
+  needs a contrast of at least 4.5:1 with what is behind it (WCAG's level AA): `Text` and `Muted` on `Surface` and `Background`, `Text` on
+  success messages, and error messages on `Surface` and `Background`.
+- **Errors and success messages keep AuthServer's colors,** so that a warning looks like one everywhere. A theme holds no CSS, HTML, image,
+  script or font file. An app that needs more embeds AuthServer and brings its own layout: see "Your own layout".
+- **On a dark surface the logo gets a white plate,** since most logos are made for white.
+- **Emails** have `Colors`, never `DarkColors`: many mail clients can't switch, and others darken emails on their own.
+- **A change needs a restart,** of every instance. If you take a theme out while tenants have it, they get the look of a tenant without a
+  theme: nobody's sign-in stops. The tenant's page in the console says so, and the log has a warning with the tenant's id.
 
 ## Manage users, clients and tenants from your back end (admin API)
 
@@ -833,8 +879,8 @@ A product's back end manages the tenant's users, clients and API scopes through 
 | `POST /clients/{id}/secret` | Replaces the secret at once and revokes the client's own tokens: introspection and the admin API refuse them, while an API that validates JWTs on its own accepts them until they expire. Answers the client with its new `clientSecret` | `admin.clients.manage` |
 | `GET /scopes`, `GET /scopes/{id}`, `POST /scopes`, `PATCH /scopes/{id}`, `DELETE /scopes/{id}` | The tenant's API scopes: `name`, `displayName`, `description`, `resources`. The name is fixed | `admin.clients.manage` |
 | `GET /tenants`, `GET /tenants/{id}` | Lists tenants by id (`limit`, `cursor`), reads one | `admin.tenants.manage` |
-| `POST /tenants` | Creates a tenant and invites its first administrator: `slug`, `displayName`, `signUp` (`closed` or `open`), `administrator` (`email`, `firstName`, `lastName`, `language`). Answers 201. If the invitation can't be sent, the answer is a 500 with no problem code, though the tenant and its administrator were created | `admin.tenants.manage` |
-| `PATCH /tenants/{id}` | Changes `displayName`, `signUp` or `status` (`active`, `suspended`) | `admin.tenants.manage` |
+| `POST /tenants` | Creates a tenant and invites its first administrator: `slug`, `displayName`, `signUp` (`closed` or `open`), `theme` (see "Themes"), `administrator` (`email`, `firstName`, `lastName`, `language`). Answers 201. If the invitation can't be sent, the answer is a 500 with no problem code, though the tenant and its administrator were created | `admin.tenants.manage` |
+| `PATCH /tenants/{id}` | Changes `displayName`, `signUp`, `status` (`active`, `suspended`) or `theme` (`null` for none) | `admin.tenants.manage` |
 | `GET /tenant` | The caller's tenant: `languages`, `defaultLanguage`, `accentColor`, `emailSenderName`, `hasLogo`, `mfa`, `passwordMinLength` and the five lifetimes (`null` for the server's; see "How long sessions and tokens last") | `admin.tenant.manage` |
 | `PATCH /tenant` | Changes `languages` (replaced whole), `defaultLanguage`, `accentColor` (`#RRGGBB`), `emailSenderName` (at most 64 characters), `mfa` (`optional` or `required`), `passwordMinLength` (8 to 64, for new passwords), or `sessionIdleSeconds`, `sessionMaxSeconds`, `accessTokenSeconds`, `refreshTokenIdleSeconds` and `refreshTokenMaxSeconds`, as a merge patch: `null` clears the color or the sender name, and puts a lifetime back to the server's. Answers the settings | `admin.tenant.manage` |
 | `PUT /tenant/logo`, `DELETE /tenant/logo` | Sets the logo, the image as the body with its `Content-Type` (`image/png`, `image/jpeg` or `image/webp`, at most 200 KB), or removes it. Answers 204 | `admin.tenant.manage` |
@@ -980,6 +1026,7 @@ All settings live under `AuthServer` unless noted.
 | `AuditRetention` | How long audit events, with their IP addresses, are kept in every tenant; older ones are deleted each hour. Days (`365`), or days and a time (`365.00:00:00`): `24:00:00` means 24 days in .NET, not a day. Default: 365 days. From 1 to 36,500 days (100 years). |
 | `Connections:AllowPrivateNetworks` | Lets the server call tenants' sign-in providers at private or local addresses, for a provider on your own network. Default: `false`. Tenants' administrators choose the addresses it calls: never turn it on for a server whose tenants you don't trust with that network. See "Sign-in with a tenant's own provider". |
 | `Connections:Directories:0:Tenant` / `Host` / `Port` | An LDAP directory that the server may call for one tenant (its slug), wherever it is; `:1`, `:2`… for more. `Port` is 636 by default. None by default, and the console then doesn't offer LDAP. The server refuses to start when one is malformed. See "Set up Active Directory or another LDAP directory". |
+| `Themes:0:Name`, `Colors`, `DarkColors`, `Fonts`, `CornerRadius` | A look that operators can pick for tenants; `:1`, `:2`… for more. As environment variables: `AuthServer__Themes__0__Colors__Accent`, `AuthServer__Themes__0__Fonts__0`. None by default. See "Themes". |
 | `RateLimits:FailedSignInsPerIp:Permits` / `Window` | Failed sign-ins, passwords, codes, passkeys and refused answers of sign-in providers (someone who gave up there included), from one IP address in all tenants together (an IPv6 address counts by its /64 network). Default: 100 per 15 minutes. As for each limit with a window: that many at once, then refilled evenly; `Permits` is at most 1,000,000 and 0 turns the limit off; `Window` is from 1 second to 1 day. |
 | `RateLimits:ChecksAtOncePerIp` | Password and code checks, and checks of SAML answers, running at the same moment for one IP address; 100 more wait their turn. Directories' passwords have as many places of their own, all directories together, so one that doesn't answer, which holds a place for up to 10 seconds, only holds up other directories' sign-ins from that address: raise it for a large office whose directory is slow. Default: 4. At most 1,000; 0 turns it off. With 0, or a high number, more failures sent at once get past `FailedSignInsPerIp`, and their address stays refused for longer afterwards: each one is paid back first. |
 | `RateLimits:SignInsPerEmail:Permits` / `Window` | Sign-in attempts, right or wrong, for one typed email address in one tenant. Default: 30 per 5 minutes. |
@@ -1059,7 +1106,8 @@ Identity's `PasskeyHandler` with options of AuthServer's own, and kept in its ow
 OpenID Connect handler, which AuthServer makes for each request with its own options and HTTP client: it registers no scheme and no
 `OpenIdConnectOptions`, so the app's `AddOpenIdConnect` is apart. If the app has
 passkeys of its own on the same domain, a browser may offer them on AuthServer's sign-in page, which refuses them. If the app sends
-a content security policy, AuthServer's pages need `script-src 'self'` for passkeys. AuthServer's password rules
+a content security policy, AuthServer's pages need `script-src 'self'` for passkeys, and `style-src 'self' 'unsafe-inline'` for a tenant's
+theme and accent color, which are in a `<style>` element. AuthServer's password rules
 and the app's don't meet either: it neither sets nor reads `IdentityOptions.Password`. To add a check of your own for AuthServer's
 users, such as a leaked passwords service, register another `IPasswordValidator<User>` (`AuthServer.Core.Users`): it runs next to
 AuthServer's, and its refusal reads "Choose another password." The lockout and confirmed email settings in `IdentityOptions` are
@@ -1094,5 +1142,38 @@ quotes the address ([ADR-0013](docs/adr/0013-when-a-link-email-cannot-be-sent.md
 exception: AuthServer doesn't pass it on, except a cancellation when the request itself was aborted. `EmailMessage.ToString()`
 prints none of the email, since a tenant's subject may hold the recipient's name. Don't add `Include Error Detail=true` to the
 connection string: PostgreSQL's error details quote the values, email addresses included, and EF Core logs a failed save with them.
+
+### Your own layout
+
+To put AuthServer's pages in your app's own frame, add the file `Areas/Auth/Pages/Shared/_Layout.cshtml` to your app: it replaces
+AuthServer's. Three partial views bring what a layout can't do by itself, and their names stay from one release to the next
+([ADR-0037](docs/adr/0037-themes.md)):
+
+| Partial view | Gives |
+| --- | --- |
+| `_AuthServerHead` | The style sheet, with the tenant's theme and accent color |
+| `_AuthServerBrand` | The tenant's logo, or its name |
+| `_AuthServerNavigation` | The language picker, the link to the console and "Sign out", each only where it works |
+
+```cshtml
+@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
+<!DOCTYPE html>
+<html lang="@System.Globalization.CultureInfo.CurrentUICulture.Name">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"]</title>
+    <partial name="_AuthServerHead" />
+</head>
+<body>
+    <header class="topbar"><partial name="_AuthServerBrand" /><nav><partial name="_AuthServerNavigation" /></nav></header>
+    <main>@RenderBody()</main>
+</body>
+</html>
+```
+
+The layout is for every page, the console and the error page included. The error page may show an error of the database, so read
+nothing stored in the layout. Replacing a whole page works the same way, by its path under `Areas/Auth/Pages`, but pages' models and the
+style sheet's classes may change in any release: check such a page at each upgrade.
 
 Issues and pull requests are welcome.

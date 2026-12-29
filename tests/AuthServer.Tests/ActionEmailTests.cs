@@ -2,6 +2,7 @@ using AuthServer.AspNetCore.Identity;
 using AuthServer.Core.ActionTokens;
 using AuthServer.Core.Email;
 using AuthServer.Core.Tenancy;
+using AuthServer.Core.Theming;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Http;
 
@@ -37,7 +38,7 @@ public sealed class ActionEmailTests
         var context = new TenantContext();
         context.Use(tenant);
         return new EmailComposer(context, new EmailTemplateTests.FakeTemplateStore(), new EmailTemplateTests.FakeLogoStore(),
-            new EmailTemplateTests.FakePublicUrls());
+            new EmailTemplateTests.FakePublicUrls(), new ThemeCatalog([]));
     }
 
     private sealed class Sender : IEmailSender

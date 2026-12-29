@@ -17,5 +17,6 @@
     <Project Path="tests/AuthServer.Tests/AuthServer.Tests.csproj" />
     <Project Path="tests/AuthServer.IntegrationTests/AuthServer.IntegrationTests.csproj" />
     <Project Path="tests/AuthServer.ContractTests/AuthServer.ContractTests.csproj" />
+    <Project Path="tests/AuthServer.EmbeddedLayout/AuthServer.EmbeddedLayout.csproj" />
   </Folder>
 </Solution>

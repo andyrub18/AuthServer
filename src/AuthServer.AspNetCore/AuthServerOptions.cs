@@ -2,6 +2,7 @@ using AuthServer.Core.Audit;
 using AuthServer.Core.Connections;
 using AuthServer.Core.Email;
 using AuthServer.Core.Tenancy;
+using AuthServer.Core.Theming;
 
 namespace AuthServer.AspNetCore;
 
@@ -71,6 +72,12 @@ public sealed class AuthServerOptions
     /// <summary>Tenants' connections to their own identity providers (ADR-0030).</summary>
     public ConnectionOptions Connections { get; set; } = new();
 
+    /// <summary>
+    /// The looks that operators pick for tenants (ADR-0037). None at first: every tenant then has AuthServer's own look, with its accent
+    /// color and logo. The one named <c>default</c> is for the tenants without a theme.
+    /// </summary>
+    public List<ThemeOptions> Themes { get; set; } = [];
+
     public CredentialsOptions Credentials { get; set; } = new();
 
     public BootstrapAdminOptions Bootstrap { get; set; } = new();
@@ -131,6 +138,81 @@ public sealed class DirectoryOptions
     public string Host { get; set; } = string.Empty;
 
     public int Port { get; set; } = LdapSettings.DefaultPort;
+}
+
+/// <summary>A theme (ADR-0037). Startup checks its values, and that its text can be read.</summary>
+public sealed class ThemeOptions
+{
+    /// <summary>What tenants name it by: lowercase letters, digits, and hyphens inside.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>The colors, on pages and in emails. Those left out are AuthServer's own.</summary>
+    public ThemeColorOptions Colors { get; set; } = new();
+
+    /// <summary>
+    /// The colors of pages for people whose system asks for dark: all of them, but <see cref="ThemeColorOptions.Accent"/>, which is
+    /// <see cref="Colors"/>' when it's left out. Unset: no dark variant.
+    /// </summary>
+    public ThemeColorOptions? DarkColors { get; set; }
+
+    /// <summary>
+    /// Up to 5 fonts of the person's device, in order, or <c>serif</c>, <c>sans-serif</c>, <c>monospace</c>, <c>system-ui</c>. Empty:
+    /// AuthServer's own.
+    /// </summary>
+    public List<string> Fonts { get; set; } = [];
+
+    /// <summary>The corners of cards, in pixels, from 0 to 16. Fields and buttons have two less. Unset: 8.</summary>
+    public int? CornerRadius { get; set; }
+
+    /// <summary>The names of the dark colors that are missing.</summary>
+    internal IReadOnlyList<string> MissingDarkColors()
+    {
+        if (DarkColors is not { } dark)
+            return [];
+
+        (string Name, string? Value)[] needed =
+        [
+            (nameof(dark.Background), dark.Background), (nameof(dark.Surface), dark.Surface), (nameof(dark.Text), dark.Text),
+            (nameof(dark.Muted), dark.Muted), (nameof(dark.Border), dark.Border),
+        ];
+        return [.. needed.Where(color => string.IsNullOrEmpty(color.Value)).Select(color => color.Name)];
+    }
+
+    internal Theme ToTheme()
+    {
+        var colors = Colors.Over(new ThemeColors());
+        return new Theme(Name, colors, DarkColors?.Over(colors), [.. Fonts], CornerRadius ?? Theme.DefaultCornerRadius);
+    }
+}
+
+/// <summary>A theme's colors, each written <c>#RRGGBB</c>.</summary>
+public sealed class ThemeColorOptions
+{
+    /// <summary>Buttons, and links in a shade of it that reads. A tenant's own accent color replaces it.</summary>
+    public string? Accent { get; set; }
+
+    /// <summary>The page behind everything.</summary>
+    public string? Background { get; set; }
+
+    /// <summary>Cards, fields and the top bar.</summary>
+    public string? Surface { get; set; }
+
+    public string? Text { get; set; }
+
+    /// <summary>Hints.</summary>
+    public string? Muted { get; set; }
+
+    public string? Border { get; set; }
+
+    internal ThemeColors Over(ThemeColors others) => new()
+    {
+        Accent = Accent ?? others.Accent,
+        Background = Background ?? others.Background,
+        Surface = Surface ?? others.Surface,
+        Text = Text ?? others.Text,
+        Muted = Muted ?? others.Muted,
+        Border = Border ?? others.Border,
+    };
 }
 
 /// <summary>

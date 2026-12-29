@@ -1,6 +1,7 @@
 using AuthServer.Core.ApiScopes;
 using AuthServer.Core.Clients;
 using AuthServer.Core.Tenancy;
+using AuthServer.Core.Theming;
 using AuthServer.Core.Users;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -67,7 +68,7 @@ public sealed class StartupSeeder(IServiceScopeFactory scopes, ILogger<StartupSe
     }
 
     // What only the database or the server's settings can tell, for the whole file, before anything is written: the scopes clients
-    // name, an API client's API, Identity's rules for user names, and the password rules (ADR-0024) for the users still to be created.
+    // name, an API client's API, a new tenant's theme, Identity's rules for user names, and the password rules (ADR-0024) for the users still to be created.
     private async Task<Dictionary<string, Tenant?>> CheckAsync(SeedFile file, Tenant system, CancellationToken cancellationToken)
     {
         var problems = new List<string>();
@@ -80,6 +81,11 @@ public sealed class StartupSeeder(IServiceScopeFactory scopes, ILogger<StartupSe
                 ? system
                 : await InScopeAsync(null, services => services.GetRequiredService<ITenantStore>().FindBySlugAsync(tenant.Slug, cancellationToken));
             stored[tenant.Slug] = found;
+
+            // Only for a tenant still to be created: what an existing one's theme has become doesn't stop the server (ADR-0037).
+            if (found is null && tenant.Theme is { } theme
+                && !await InScopeAsync(null, services => Task.FromResult(services.GetRequiredService<ThemeCatalog>().Has(theme))))
+                problems.Add($"{where}: the server has no theme named '{theme}' (AuthServer:Themes).");
 
             // The scopes its clients may name and the APIs they're for: the file's, and those of the tenant when it exists.
             var existing = found is null
@@ -133,7 +139,7 @@ public sealed class StartupSeeder(IServiceScopeFactory scopes, ILogger<StartupSe
 
     private async Task<Tenant> CreateTenantAsync(SeedTenant tenant, Tenant system, Counts counts, CancellationToken cancellationToken)
     {
-        var input = new TenantInput(tenant.Slug, tenant.DisplayName ?? string.Empty, tenant.SignUp ?? SignUpMode.Closed);
+        var input = new TenantInput(tenant.Slug, tenant.DisplayName ?? string.Empty, tenant.SignUp ?? SignUpMode.Closed, tenant.Theme);
         var result = await InScopeAsync(system, services => services.GetRequiredService<TenantService>().CreateAsync(input, cancellationToken));
         if (result.Succeeded)
         {

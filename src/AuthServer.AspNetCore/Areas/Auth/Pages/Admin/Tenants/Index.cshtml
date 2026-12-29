@@ -11,7 +11,7 @@
 
 <table>
     <thead>
-    <tr><th>Slug</th><th>Name</th><th>Status</th><th>Sign-up</th><th>Issuer</th></tr>
+    <tr><th>Slug</th><th>Name</th><th>Status</th><th>Sign-up</th><th>Theme</th><th>Issuer</th></tr>
     </thead>
     <tbody>
     @foreach (var tenant in Model.Tenants)
@@ -21,6 +21,7 @@
             <td>@tenant.DisplayName</td>
             <td>@tenant.Status</td>
             <td>@tenant.SignUp</td>
+            <td>@tenant.Theme</td>
             <td><code>@TenantPaths.Issuer(Request, tenant.Slug)</code></td>
         </tr>
     }

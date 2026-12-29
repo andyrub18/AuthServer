@@ -1,5 +1,6 @@
 @page
 @model CreateModel
+@using Microsoft.AspNetCore.Mvc.Rendering
 @{
     ViewData["Title"] = "New tenant";
 }
@@ -19,6 +20,16 @@
         <label asp-for="Input.SignUp">Sign-up</label>
         <select asp-for="Input.SignUp" asp-items="Html.GetEnumSelectList<SignUpMode>()"></select>
         <span class="hint">Closed: accounts come from administrators. Open: anyone can create an account after confirming their email.</span>
+
+        @if (Model.Themes.Count > 0)
+        {
+            <label asp-for="Input.Theme">Theme</label>
+            <select asp-for="Input.Theme" asp-items="@(new SelectList(Model.Themes))">
+                <option value="">None</option>
+            </select>
+            <span class="hint">Its pages' and emails' colors, fonts and corners, under its own logo and accent color. The server's configuration
+                defines them (AuthServer:Themes). None: the theme named default, if there is one, else AuthServer's own look.</span>
+        }
 
         <h2>First administrator</h2>
         <p class="hint">They get an email to set up their account, and manage the tenant's users and clients.</p>

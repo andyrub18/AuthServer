@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using AuthServer.AspNetCore.Tenancy;
 using AuthServer.Core.Tenancy;
+using AuthServer.Core.Theming;
 using AuthServer.Core.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -12,8 +13,11 @@ namespace AuthServer.AspNetCore.Areas.Auth.Pages.Admin.Tenants;
 /// Creates a tenant with its first administrator, invited by email: without one, nobody could manage the new tenant's users or clients.
 /// The admin API's <c>POST /tenants</c> does the same, through the same service (ADR-0007).
 /// </summary>
-public sealed class CreateModel : PageModel
+public sealed class CreateModel(ThemeCatalog themes) : PageModel
 {
+    /// <summary>The server's themes, by name (ADR-0037).</summary>
+    public IReadOnlyList<string> Themes => themes.Names;
+
     [BindProperty]
     public InputModel Input { get; set; } = new();
 
@@ -29,7 +33,7 @@ public sealed class CreateModel : PageModel
         // Resolved here: the service is internal, and a page model's constructor is public.
         var provisioning = HttpContext.RequestServices.GetRequiredService<TenantProvisioning>();
         var result = await provisioning.CreateAsync(
-            new TenantInput(Input.Slug, Input.DisplayName, Input.SignUp),
+            new TenantInput(Input.Slug, Input.DisplayName, Input.SignUp, Input.Theme),
             new TenantAdministrator(Input.AdministratorEmail, Input.AdministratorFirstName, Input.AdministratorLastName),
             Request,
             cancellationToken);
@@ -49,6 +53,8 @@ public sealed class CreateModel : PageModel
         public string DisplayName { get; set; } = string.Empty;
 
         public SignUpMode SignUp { get; set; } = SignUpMode.Closed;
+
+        public string? Theme { get; set; }
 
         [Required]
         [EmailAddress]

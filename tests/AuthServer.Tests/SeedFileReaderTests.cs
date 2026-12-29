@@ -183,8 +183,8 @@ public sealed class SeedFileReaderTests
             """);
         Assert.Equal("system", Assert.Single(file.Tenants).Slug);
 
-        var problem = Assert.Single(Problems("""{ "tenants": [{ "slug": "system", "displayName": "Operators", "signUp": "open" }] }"""));
-        Assert.Equal("tenant 'system': the operators' tenant's settings aren't seeded. Remove its displayName and signUp.", problem);
+        var problem = Assert.Single(Problems("""{ "tenants": [{ "slug": "system", "displayName": "Operators", "signUp": "open", "theme": "harbor" }] }"""));
+        Assert.Equal("tenant 'system': the operators' tenant's settings aren't seeded. Remove its displayName, signUp and theme.", problem);
     }
 
     [Theory]

@@ -27,7 +27,8 @@ email domain (ADR-0030, amended by ADR-0031); its exit test, by hand with a real
 Step 7 is built for users: a tenant's directory creates, changes and disables them with SCIM 2.0 (ADR-0032, amended by ADR-0033); its exit test, by hand with a
 real Entra directory, is left. Step 8 is built: sign-in through a tenant's own SAML 2.0 provider (ADR-0034), tried by hand with a real Keycloak; a real Entra
 directory is left. Step 9 is built: sign-in with an account of a tenant's LDAP directory or Active Directory (ADR-0035, amended by ADR-0036), tested with a real
-OpenLDAP; its exit test, by hand with a real Active Directory, is left. See `docs/vision.md`, section 8.
+OpenLDAP; its exit test, by hand with a real Active Directory, is left. Step 10 is built: themes, looks that operators define in the configuration
+and pick for each tenant, on its pages and in its emails (ADR-0037). See `docs/vision.md`, section 8.
 
 ## Read before working
 
@@ -42,7 +43,7 @@ OpenLDAP; its exit test, by hand with a real Active Directory, is left. See `doc
 AuthServer.slnx                    the solution. Directory.Build.props (net10.0, nullable, warnings as errors), Directory.Packages.props (versions)
 src/AuthServer.Core                tenants, users, sessions, action tokens, clients, API scopes, signing keys, connections to identity providers
                                    (Connections/), users that a directory provisions (Directories/), email (templates, renderer, texts in
-                                   Resources/), languages, branding. No ASP.NET Core, no EF Core
+                                   Resources/), languages, branding, themes (Theming/). No ASP.NET Core, no EF Core
 src/AuthServer.EntityFrameworkCore AuthServerDbContext (schema `auth`, tenant filters, row-level security), Migrations/
 src/AuthServer.AspNetCore          OpenIddict server, tenant resolution (/t/{slug}) and per-tenant keys, session cookie, endpoints (/connect),
                                    sign-in through tenants' own providers (Upstream/),
@@ -53,6 +54,7 @@ src/AuthServer.Host                the standalone server: Program.cs and configu
 tests/AuthServer.Tests             unit tests
 tests/AuthServer.IntegrationTests  the real Host on a PostgreSQL container (Testcontainers)
 tests/AuthServer.ContractTests     the contract suite (ADR-0008): HTTP only, against the Host in-process or a server given by environment variables
+tests/AuthServer.EmbeddedLayout    an embedding app's own layout, compiled for the integration tests (ADR-0037). No tests in it
 docs/                              vision.md, adr/
 tools/                             scripts run by hand: build-common-passwords.cs builds Core's list of common passwords (ADR-0024, ADR-0025)
 compose.yaml                       PostgreSQL for local runs; deploy/postgres/init creates the server's role (not a superuser)

@@ -81,7 +81,7 @@ public sealed class AuditRetentionTests(AuthServerFactory factory)
             await AddEventAsync(tenant, "within", days: 399);
         }
         var update = await factory.UseAsync<TenantService, AdminResult>(factory.System, tenants =>
-            tenants.UpdateAsync(suspended.Id, new TenantUpdate("Suspended", SignUpMode.Closed, TenantStatus.Suspended), Cancellation));
+            tenants.UpdateAsync(suspended.Id, new TenantUpdate("Suspended", SignUpMode.Closed, TenantStatus.Suspended, Theme: null), Cancellation));
         Assert.True(update.Succeeded, string.Join(" ", update.Errors));
 
         await using var server = factory.WithWebHostBuilder(builder =>
