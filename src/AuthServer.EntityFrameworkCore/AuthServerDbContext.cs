@@ -42,6 +42,9 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
     // WebAuthn's longest credential id.
     private const int MaxCredentialIdLength = 1023;
 
+    /// <summary>AuthServer makes these ids itself, much shorter (ADR-0034).</summary>
+    private const int MaxRequestIdLength = 100;
+
     private static readonly PropertyInfo CurrentTenantIdProperty =
         typeof(AuthServerDbContext).GetProperty(nameof(CurrentTenantId), BindingFlags.Instance | BindingFlags.NonPublic)!;
 
@@ -69,6 +72,8 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
     public DbSet<ConnectionDomain> ConnectionDomains => Set<ConnectionDomain>();
 
     public DbSet<ExternalLogin> ExternalLogins => Set<ExternalLogin>();
+
+    public DbSet<AnsweredRequest> AnsweredRequests => Set<AnsweredRequest>();
 
     public DbSet<DirectoryLink> DirectoryLinks => Set<DirectoryLink>();
 
@@ -167,11 +172,22 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
 
         builder.Entity<Connection>(connection =>
         {
-            connection.ToTable("connections");
+            // ADR-0034: each kind has its own settings, whole, and none of the other's. "IS NOT NULL" is said: a check that comes out null passes.
+            connection.ToTable("connections", table => table.HasCheckConstraint("ck_connections_kind_settings", """
+                CASE WHEN kind = 'Saml'
+                    THEN client_id IS NULL AND protected_secret IS NULL
+                        AND sign_in_url IS NOT NULL AND certificates IS NOT NULL AND cardinality(certificates) > 0
+                    ELSE client_id IS NOT NULL AND protected_secret IS NOT NULL
+                        AND sign_in_url IS NULL AND certificates IS NULL AND subject_attribute IS NULL
+                END
+                """));
             connection.Property(c => c.Kind).HasConversion<string>().HasMaxLength(20);
             connection.Property(c => c.Name).HasMaxLength(ConnectionService.MaxNameLength);
             connection.Property(c => c.Issuer).HasMaxLength(ConnectionService.MaxIssuerLength);
             connection.Property(c => c.ClientId).HasMaxLength(ConnectionService.MaxClientIdLength);
+            connection.Property(c => c.SignInUrl).HasMaxLength(ConnectionService.MaxSignInUrlLength);
+            connection.Property(c => c.Certificates).HasColumnType("text[]");
+            connection.Property(c => c.SubjectAttribute).HasMaxLength(ConnectionService.MaxSubjectAttributeLength);
             connection.HasMany(c => c.Domains).WithOne().HasForeignKey(d => d.ConnectionId).OnDelete(DeleteBehavior.Cascade);
         });
         builder.Entity<ConnectionDomain>(domain =>
@@ -192,6 +208,15 @@ public sealed class AuthServerDbContext(DbContextOptions<AuthServerDbContext> op
             login.Property(l => l.Subject).HasMaxLength(ExternalLoginService.MaxSubjectLength);
             login.HasIndex(l => new { l.TenantId, l.ConnectionId, l.Subject }).IsUnique();
             login.HasIndex(l => new { l.TenantId, l.ConnectionId, l.UserId }).IsUnique();
+        });
+
+        // ADR-0034: one row for each SAML request that was answered. The key is what refuses a second answer.
+        builder.Entity<AnsweredRequest>(request =>
+        {
+            request.ToTable("answered_requests");
+            request.HasKey(r => new { r.TenantId, r.RequestId });
+            request.Property(r => r.RequestId).HasMaxLength(MaxRequestIdLength);
+            request.HasIndex(r => new { r.TenantId, r.ForgetAt });
         });
 
         // ADR-0032: one row a user at most. Deleting the client leaves its users, for the next directory to take over.

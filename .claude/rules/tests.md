@@ -98,6 +98,13 @@ xUnit v3 on Microsoft Testing Platform (`global.json`), with xUnit's own `Assert
   provider. `AssertNotSignedInAsync(connection, response, problem)` checks a refusal: the page's fixed code, and no session. A change
   that lands while an answer waits: `ProviderAnswersMeetingChangesTests`. Make connections in a tenant of the test's own: in `factory.Tenant`, every other test's sign-in page would change. The contract suite makes them turned
   off, for the same reason.
+- SAML providers (ADR-0034): `tests/Shared/FakeSamlProvider.cs` (linked as `Totp.cs` is) signs what a `SamlAnswer` says, right by default: spoil one
+  member to check its refusal. The document's own checks are unit tests (`SamlProtocolTests`); the journey, its cookies and who gets
+  in are integration tests. `factory.ConnectSamlAsync(tenant, change, provider)` makes a connection, `browser.GoToSamlAsync` gives what the
+  provider reads, `AnswerAsync(server, …)` posts as a browser does from another site, with the `SameSite=None` cookies alone, and
+  `FinishAsync` follows our own redirect. `UseSamlAsync` goes the whole way, and `SignInWithSamlAsync` expects a session. .NET's cookies don't know
+  `SameSite`: post through `PostFromAnotherSiteAsync`, never with the browser's own client. An RSA key is slow to make: share one,
+  unless the test is about keys.
 - SCIM (ADR-0032): `factory.CreateDirectoryAsync(tenant)` gives a directory, a service client with its token, in a new tenant unless given
   one. `directory.CreateUserAsync`, `PatchAsync`, `SetActiveAsync` and `SendAsync` call as a directory does; `Scim.ReadAsync` and
   `Scim.RefusedAsync` check SCIM's content type and errors, and `factory.LinkOfAsync` reads the stored link. Entra's and Okta's requests are

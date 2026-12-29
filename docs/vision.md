@@ -61,7 +61,7 @@ What it needs from an identity provider, and the generic feature that meets each
 | The invitation and the pages in French, Haitian Creole and English, in the user's language | Localization of pages and emails, with those three shipped | 4 |
 | **SaaS:** each tenant's invitation and sign-in pages in its own branding (Keycloak's shared realm can't do this) | Per-tenant branding | 4 |
 | MFA, brute-force protection, password policy | MFA step (authenticator apps and a tenant's requirement done, [ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md); passkeys done, [ADR-0026](adr/0026-passkeys.md); a requirement for one user done, [ADR-0028](adr/0028-requiring-a-second-factor-for-one-user.md)), lockout and rate limits (done, [ADR-0023](adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)), password policy with a length per tenant (done, [ADR-0024](adr/0024-password-policy.md)) | 5 |
-| Per-customer SSO (Entra ID, Google Workspace), then SAML and LDAP/AD | Upstream identity providers per tenant (OpenID Connect built, [ADR-0030](adr/0030-upstream-openid-connect-per-tenant.md)) | 6–9 |
+| Per-customer SSO (Entra ID, Google Workspace), then SAML and LDAP/AD | Upstream identity providers per tenant (OpenID Connect built, [ADR-0030](adr/0030-upstream-openid-connect-per-tenant.md); SAML built, [ADR-0034](adr/0034-sign-in-through-a-saml-identity-provider.md)) | 6–9 |
 | SCIM provisioning, and directory groups the app maps to its own roles | SCIM: users built ([ADR-0032](adr/0032-provisioning-users-with-scim.md)); groups, as identity data, are a follow-up (M7) | 7 |
 | Machine access for its public API | Client credentials, per tenant | 3 |
 
@@ -179,7 +179,7 @@ Status: **Done** (in the code now), **Step N** (the roadmap below), **Later** (n
 | Admin | Admin API v1 (section 7) | Done ([ADR-0004](adr/0004-admin-api-and-service-clients.md), [ADR-0007](adr/0007-admin-api-users-clients-scopes-tenants.md), [ADR-0016](adr/0016-localization-branding-and-email-templates.md)) |
 | Admin | Admin console: operators manage tenants, each created with its first administrator; tenant administrators manage their own tenant's clients (service clients too, secrets replaced and clients deleted), scopes and users (search, changes, links, disabling, erasure), invite users, end a user's sessions, read the tenant's audit events, and set its languages, look, email templates and sign-in providers | Done (basic), grows with each step |
 | Federation | Upstream OpenID Connect per tenant (Entra ID, Google, any OIDC), chosen by email domain. Users linked by their address within those domains, administrators only by themselves; creating users, making it the only way in, and trusting its second factor are off by default | Built ([ADR-0030](adr/0030-upstream-openid-connect-per-tenant.md)); to be tried with a real Entra directory and a real Google Workspace |
-| Federation | SAML 2.0 to customers' identity providers | Step 8 |
+| Federation | SAML 2.0 to customers' identity providers, by the same rules: set up from the provider's metadata document, answers taken once and only when asked for. No encrypted assertions, signed requests or sign-in from the provider's portal | Built ([ADR-0034](adr/0034-sign-in-through-a-saml-identity-provider.md)), tried with a real Keycloak; to be tried with a real Entra directory |
 | Federation | LDAP and Active Directory | Step 9 |
 | Provisioning | SCIM 2.0 server for users, per tenant: a directory creates, changes, disables and erases them, administrators apart. It enables only those it disabled. An address it gives gets no link that its user asks for, until it's proven | Built ([ADR-0032](adr/0032-provisioning-users-with-scim.md), amended by [ADR-0033](adr/0033-links-to-an-address-that-a-directory-set.md)); to be tried with a real Entra directory |
 | Provisioning | Groups from a directory, as identity data (M7) | Later, with an ADR first |
@@ -246,7 +246,7 @@ Themes were added at the end on 2026-12-27.
 | 5 | **MFA and hardening:** TOTP, recovery codes, passkeys, MFA policy, password policy, rate limiting. Built: authenticator apps (TOTP), recovery codes and a tenant's requirement are built ([ADR-0021](adr/0021-authenticator-apps-recovery-codes-and-a-tenant-requirement.md)); rate limits and one answer for every refused sign-in are built ([ADR-0023](adr/0023-rate-limits-and-one-answer-for-refused-sign-ins.md)); the password policy is built ([ADR-0024](adr/0024-password-policy.md), amended by [ADR-0025](adr/0025-short-common-words-and-the-password-check.md)); passkeys are built ([ADR-0026](adr/0026-passkeys.md), amended by [ADR-0027](adr/0027-keeping-a-required-second-factor.md)); the retention of audit events is built ([ADR-0006](adr/0006-audit-events.md)); a requirement for one user is built ([ADR-0028](adr/0028-requiring-a-second-factor-for-one-user.md)); each tenant's session and token lifetimes are built ([ADR-0029](adr/0029-session-and-token-lifetimes-per-tenant.md)) | A tenant that requires MFA can't be entered without it. Passes for authenticator apps (`MfaRequirementTests`) and passkeys (`PasskeySecondStepTests`) |
 | 6 | **Upstream OpenID Connect** per tenant: Entra ID, Google, generic; routing by email domain; linking rules. Built ([ADR-0030](adr/0030-upstream-openid-connect-per-tenant.md), amended by [ADR-0031](adr/0031-an-address-whose-provider-is-required.md)), with its console pages, its admin API and the account page | A tenant's users sign in with their Entra ID accounts. Passes with a provider made for the tests (`ProviderSignInTests`); left: by hand, with a real Entra directory and a real Google Workspace |
 | 7 | **SCIM 2.0** (before SAML: enterprise buyers ask for SSO with SCIM). Built for users ([ADR-0032](adr/0032-provisioning-users-with-scim.md), amended by [ADR-0033](adr/0033-links-to-an-address-that-a-directory-set.md)): `/t/<tenant>/scim/v2`, called by a service client with a scope of its own, and its console pages. Groups and Okta's long-lived token are follow-ups | Entra ID provisions and deprovisions users. Passes with Entra's documented requests (`ScimUsersTests`, `ScimContractTests`); left: by hand, with a real Entra directory |
-| 8 | **SAML 2.0** to customers' identity providers | Sign-in through a SAML identity provider |
+| 8 | **SAML 2.0** to customers' identity providers. Built ([ADR-0034](adr/0034-sign-in-through-a-saml-identity-provider.md)): a fourth kind of connection, by step 6's rules, pages and admin API, with ITfoxtec.Identity.Saml2 for the documents and signatures | Sign-in through a SAML identity provider. Passes with a provider made for the tests (`SamlSignInTests`, `SamlFlowTests`), and by hand on 2026-12-28 with a real Keycloak 26.8.2 in Firefox 162; left: by hand, with a real Entra directory |
 | 9 | **LDAP / Active Directory** | Sign-in with a directory account |
 | 10 | **Themes** (an ADR first). *Proposed:* named looks that operators define (colors, font, corners, background, light and dark), one picked for each tenant, whose own logo and accent color still apply. Tenants write no CSS or HTML: on a sign-in page it could hide a warning or imitate other content | Two tenants of one server show two products' looks, on their pages and in their emails |
 
@@ -319,6 +319,22 @@ Still open:
 - Found while building ADR-0030 (2026-12-27) and fixed, with a test: a lockout refused users at the authorization and token endpoints
   whatever had opened their session, so wrong passwords typed by anyone kept a user with a passkey out of their apps. A lockout now stops
   only what a password opened, as ADR-0026 says.
+- ADR-0034's exit test, the part left: a real Entra directory, by hand. To check there: the default claims and `objectidentifier` as the
+  subject attribute, `authnmethodsreferences` after a second factor, `ForceAuthn`, and replacing the certificate.
+- ADR-0034's follow-ups: reading the certificates from the provider's metadata address, kept up to date; signed requests and encrypted
+  assertions, with a key for each tenant; an answer that the provider started, turned into a normal request; signing out at the
+  provider too.
+- Found in ADR-0034's exit test with Keycloak (2026-12-28): importing AuthServer's metadata document turns on **Client signature
+  required** there, though the document says that requests aren't signed. The README says to turn it off. And an answer that the
+  provider started came without a `RelayState`, so the log called it no answer at all: fixed, with a test.
+- Found in ADR-0034's security review (2026-12-28) and fixed, each with a test. A document of 190 KB that declares thousands of names took
+  about three seconds to refuse, and nothing limited how many an address sent at once: an element now has 64 attributes at most, those of
+  the elements around it included, and a check takes one of the address's places (ADR-0023). The slowest document found since takes less
+  than half a second. An answer that says the person gave up wasn't counted for its address, though anyone can write one and each leaves an
+  audit event, OpenID Connect's too. An answer that reports a failure around a signed assertion was refused only because the library failed
+  on it. Left as they were: the response's `Destination` isn't compared, since the signed `Recipient` says the same; an assertion
+  without an `AuthnStatement` is accepted; and nothing checks that a provider asked again when told to (`AuthnInstant`), as for OpenID
+  Connect.
 - ADR-0029's follow-ups: lifetimes per client (the client's "lifetime overrides"); longer session limits with "Keep me signed in"; a
   ceiling set by the operators for every tenant, if one must be lower than the fixed bounds; lifetimes in the seed file, with the
   tenant's `mfa`. The lifetimes of emailed links stay the server's.

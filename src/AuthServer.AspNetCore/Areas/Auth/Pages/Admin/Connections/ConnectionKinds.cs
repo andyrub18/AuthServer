@@ -10,6 +10,7 @@ internal static class ConnectionKinds
         ConnectionKind.Entra => "Microsoft Entra ID",
         ConnectionKind.Google => "Google Workspace",
         ConnectionKind.Oidc => "OpenID Connect (other)",
+        ConnectionKind.Saml => "SAML 2.0",
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 }

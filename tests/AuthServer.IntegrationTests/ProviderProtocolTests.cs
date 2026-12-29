@@ -283,8 +283,10 @@ public sealed class ProviderProtocolTests(AuthServerFactory factory)
             Assert.True(factory.Logs.Contains("PrivateAddressException"));
     }
 
-    [Fact]
-    public async Task Refused_answers_count_for_their_ip_address()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Refused_answers_count_for_their_ip_address(bool gaveUp)
     {
         var connection = await factory.ConnectAsync(await factory.CreateTenantAsync());
         var user = await factory.CreateUserAsync(connection.Tenant, email: connection.NewEmail());
@@ -292,9 +294,11 @@ public sealed class ProviderProtocolTests(AuthServerFactory factory)
         using var elsewhere = AuthServerFactory.CreateBrowser(factory.OneFailure, AuthServerFactory.NewAddress());
         var right = connection.Provider.SignIn(await browser.GoToProviderAsync(connection), connection.Person(user.Email!, null));
 
-        // Giving up at the provider is no guess.
-        await browser.GetAsync(FakeProvider.Refuse(await browser.GoToProviderAsync(connection), "access_denied", ""));
-        await browser.UseProviderAsync(connection, connection.Person("someone@elsewhere.example.test", null));
+        // Giving up at the provider counts too: anyone can write that address, and each one leaves an event.
+        if (gaveUp)
+            await browser.GetAsync(FakeProvider.Refuse(await browser.GoToProviderAsync(connection), "access_denied", ""));
+        else
+            await browser.UseProviderAsync(connection, connection.Person("someone@elsewhere.example.test", null));
         var limited = await browser.GetAsync(right);
 
         await browser.AssertNotSignedInAsync(connection, limited, "too_many_attempts");

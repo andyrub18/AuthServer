@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AuthServer.AspNetCore.Tenancy;
+using AuthServer.AspNetCore.Upstream;
 using AuthServer.Core.ApiScopes;
 using AuthServer.Core.Audit;
 using AuthServer.Core.Clients;
@@ -182,19 +183,26 @@ internal sealed record ScopeResponse(string Id, string Name, string? DisplayName
     public static ScopeResponse From(ScopeDetails scope) => new(scope.Id, scope.Name, scope.DisplayName, scope.Description, scope.Resources);
 }
 
-/// <param name="Kind"><c>entra</c>, <c>google</c> or <c>oidc</c> (ADR-0030).</param>
-/// <param name="ClientSecret">The provider's. No answer ever holds it.</param>
+/// <param name="Kind"><c>entra</c>, <c>google</c>, <c>oidc</c> (ADR-0030) or <c>saml</c> (ADR-0034).</param>
 /// <param name="Domains">The email domains the provider answers for.</param>
+/// <param name="ClientId">For every kind but <c>saml</c>, as the secret.</param>
+/// <param name="ClientSecret">The provider's. No answer ever holds it.</param>
 /// <param name="DirectoryId">Entra ID's directory (tenant) id, for that kind alone.</param>
-/// <param name="Issuer">The provider's address, for <c>oidc</c> alone.</param>
+/// <param name="Issuer">The provider's address for <c>oidc</c>, its entity id for <c>saml</c>.</param>
+/// <param name="Metadata">For <c>saml</c> alone, as those after it: the provider's document, instead of the issuer and the next two.</param>
+/// <param name="Certificates">Each as PEM or base64.</param>
 internal sealed record CreateConnectionRequest(
     ConnectionKind Kind,
     string Name,
-    string ClientId,
-    string ClientSecret,
     IReadOnlyList<string> Domains,
+    string? ClientId = null,
+    string? ClientSecret = null,
     string? DirectoryId = null,
     string? Issuer = null,
+    string? Metadata = null,
+    string? SignInUrl = null,
+    IReadOnlyList<string>? Certificates = null,
+    string? SubjectAttribute = null,
     bool CreateUsers = false,
     bool Required = false,
     bool TrustsSecondFactor = false,
@@ -204,7 +212,10 @@ internal sealed record CreateConnectionRequest(
     public override string ToString() => nameof(CreateConnectionRequest);
 }
 
-/// <summary>A connection's changes. The kind and the issuer are fixed; the domains are replaced whole; nothing can be cleared.</summary>
+/// <summary>
+/// A connection's changes. The kind, the issuer and the subject attribute are fixed; the domains and the certificates are replaced whole;
+/// nothing can be cleared.
+/// </summary>
 internal sealed class ConnectionPatchRequest : MergePatch
 {
     public string? Name { get; set => field = Present(value); }
@@ -212,6 +223,13 @@ internal sealed class ConnectionPatchRequest : MergePatch
     public string? ClientId { get; set => field = Present(value); }
 
     public string? ClientSecret { get; set => field = Present(value); }
+
+    /// <summary>The provider's metadata document, instead of the next two: from the same provider.</summary>
+    public string? Metadata { get; set => field = Present(value); }
+
+    public string? SignInUrl { get; set => field = Present(value); }
+
+    public IReadOnlyList<string>? Certificates { get; set => field = Present(value); }
 
     public IReadOnlyList<string>? Domains { get; set => field = Present(value); }
 
@@ -229,6 +247,7 @@ internal sealed class ConnectionPatchRequest : MergePatch
         .. new (string Property, object? Value)[]
         {
             (nameof(Name), Name), (nameof(ClientId), ClientId), (nameof(ClientSecret), ClientSecret), (nameof(Domains), Domains),
+            (nameof(Metadata), Metadata), (nameof(SignInUrl), SignInUrl), (nameof(Certificates), Certificates),
             (nameof(CreateUsers), CreateUsers), (nameof(Required), Required), (nameof(TrustsSecondFactor), TrustsSecondFactor),
             (nameof(Enabled), Enabled),
         }
@@ -238,23 +257,31 @@ internal sealed class ConnectionPatchRequest : MergePatch
 }
 
 /// <summary>A connection as the admin API shows it, without its secret.</summary>
-/// <param name="RedirectUri">What to register at the provider, as this request reaches the server.</param>
+/// <param name="ClientId">Null for <c>saml</c>.</param>
+/// <param name="RedirectUri">What to register at the provider, as this request reaches the server; null for <c>saml</c>.</param>
+/// <param name="SignInUrl">For <c>saml</c> alone, as those after it.</param>
+/// <param name="EntityId">With <paramref name="AcsUrl"/>, what to register at the provider. AuthServer's metadata document is at this address.</param>
 internal sealed record ConnectionResponse(
     Guid Id,
     ConnectionKind Kind,
     string Name,
     string Issuer,
-    string ClientId,
+    string? ClientId,
     IReadOnlyList<string> Domains,
     bool CreateUsers,
     bool Required,
     bool TrustsSecondFactor,
     bool Enabled,
-    string RedirectUri,
+    string? RedirectUri,
+    string? SignInUrl,
+    IReadOnlyList<CertificateResponse>? Certificates,
+    string? SubjectAttribute,
+    string? EntityId,
+    string? AcsUrl,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
 {
-    public static ConnectionResponse From(ConnectionDetails connection, string redirectUri) => new(
+    public static ConnectionResponse From(ConnectionDetails connection, string? redirectUri, SamlAddresses? saml) => new(
         connection.Id,
         connection.Kind,
         connection.Name,
@@ -266,9 +293,19 @@ internal sealed record ConnectionResponse(
         connection.TrustsSecondFactor,
         connection.Enabled,
         redirectUri,
+        connection.SignInUrl,
+        saml is null ? null : [.. connection.Certificates.Select(ProviderCertificate.From).Select(its => new CertificateResponse(its.Thumbprint, its.EndsAt))],
+        connection.SubjectAttribute,
+        saml?.EntityId,
+        saml?.AcsUrl,
         connection.CreatedAt,
         connection.UpdatedAt);
 }
+
+/// <summary>A certificate that a SAML provider signs with.</summary>
+/// <param name="Thumbprint">SHA-256, in hexadecimal.</param>
+/// <param name="EndsAt">Its own end date. AuthServer doesn't look at it: the provider replaces it around then.</param>
+internal sealed record CertificateResponse(string Thumbprint, DateTimeOffset EndsAt);
 
 /// <param name="Administrator">The tenant's first administrator, invited by email.</param>
 internal sealed record CreateTenantRequest(

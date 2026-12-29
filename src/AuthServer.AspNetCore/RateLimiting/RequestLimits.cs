@@ -34,7 +34,10 @@ internal sealed partial class RequestLimits(
     /// at once get past the budget by no more than the places, and what got past is paid back first (<see cref="RateLimits.Budget"/>).
     /// Nothing is read from the database while waiting. A request never enters twice: with every place held, it would wait on itself.
     /// </summary>
-    /// <param name="normalizedEmail">What was typed, normalized as Identity does, whether or not it has an account. Null for a code.</param>
+    /// <param name="normalizedEmail">
+    /// What was typed, normalized as Identity does, whether or not it has an account. Null for a code, and for a SAML provider's answer, whose
+    /// signature takes a place as a password does (ADR-0034).
+    /// </param>
     public async Task<LimitedTurn> EnterSignInAsync(string? normalizedEmail)
     {
         // Nobody proved who they are, whoever the browser is signed in as (ADR-0006).
@@ -64,7 +67,8 @@ internal sealed partial class RequestLimits(
 
     /// <summary>
     /// Before an identity provider's answer is checked (ADR-0030): refuses when the address has no failures left, and counts a refused
-    /// answer as the others. It takes no place: nothing slow is computed here, and the provider may take its time.
+    /// answer as the others. It takes no place: nothing slow is computed here, and the provider may take its time. An answer that is posted,
+    /// a SAML provider's, goes through <see cref="EnterSignInAsync"/>.
     /// </summary>
     public async Task<LimitedTurn> EnterProviderAnswerAsync()
     {

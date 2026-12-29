@@ -145,6 +145,35 @@ public sealed class SignInLimitTests(AuthServerFactory factory)
         Assert.Equal([AuditReasons.UnknownAccount, AuditReasons.WrongPassword], reasons);
     }
 
+    // ADR-0034: checking a document costs more than reading a code, and anyone can write one.
+    [Fact]
+    public async Task A_saml_answer_waits_for_one_of_its_address_s_places()
+    {
+        var connection = await factory.ConnectSamlAsync(await factory.CreateTenantAsync());
+        var person = SamlConnection.Person((await factory.CreateUserAsync(connection.Tenant, email: connection.NewEmail())).Email!);
+        var other = SamlConnection.Person((await factory.CreateUserAsync(connection.Tenant, email: connection.NewEmail())).Email!);
+        var gate = new HashGate();
+        await using var server = factory.WithLimits([("ChecksAtOncePerIp", "1")],
+            services => services.AddSingleton(gate).AddScoped<IPasswordHasher<User>, GatedHasher>());
+        using var password = AuthServerFactory.CreateBrowser(server, Attacker);
+        using var browser = AuthServerFactory.CreateBrowser(server, Attacker);
+        using var elsewhere = AuthServerFactory.CreateBrowser(server, AuthServerFactory.NewAddress());
+        using var opened = gate;
+        var ask = await browser.GoToSamlAsync(connection);
+
+        gate.Close();
+        var holdsThePlace = password.TypePasswordAsync(connection.Tenant, Limits.Nobody, Wrong);
+        await gate.WaitForAsync(1);
+        var answer = browser.AnswerAsync(server, connection, ask, person);
+        await elsewhere.SignInWithSamlAsync(server, connection, other);
+        Assert.False(answer.IsCompleted);
+        gate.Open();
+
+        await Limits.AssertRefusedPasswordAsync(await holdsThePlace.WaitAsync(TimeSpan.FromSeconds(20), Cancellation));
+        var finished = await browser.FinishAsync(connection, await answer.WaitAsync(TimeSpan.FromSeconds(20), Cancellation));
+        Assert.Equal(connection.Tenant.Url("Auth"), Oidc.PathOf(finished.Headers.Location!));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -98,7 +98,7 @@ public sealed class AdminApiConnectionsTests(AuthServerFactory factory)
             await CreateAsync("entra", "9188040d-6c67-4c5b-b112-36a304b66dad"),
             await CreateAsync("google", issuer: "https://idp.example.test"), await CreateAsync("oidc"), await CreateAsync("oidc", issuer: "http://idp.example.test"),
             await CreateAsync("oidc", issuer: "https://login.microsoftonline.com/common/v2.0"), await CreateAsync("oidc", issuer: "https://accounts.google.com"),
-            await CreateAsync("saml"),
+            await CreateAsync("ldap"),
         })
         {
             Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);

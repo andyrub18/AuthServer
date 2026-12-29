@@ -25,7 +25,8 @@ events kept for a year by default (ADR-0006), and each tenant's session and toke
 both (ADR-0029). Step 6 is built: sign-in through a tenant's own OpenID Connect provider, Entra ID, Google or any other, chosen by
 email domain (ADR-0030, amended by ADR-0031); its exit test, by hand with a real Entra directory and a real Google Workspace, is left.
 Step 7 is built for users: a tenant's directory creates, changes and disables them with SCIM 2.0 (ADR-0032, amended by ADR-0033); its exit test, by hand with a
-real Entra directory, is left. See `docs/vision.md`, section 8.
+real Entra directory, is left. Step 8 is built: sign-in through a tenant's own SAML 2.0 provider (ADR-0034), tried by hand with a real Keycloak; a real Entra
+directory is left. See `docs/vision.md`, section 8.
 
 ## Read before working
 
@@ -55,7 +56,8 @@ docs/                              vision.md, adr/
 tools/                             scripts run by hand: build-common-passwords.cs builds Core's list of common passwords (ADR-0024, ADR-0025)
 compose.yaml                       PostgreSQL for local runs; deploy/postgres/init creates the server's role (not a superuser)
 Dockerfile                         the standalone server's image (ADR-0009); deploy/seed/ holds the contract suite's seed file
-.github/workflows/ci.yml           build, format check, migrations check and tests; then the image, seeded, checked by the contract suite
+THIRD-PARTY-NOTICES.txt            the licenses of the packages that ship, in the image too (ADR-0034): a new package gets a line
+.github/workflows/ci.yml           deprecated packages, build, format check, migrations check and tests; then the image, seeded, checked by the contract suite
 ```
 
 ## Commands

@@ -43,6 +43,20 @@ jobs:
           dotnet restore AuthServer.slnx
           dotnet tool restore
 
+      # ADR-0034: a package may mark its older versions as deprecated when it fixes a security flaw, without an advisory that the restore
+      # would warn about. The command answers 0 either way: its output says which packages.
+      - name: Check that no package is deprecated
+        run: |
+          dotnet package list --project AuthServer.slnx --deprecated --include-transitive --no-restore --format json > "$RUNNER_TEMP/deprecated.json"
+          jq --exit-status '.version == 1 and (.problems | not) and (.projects | length > 0)' "$RUNNER_TEMP/deprecated.json" > /dev/null
+          deprecated="$(jq --raw-output '[.projects[].frameworks[]? | .topLevelPackages[]?, .transitivePackages[]?
+            | "\(.id) \(.resolvedVersion): \(.deprecationReasons | join(", "))"] | unique | .[]' "$RUNNER_TEMP/deprecated.json")"
+          if [ -n "$deprecated" ]; then
+            echo "::error::NuGet marks these packages as deprecated: take a newer version, or say in an ADR why not."
+            echo "$deprecated"
+            exit 1
+          fi
+
       - name: Build (warnings are errors)
         run: dotnet build AuthServer.slnx --configuration Release --no-restore
 

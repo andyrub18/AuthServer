@@ -14,7 +14,7 @@
     <p class="notice">The provider is deleted, with its users' links to it. The users stay: "Forgot your password?" lets them set a password.</p>
 }
 <p class="muted">The identity providers that this tenant's users sign in with instead of a password: their employer's Microsoft Entra ID or
-    Google Workspace, or any other OpenID Connect provider.</p>
+    Google Workspace, or any other OpenID Connect or SAML 2.0 provider.</p>
 
 @if (Model.Connections.Count == 0)
 {
@@ -38,7 +38,12 @@ else
                     { Enabled: false } => "Disabled",
                     { Required: true } => "Enabled, the only way in",
                     _ => "Enabled",
-                })</td>
+                })
+                    @if (ConnectionCertificates.EndingSoon(connection, Model.Now) is { } day)
+                    {
+                        <br /><strong>Its last certificate ends on @day</strong>
+                    }
+                </td>
             </tr>
         }
         </tbody>

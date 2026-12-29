@@ -24,6 +24,8 @@ LABEL org.opencontainers.image.title="AuthServer" \
       org.opencontainers.image.licenses="Apache-2.0"
 WORKDIR /app
 COPY --from=build /app .
+# What the licenses of the packages in it ask to come along (ADR-0034).
+COPY THIRD-PARTY-NOTICES.txt .
 USER $APP_UID
 
 # 8080: HTTP, for a TLS proxy in front (ForwardedHeaders:KnownProxies). 8443: HTTPS, once ASPNETCORE_HTTPS_PORTS=8443 and a
